@@ -5,7 +5,18 @@ var $member_number, $name, $sex, $status, $level, $email_basic, $birthday, $cell
 var member_list, keyId
 let isInit = false;
 let isCustomerPrivacyMasked = false;
+let pendingMemberHash = null;
+const memberListNumber = new Intl.NumberFormat("zh-TW", { maximumFractionDigits: 2 });
+const memberListPercent = new Intl.NumberFormat("zh-TW", { style: "percent", maximumFractionDigits: 1 });
+const memberAccountStatuses = [
+    { id: 0, text: "未開通", tone: "inactive" },
+    { id: 1, text: "正常", tone: "active" },
+    { id: 2, text: "停權", tone: "suspended" },
+    { id: 3, text: "鎖定", tone: "locked" }
+];
+
 function PageReady() {
+    loadMemberListSummary();
     ManagementDataCollapse();
 
     OrderDetailsPosition();
@@ -148,6 +159,67 @@ function contentReady(e) {
     member_list = e;
     HashDataEdit();
 }
+
+function loadMemberListSummary() {
+    const summary = $(".member-list-summary");
+    summary.attr("aria-busy", "true");
+    $.ajax({
+        url: summary.data("summaryUrl"),
+        headers: co.Data.Header,
+        cache: false
+    }).done(function (data) {
+        const count = value => memberListNumber.format(value) + " 人";
+        const share = value => memberListPercent.format(data.total > 0 ? value / data.total : 0);
+        $("#MemberSummaryTotal").text(count(data.total));
+        $("#MemberSummaryNew").text(count(data.newThisMonth));
+        $("#MemberSummaryLastMonth").text(count(data.newLastMonth));
+        $("#MemberSummaryPurchases").text(count(data.withPurchases));
+        $("#MemberSummaryPurchaseShare").text(share(data.withPurchases));
+        $("#MemberSummaryInactive").text(count(data.inactive));
+        $("#MemberSummaryInactiveShare").text(share(data.inactive));
+        $("#MemberSummarySuspended").text(count(data.suspended));
+        $("#MemberSummarySuspendedShare").text(share(data.suspended));
+        $("#MemberSummaryError").addClass("d-none");
+    }).fail(function () {
+        $("#MemberSummaryError").removeClass("d-none");
+    }).always(function () {
+        summary.attr("aria-busy", "false");
+    });
+}
+
+function memberBonusCell(container, cell) {
+    $(container).text(memberListNumber.format(cell.value ?? 0) + " 點");
+}
+
+function memberTotalCell(container, cell) {
+    $(container).text("$" + memberListNumber.format(cell.value ?? 0));
+}
+
+function memberPurchaseCountCell(container, cell) {
+    $(container).text(memberListNumber.format(cell.value) + " 次");
+}
+
+function memberLastPurchaseCell(container, cell) {
+    $(container).text(cell.value == null ? "無" : cell.text);
+}
+
+function memberRoleCell(container, cell) {
+    if (cell.text) {
+        $("<span>").addClass("member-list-badge member-list-badge-role").text(cell.text).appendTo(container);
+    } else {
+        $(container).text("—");
+    }
+}
+
+function memberStatusCell(container, cell) {
+    const status = memberAccountStatuses.find(item => item.id === cell.value);
+    if (status) {
+        $("<span>").addClass("member-list-badge member-list-badge-" + status.tone).text(status.text).appendTo(container);
+    } else {
+        $(container).text("—");
+    }
+}
+
 function hashChange(e) {
     if (!!e) {
         HashDataEdit();
@@ -169,32 +241,44 @@ function getMemberLevel(e) {
 }
 
 function HashDataEdit() {
-    if (window.location.hash != "") {
-        if (window.currentHash != window.location.hash) {
-            FormDataClear();
-            var hash = window.location.hash.replace("#", "");
-            if (parseInt(hash) != 0) {
-                co.Member.GetFront(parseInt(hash)).done(function (result) {
-                    if (result != null) {
-                        MoveToContent();
-                        keyId = parseInt(hash);
-                        FormDataSet(result)
-                    } else {
-                        window.location.hash = "";
-                    }
-                })
-            } else {
-                keyId = 0;
-                MoveToContent();
-            }
-        }
-    } else {
+    const hash = window.location.hash;
+    if (!hash) {
+        pendingMemberHash = null;
         BackToList();
+        return;
     }
+    if (pendingMemberHash === hash) return;
+
+    const match = /^#(\d+)$/.exec(hash);
+    const id = match ? Number(match[1]) : NaN;
+    if (!Number.isSafeInteger(id)) {
+        window.location.hash = "";
+        return;
+    }
+
+    pendingMemberHash = hash;
+    FormDataClear();
+    if (id === 0) {
+        keyId = 0;
+        MoveToContent();
+        return;
+    }
+
+    co.Member.GetFront(id).done(function (result) {
+        if (window.location.hash !== hash) return;
+        if (!result) {
+            window.location.hash = "";
+            return;
+        }
+        keyId = id;
+        MoveToContent();
+        FormDataSet(result);
+    }).fail(function () {
+        if (window.location.hash === hash) window.location.hash = "";
+    });
 }
 function editButtonClicked(e) {
-    keyId = e.row.key;
-    window.location.hash = keyId;
+    window.location.hash = e.row.key;
 }
 function FormDataSet(result) {
     //FormDataClear();
@@ -313,6 +397,7 @@ function Update(success_text, error_text) {
         setTimeout(function () {
             BackToList();
             member_list.component.refresh();
+            loadMemberListSummary();
         }, 1000);
     }).fail(function () {
         Coker.sweet.error("錯誤", error_text, null, true);

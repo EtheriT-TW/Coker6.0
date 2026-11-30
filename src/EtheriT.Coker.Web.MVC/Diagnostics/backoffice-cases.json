@@ -2184,10 +2184,21 @@
       "title": "會員清單",
       "sources": [
         "Controllers/MemberManagementController.cs",
+        "Controllers/api/MemberController.cs",
         "Views/MemberManagement/MemberList.cshtml",
+        "wwwroot/js/MemberManagement/MemberData.js",
+        "wwwroot/css/MemberManagement/MemberData.css",
         "Diagnostics/BackofficeReadOnlyChecks.cs"
       ],
       "cases": [
+        {
+          "id": "MemberManagement.MemberList.automatic-members-summary",
+          "title": "會員統計與總人數",
+          "steps": "透過實際會員服務唯讀查詢目前站台的會員統計。",
+          "expected": "各項統計介於零與總人數之間，本月與上月新增合計及未開通與停權合計皆不超過總人數。",
+          "mode": "review",
+          "executor": "members/summary"
+        },
         {
           "id": "MemberManagement.MemberList.automatic-members-paging",
           "title": "會員列表／分頁結果",
@@ -2224,15 +2235,22 @@
           "id": "MemberManagement.MemberList.automatic-members-load",
           "title": "會員列表／資料載入與欄位檢查",
           "steps": "呼叫實際列表服務，限制兩筆，檢查資料欄位與序列化結果。",
-          "expected": "列表格式正確，必要欄位存在，最多兩筆資料。",
+          "expected": "列表最多兩筆，帳號狀態與消費次數為整數。有消費者有最後購買日期，零次時日期為空。",
           "mode": "review",
           "executor": "members"
         },
         {
           "id": "MemberManagement.MemberList.query",
           "title": "會員查詢與詳細資料",
-          "steps": "查詢測試會員，開啟詳細資料並核對基本資料。",
-          "expected": "列表與會員明細對應正確，篩選與分頁符合條件。",
+          "steps": "在有會員及訂單的測試站台，以姓名及帳號狀態篩選、排序並換頁。使用編輯圖示開啟明細，再以無客戶個資檢視權限的帳號檢查一次。",
+          "expected": "列表與明細對應正確，編輯沿用原流程，無權限帳號仍套用個資遮蔽。",
+          "mode": "isolated"
+        },
+        {
+          "id": "MemberManagement.MemberList.summary-and-layout",
+          "title": "會員統計與清單版面",
+          "steps": "在兩個資料不同的測試站台核對五張卡片。比對有已完成、未完成、已刪除及跨站訂單的會員，並切到沒有會員的測試站台。以桌面與手機查看卡片圖示、統計數字、補充資訊與清單分頁。",
+          "expected": "五張白底卡片採用營收報表版型，左側顯示標題與人數，右側顯示彩色方形圖示，補充資訊下方區塊的數值以圓角標籤呈現。卡片只統計目前站台，消費次數與最後購買日只取該站的有效已完成訂單，空站顯示零。手機卡片換列，文字與圖示不重疊，清單可橫向捲動，兩種尺寸皆沒有註冊來源、列勾選框或全選筆數。",
           "mode": "isolated"
         },
         {

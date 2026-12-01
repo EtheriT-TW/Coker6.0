@@ -16,7 +16,8 @@ internal sealed record ImportedSiteMenu(long Id, long? ParentId, string Title, s
     PageTypeEnum PageType, bool IsAlias = false);
 
 public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication webMenu,
-    CokerDbContext db, LoginUserData user, IMapper mapper, ISiteCrawlBrowserFactory browsers, ILogger<SiteMenuImporter> logger)
+    CokerDbContext db, LoginUserData user, IMapper mapper, ISiteCrawlBrowserFactory browsers,
+    SiteCrawlMenuContent menuContent, SiteRouteNamer routeNamer, ILogger<SiteMenuImporter> logger)
 {
     private const string HomeTitle = "首頁";
     private const string HomeRouterName = "Home";
@@ -42,6 +43,9 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             return entry;
         }
         links = SiteMenuSelection.Apply(links, result);
+        result.IsFirstImport = result.ImportState is { HasSavedState: false }
+            && !await db.WebMenus.AnyAsync(x => x.FK_WebsiteId == websiteId && !x.IsDeleted
+                && x.RouterName != null && x.RouterName.StartsWith("import-"), token);
         var state = await LoadStateAsync(entry.IdnHost, websiteId, result, checkpoint, hiddenByDefault: false, token);
         // 主選單有「首頁」就把它設成首頁；沒有的話另建一個關閉狀態的首頁選單，內容用舊站入口頁。
         state.HomeLink = FindHomeLink(links, entry);
@@ -51,6 +55,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             state.HomeHidden = true;
             links = [state.HomeLink, .. links];
         }
+        state.ReserveMappedTargets(MenuUrls(links));
         await CreateChildrenAsync(links, state, parentId: null, rootId: null);
         AddHomeAliases(result, [root, new Uri(root, "/"), entry, .. result.EntryRedirects]);
         return entry;
@@ -121,15 +126,19 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         if (sections.Count == 0) return;
 
         var state = await LoadStateAsync(layout.Pages[0].Url.IdnHost, websiteId, result, checkpoint, hiddenByDefault: false, token);
+        state.ReserveMappedTargets(layout.Pages.Select(page => page.Url));
         state.LinkToMenu.UnionWith(ownKeys);
         foreach (var (menu, page, allLinks) in sections)
         {
             await checkpoint();
             // 確認畫面上對左欄子頁的勾選與路徑名稱；全部取消勾選時這頁維持原樣，不建子選單也不改選單目錄。
-            var links = result.MenuSelectionKeys.TryGetValue(menu.Id, out var parentKey)
+            var parentKey = result.MenuSelectionKeys.GetValueOrDefault(menu.Id);
+            var links = parentKey != null
                 ? SiteMenuSelection.ApplySection(allLinks, parentKey, SiteLayoutScanner.PageKey(new Uri(menu.SourceUrl!)), result)
                 : allLinks;
             if (links.Count == 0) continue;
+            // 確認畫面沒有列出（偵測時沒讀到）的左欄子頁也請 AI 命名。
+            links = await NameNewLinksAsync(links, state, parentKey ?? menu.SourceTitle.Trim(), token);
             // 子頁放進主選單下拉；舊站分類首頁是空白頁時（例 房型介紹），點進去改顯示選單目錄列出子頁（使用者 2026-11-13 決定）。
             // 分類首頁自己有內容時保留內容。
             var useDirectory = page.Content == null
@@ -137,7 +146,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             var before = result.ImportedMenus.Count;
             await CreateChildrenAsync(links, state, menu.Id, RootOf(menu, result) ?? menu.Id);
             result.SectionMenus += result.ImportedMenus.Count - before;
-            if (useDirectory) await BindMenuDirectoryAsync(menu, websiteId, result, token);
+            if (useDirectory) await BindMenuDirectoryAsync(menu, page, websiteId, result, token);
         }
     }
 
@@ -149,22 +158,28 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         return current.Id == menu.Id ? null : current.Id;
     }
 
-    private async Task BindMenuDirectoryAsync(ImportedSiteMenu menu, long websiteId, SiteLayoutResult result, CancellationToken token)
+    private async Task BindMenuDirectoryAsync(ImportedSiteMenu menu, SiteLayoutScanner.LayoutPage page, long websiteId,
+        SiteLayoutResult result, CancellationToken token)
     {
+        result.HandledMenuIds.Add(menu.Id);
+        if (await menuContent.PrepareAsync(websiteId, menu, page, result, token) is not { } write) return;
         var directory = await SiteCategoryLists.EnsureMenuDirectoryAsync(db, user, websiteId, menu.Id, menu.Title, result, token);
+        var html = SiteImportTemplates.BuildMenuDirectory(directory.Id, directory.Title ?? menu.Title);
+        if (!await menuContent.CanWriteAsync(websiteId, menu, write, html, "", result, token)) return;
         var response = await webMenu.importConten(new MenuSaveContenDto
         {
             Id = checked((int)menu.Id),
-            SaveHtml = SiteImportTemplates.BuildMenuDirectory(directory.Id, directory.Title ?? menu.Title),
+            SaveHtml = html,
             SaveCss = ""
         });
         if (!response.Success)
         {
             logger.LogWarning("Site crawl menu directory bind failed for menu {MenuId}: {Reason}", menu.Id, response.Error);
             result.AddError($"選單「{menu.Title}」改用選單目錄失敗，請查看 MVC 日誌。");
+            result.HandledMenuIds.Remove(menu.Id);
             return;
         }
-        result.HandledMenuIds.Add(menu.Id);
+        await menuContent.CompleteAsync(websiteId, menu, write, result);
     }
 
     // 主選單沒有、但從選單頁內文連得到的獨立頁面（例如首頁「地區類別專區」的各地區），建成第一層選單，Visible 預設關閉。
@@ -191,7 +206,8 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
                 if (result.ExcludedPageKeys.Contains(target) || !visited.Add(target)
                     || !pages.TryGetValue(target, out var page)) continue;
                 if (page.Article != null || page.Content == null || string.IsNullOrWhiteSpace(page.Title)) continue;
-                if (menusByTitle.TryGetValue(page.Title.Trim(), out var same))
+                var imports = result.ImportState;
+                if (imports?.Find(imports.MenuKey(page.Url)) == null && menusByTitle.TryGetValue(page.Title.Trim(), out var same))
                 {
                     result.ImportedMenus.Add(same with { SourceUrl = page.Url.AbsoluteUri, IsAlias = true });
                     continue;
@@ -204,11 +220,65 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
 
         var host = layout.Pages[0].Url.IdnHost;
         var state = await LoadStateAsync(host, websiteId, result, checkpoint, hiddenByDefault: true, token);
+        state.ReserveMappedTargets(layout.Pages.Select(page => page.Url));
         var before = result.ImportedMenus.Count;
-        // 子分類在確認畫面上的勾選與路徑名稱（使用者 2026-11-18 要求子分類也能改路徑名稱）。
-        var tree = SiteMenuSelection.ApplyHidden(BuildHiddenTree(hidden, layout.Pages), result);
+        // 子分類在確認畫面上的勾選與路徑名稱（使用者 2026-11-18 要求子分類也能改路徑名稱）；
+        // 確認畫面沒有的隱藏頁（例 988job 地區類別專區）匯入時請 AI 命名（使用者 2026-11-30 決定）。
+        var tree = await NameNewLinksAsync(SiteMenuSelection.ApplyHidden(BuildHiddenTree(hidden, layout.Pages), result),
+            state, null, token);
         await CreateChildrenAsync(tree, state, parentId: null, rootId: null);
         result.HiddenMenus += result.ImportedMenus.Count - before;
+    }
+
+    // 匯入時才發現、確認畫面沒有列出的頁面（隱藏頁、偵測時沒讀到的左欄子頁）也請 AI 命名（使用者 2026-11-30 決定）。
+    // 已有路徑名稱（確認畫面填的）、已對照到既有選單、外站連結都不送；AI 沒能命名的沿用 MakeMenu 的 import-… 保底，
+    // 並列在匯入結果讓使用者到網站地圖修改（這時已經沒有畫面可以標紅）。
+    private async Task<IReadOnlyList<SiteMenuLink>> NameNewLinksAsync(IReadOnlyList<SiteMenuLink> links, ImportState state,
+        string? parentKey, CancellationToken token)
+    {
+        var requests = new List<SiteRouteNameRequest>();
+        Collect(links, parentKey);
+        if (requests.Count == 0) return links;
+
+        var named = await routeNamer.NameAsync(requests, state.Routes, token);
+        var missing = requests.Where(request => !named.Names.ContainsKey(request.Key)).ToList();
+        if (missing.Count > 0)
+            state.Result.AddError($"有 {missing.Count} 個匯入時才發現的頁面 AI 沒能命名，暫用 import- 開頭的路徑名稱，請到網站地圖修改："
+                + string.Join("、", missing.Select(request => named.Rejected?.GetValueOrDefault(request.Key) is { } why
+                    ? $"{request.Title} → {why}" : request.Title))
+                + (named.Error == null ? "" : $"。原因：{named.Error}"));
+        return Apply(links, parentKey);
+
+        void Collect(IReadOnlyList<SiteMenuLink> level, string? parent)
+        {
+            foreach (var link in level)
+            {
+                var key = SiteMenuSelection.Key(parent, link.Title);
+                if (NeedsName(link))
+                    requests.Add(new SiteRouteNameRequest(key, link.Title.Trim(), SiteMenuSelection.ParentPath(key), link.Url?.AbsoluteUri));
+                Collect(link.Children, key);
+            }
+        }
+
+        IReadOnlyList<SiteMenuLink> Apply(IReadOnlyList<SiteMenuLink> level, string? parent) => level.Select(link =>
+        {
+            var key = SiteMenuSelection.Key(parent, link.Title);
+            return link with
+            {
+                RouterName = link.RouterName ?? named.Names.GetValueOrDefault(key),
+                Children = Apply(link.Children, key)
+            };
+        }).ToList();
+
+        bool NeedsName(SiteMenuLink link)
+        {
+            if (!string.IsNullOrWhiteSpace(link.RouterName)) return false;
+            if (link.Url == null) return true;
+            if (!SiteCrawlHttp.IsAllowed(link.Url, state.Host)) return false;
+            // 已對照但新站選單已刪除（例 使用者刪掉後重新匯入）會重建，也要重新命名。
+            var imports = state.Result.ImportState;
+            return imports?.Find(imports.MenuKey(link.Url)) is not { } mapped || !state.ById.ContainsKey(mapped.NewId);
+        }
     }
 
     private const int MaxHiddenDepth = 10;
@@ -286,6 +356,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         var state = new ImportState(host, result, checkpoint) { HiddenByDefault = hiddenByDefault };
         foreach (var menu in existing)
         {
+            state.ById.Add(menu.Id, menu);
             var siblings = state.GetSiblings(menu.FK_TopNodeId);
             if (menu.Title is { } title) siblings.Existing.TryAdd(title.Trim(), menu);
             siblings.LastOrder = Math.Max(siblings.LastOrder, menu.SerNO);
@@ -337,16 +408,19 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         foreach (var link in links)
         {
             await state.Checkpoint();
-            if (MakeMenu(link, state, siblings, parentId, rootId) is not { Dto: var dto, HasSource: var hasSource }
-                || siblings.SavedTitles.Contains(dto.Title!)) continue;
-            var id = await SaveAsync(dto, state, link, hasSource);
-            if (id.HasValue) siblings.SavedTitles.Add(dto.Title!);
+            if (MakeMenu(link, state, siblings, parentId, rootId) is not { } target
+                || (target.Dto.Id == 0 && !target.ReplacingDeleted && siblings.SavedTitles.Contains(target.Dto.Title!))
+                || (target.Dto.Id > 0 && state.Result.ImportedMenus.Any(x => x.Id == target.Dto.Id && !x.IsAlias))) continue;
+            var id = await SaveAsync(target.Dto, state, link, target.HasSource, target.Persist);
+            if (id.HasValue) siblings.SavedTitles.Add(target.Dto.Title!);
             if (id.HasValue && link.Children.Count > 0)
                 await CreateChildrenAsync(link.Children, state, id, rootId ?? id);
         }
     }
 
-    private static string MenuTitle(SiteMenuLink link) => link.Title[..Math.Min(link.Title.Length, 100)].TrimEnd();
+    private static string MenuTitle(SiteMenuLink link) => LimitMenuTitle(link.Title);
+
+    internal static string LimitMenuTitle(string title) => title[..Math.Min(title.Length, 100)].TrimEnd();
 
     // 自動產生路徑名稱用的字根：舊站網址路徑轉小寫英數（例 /tw/index.asp → tw-index-asp），前面再加 import-。
     private static string RouteStem(Uri? url)
@@ -356,11 +430,12 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         return stem.Length == 0 ? "home" : stem;
     }
 
-    // 偵測時推算每個主選單項目留空時會用的路徑名稱（確認畫面的灰字預設值），規則和 MakeMenu 相同：
-    // 首頁固定 Home；外站連結沒有；同層同名的既有選單沿用它的路徑名稱；其餘依序保留 import-{字根}（重複時加 -2、-3）。
+    // 偵測時推算每個主選單項目的路徑名稱（確認畫面預先填入的值），規則和 MakeMenu 相同：
+    // 首頁固定 Home；外站連結沒有；對照到的或同層同名的既有選單沿用它的路徑名稱；
+    // 其餘新頁面列進 Unnamed，交給 SiteRouteNamer 請 AI 建議（使用者 2026-11-30 決定，不再預填 import-…）。
     // 和上方選單同一頁又沒有子選單的項目，匯入時不建選單（Duplicate）。
-    internal async Task<Dictionary<string, SiteMenuRoute>> SuggestRoutesAsync(IReadOnlyList<SiteMenuLink> links, Uri entry,
-        long websiteId, CancellationToken token)
+    internal async Task<SiteRouteSuggestions> SuggestRoutesAsync(IReadOnlyList<SiteMenuLink> links, Uri entry,
+        long websiteId, SiteCrawlImportState? imports, CancellationToken token)
     {
         var existing = await db.WebMenus.AsNoTracking()
             .Where(menu => menu.FK_WebsiteId == websiteId && !menu.IsDeleted)
@@ -369,6 +444,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             .ToListAsync(token);
         var routes = new HashSet<string>(existing.Select(menu => menu.RouterName).Where(route => !string.IsNullOrEmpty(route)),
             StringComparer.OrdinalIgnoreCase);
+        var byId = existing.ToDictionary(menu => menu.Id);
         var children = new Dictionary<long, Dictionary<string, (long Id, string? RouterName)>>();
         foreach (var menu in existing.Where(menu => menu.Title != null))
         {
@@ -381,8 +457,9 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         var home = FindHomeLink(links, entry);
         var importedUrls = new HashSet<string>(StringComparer.Ordinal);
         var result = new Dictionary<string, SiteMenuRoute>(StringComparer.Ordinal);
+        var unnamed = new List<SiteRouteNameRequest>();
         Walk(links, null, 0, null);
-        return result;
+        return new SiteRouteSuggestions(result, unnamed, routes);
 
         // parentId：既有上層選單的 Id（第一層是 0）；上層是新建的就是 null，底下不可能有既有選單。
         // parentPage：上層的頁面（PageKey）。左欄子頁就是上層那一頁時，匯入成連到上層的選單，沒有自己的路徑名稱；
@@ -414,8 +491,21 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
                 }
                 if (urlKey != null) importedUrls.Add(urlKey);
                 (long Id, string? RouterName) found = default;
-                var hasExisting = parentId is { } pid && children.TryGetValue(pid, out var siblings)
-                    && siblings.TryGetValue(MenuTitle(link), out found);
+                var mapped = isLocal && url != null ? imports?.Find(imports.MenuKey(url)) : null;
+                var hasExisting = false;
+                if (mapped != null)
+                {
+                    if (byId.TryGetValue(mapped.NewId, out var target))
+                    {
+                        found = (target.Id, target.RouterName);
+                        hasExisting = true;
+                    }
+                }
+                else
+                {
+                    hasExisting = parentId is { } pid && children.TryGetValue(pid, out var siblings)
+                        && siblings.TryGetValue(MenuTitle(link), out found);
+                }
                 if (ReferenceEquals(link, home))
                     result[key] = new SiteMenuRoute(HomeRouterName, hasExisting, false);
                 else if (url != null && !isLocal)
@@ -423,8 +513,10 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
                 else if (hasExisting && !string.IsNullOrWhiteSpace(found.RouterName))
                     result[key] = new SiteMenuRoute(found.RouterName, true, false);
                 else
-                    result[key] = new SiteMenuRoute(Reserve(routes, "import-" + RouteStem(url), 50, index => $"-{index + 1}"),
-                        false, false);
+                {
+                    result[key] = new SiteMenuRoute(null, false, false, NeedsName: true);
+                    unnamed.Add(new SiteRouteNameRequest(key, link.Title.Trim(), SiteMenuSelection.ParentPath(key), url?.AbsoluteUri));
+                }
                 Walk(link.Children, key, hasExisting ? found.Id : null, url == null ? null : pageKey);
             }
         }
@@ -520,8 +612,18 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
     private static IEnumerable<SiteMenuLink> Leaves(IEnumerable<SiteMenuLink> links) =>
         links.SelectMany(link => link.Children.Count == 0 ? [link] : Leaves(link.Children));
 
+    private static IEnumerable<Uri> MenuUrls(IEnumerable<SiteMenuLink> links)
+    {
+        foreach (var link in links)
+        {
+            if (link.Url != null) yield return link.Url;
+            foreach (var child in MenuUrls(link.Children)) yield return child;
+        }
+    }
+
     // hasSource：這個選單有對應的舊站頁面可匯入內容（沒網址的下拉上層、重複網址的上層都沒有）。
-    private (MenuItemDto Dto, bool HasSource)? MakeMenu(SiteMenuLink link, ImportState state, SiblingState siblings, long? parentId, long? rootId)
+    private (MenuItemDto Dto, bool HasSource, bool Persist, bool ReplacingDeleted)? MakeMenu(SiteMenuLink link, ImportState state,
+        SiblingState siblings, long? parentId, long? rootId)
     {
         var url = link.Url;
         var isLocal = url != null && SiteCrawlHttp.IsAllowed(url, state.Host);
@@ -544,20 +646,35 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         var external = url != null && (!isLocal || sameAsMenu != null);
         var stem = RouteStem(url);
         var title = MenuTitle(link);
-        siblings.Existing.TryGetValue(title, out var existing);
+        var imports = state.Result.ImportState;
+        var previous = !external && url != null ? imports?.Find(imports.MenuKey(url)) : null;
+        WebMenu? existing;
+        if (previous != null)
+        {
+            state.ById.TryGetValue(previous.NewId, out existing);
+            if (existing != null) return KeepExisting(existing, link, state, true);
+        }
+        else
+        {
+            siblings.Existing.TryGetValue(title, out existing);
+            if (existing != null && state.ReservedIds.Contains(existing.Id)) existing = null;
+        }
         var moved = false;
         var isHome = ReferenceEquals(link, state.HomeLink);
-        if (existing == null && state.HiddenByDefault && state.Movable.Remove(title, out var orphan))
+        if (previous == null && existing == null && state.HiddenByDefault && state.Movable.Remove(title, out var orphan)
+            && !state.ReservedIds.Contains(orphan.Id))
         {
             existing = orphan;
             moved = true;
         }
         // 每個網站只能有一個首頁：網站已有首頁選單時直接沿用它，不另建第二個（另建會被首頁重複的檢查擋下）。
-        if (isHome && existing?.PageType != PageTypeEnum.首頁 && state.ExistingHome is { } currentHome)
+        if (previous == null && isHome && existing?.PageType != PageTypeEnum.首頁 && state.ExistingHome is { } currentHome)
         {
             existing = currentHome;
             moved = currentHome.FK_TopNodeId != parentId;
         }
+        if (existing != null && !state.Result.IsFirstImport)
+            return KeepExisting(existing, link, state, !external && url != null);
         var dto = existing == null ? new MenuItemDto
         {
             VisibleHeader = true,
@@ -575,22 +692,18 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             dto.FK_RootNodeId = rootId;
             dto.SerNO = siblings.LastOrder == int.MaxValue ? int.MaxValue : ++siblings.LastOrder;
         }
-        if (!external && !isHome && link.RouterName is { } wanted
-            && !string.Equals(dto.RouterName, wanted, StringComparison.OrdinalIgnoreCase))
-        {
-            // 使用者在確認畫面指定的路徑名稱；被其他選單用掉時不自動加流水號，沿用原本或自動產生的名稱並列出錯誤。
-            if (state.Routes.Add(wanted)) dto.RouterName = wanted;
-            else state.Result.AddError($"選單「{title}」的路徑名稱「{wanted}」已被其他選單使用，改用原本或自動產生的名稱。");
-        }
+        var oldRoute = dto.RouterName;
+        if (!external && !isHome && ApplyWantedRoute(dto, link, state) && existing != null && !string.IsNullOrEmpty(oldRoute))
+            state.RenamedIds[existing.Id] = oldRoute;
         // 首頁下面固定改成 Home，不能先保留 import-…：否則名字被佔掉，偵測時推算給下一個選單的 import-…（例 import-tw-index-asp）
         // 匯入時就會被判成「已被其他選單使用」（2026-11-18 實測）。
-        if (string.IsNullOrWhiteSpace(dto.RouterName) && !external && !isHome)
+        if (existing == null && string.IsNullOrWhiteSpace(dto.RouterName) && !external && !isHome)
             dto.RouterName = Reserve(state.Routes, "import-" + stem, 50, index => $"-{index + 1}");
         if (isHome)
         {
             // 前台用 RouterName「Home」找首頁（後台選首頁類型時也固定填 Home）。
             dto.PageType = PageTypeEnum.首頁;
-            dto.RouterName = HomeRouterName;
+            if (existing == null) dto.RouterName = HomeRouterName;
             dto.LinkUrl = null;
             dto.Target = false;
         }
@@ -601,7 +714,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             dto.PageType = PageTypeEnum.一般頁面;
             dto.LinkUrl = external ? sameAsMenu ?? url!.AbsoluteUri : null;
             dto.Target = external && sameAsMenu == null && link.OpensNewTab;
-            if (external) dto.RouterName = "";
+            if (external && existing == null) dto.RouterName = "";
         }
         // 隱藏選單（含主選單沒有、另建的首頁）第一次建立時關閉；重新匯入時保留使用者後來的設定。
         dto.Visible = state.HiddenByDefault || isHome && state.HomeHidden ? existing?.Visible ?? false : true;
@@ -614,31 +727,70 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             dto.Visible = existing is { ShowToMenu: false } ? existing.Visible : true;
             dto.ShowToMenu = false;
         }
-        return (dto, url != null);
+        return (dto, !external && url != null, true, previous != null);
     }
 
-    private async Task<long?> SaveAsync(MenuItemDto dto, ImportState state, SiteMenuLink link, bool hasSource)
+    // 已匯入過（或重新匯入時對到）的既有選單：其餘欄位保留使用者後來的設定，不寫回；
+    // 只有確認畫面改了路徑名稱才更新這一欄（使用者 2026-12-01 要求，原本改了也不會生效）。
+    private (MenuItemDto Dto, bool HasSource, bool Persist, bool ReplacingDeleted) KeepExisting(
+        WebMenu existing, SiteMenuLink link, ImportState state, bool hasSource)
     {
-        var response = await webMenu.CreateOrEdit(dto);
+        var dto = mapper.Map<MenuItemDto>(existing);
+        var oldRoute = dto.RouterName;
+        var renamed = dto.PageType != PageTypeEnum.首頁 && ApplyWantedRoute(dto, link, state);
+        if (renamed && !string.IsNullOrEmpty(oldRoute)) state.RenamedIds[dto.Id] = oldRoute;
+        return (dto, hasSource, renamed, false);
+    }
+
+    // 使用者在確認畫面指定的路徑名稱（沒改的既有選單畫面送 null）；被其他選單用掉時不自動加流水號，
+    // 沿用原本或自動產生的名稱並列出錯誤。只改大小寫（自己原本的名稱）不算撞名。回傳是否改了名稱。
+    private static bool ApplyWantedRoute(MenuItemDto dto, SiteMenuLink link, ImportState state)
+    {
+        if (link.RouterName is not { } wanted || string.Equals(dto.RouterName, wanted, StringComparison.Ordinal))
+            return false;
+        if (!string.Equals(dto.RouterName, wanted, StringComparison.OrdinalIgnoreCase) && !state.Routes.Add(wanted))
+        {
+            state.Result.AddError($"選單「{dto.Title}」的路徑名稱「{wanted}」已被其他選單使用，改用原本或自動產生的名稱。");
+            return false;
+        }
+        dto.RouterName = wanted;
+        return true;
+    }
+
+    private async Task<long?> SaveAsync(MenuItemDto dto, ImportState state, SiteMenuLink link, bool hasSource, bool persist)
+    {
         var updated = dto.Id > 0;
         var id = dto.Id;
-        if (updated ? !response.Success : !long.TryParse(response.Message, out id) || id <= 0)
+        if (persist)
         {
-            logger.LogWarning("Site crawl menu save failed: {Reason}", response.Error);
-            state.Result.AddError($"選單「{dto.Title}」儲存失敗，請查看 MVC 日誌。");
-            return null;
+            var response = await webMenu.CreateOrEdit(dto);
+            if (updated ? !response.Success : !long.TryParse(response.Message, out id) || id <= 0)
+            {
+                logger.LogWarning("Site crawl menu save failed: {Reason}", response.Error);
+                state.Result.AddError($"選單「{dto.Title}」儲存失敗，請查看 MVC 日誌。");
+                return null;
+            }
+            if (!response.Success)
+                state.Result.AddError($"選單「{dto.Title}」已建立，但儲存後處理失敗。");
         }
-        if (!response.Success)
-            state.Result.AddError($"選單「{dto.Title}」已建立，但儲存後處理失敗。");
         if (link.Url != null && SiteCrawlHttp.IsAllowed(link.Url, state.Host))
             state.ImportedUrls.Add(SiteLayoutScanner.Normalize(link.Url!).AbsoluteUri);
         if (link.SelectionKey != null) state.Result.MenuSelectionKeys[id] = link.SelectionKey;
         // 沒有舊站頁面的上層與外站連結沒有要匯入的內容，SourceUrl 留空，後續的內容／文章匯入就不會碰它們。
+        var source = hasSource ? link.Url : null;
+        if (source != null && !updated)
+            await state.Result.RecordImportTargetAsync(state.Result.ImportState?.MenuKey(source) ?? "Menu|" + SiteLayoutScanner.PageKey(source),
+                id, source, link.Title, true, dto.Title);
         state.Result.ImportedMenus.Add(new ImportedSiteMenu(id, dto.FK_TopNodeId, dto.Title!, link.Title,
-            !hasSource || !string.IsNullOrEmpty(dto.LinkUrl) ? null : link.Url?.AbsoluteUri,
-            dto.RouterName ?? "", dto.PageType));
-        if (updated) state.Result.MenusUpdated++;
-        else state.Result.MenusCreated++;
+            source?.AbsoluteUri, dto.RouterName ?? "", dto.PageType));
+        if (!updated)
+        {
+            state.Result.MenusCreated++;
+            state.Result.CreatedMenuIds.Add(id);
+        }
+        else if (persist && (source == null || state.RenamedIds.ContainsKey(id))) state.Result.MenusUpdated++;
+        if (persist && updated && state.RenamedIds.TryGetValue(id, out var oldRoute) && !string.IsNullOrEmpty(dto.RouterName))
+            state.Result.RenamedRoutes.Add((oldRoute, dto.RouterName));
         return id;
     }
 
@@ -668,11 +820,23 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         internal SiteMenuLink? HomeLink { get; set; }
         internal bool HomeHidden { get; set; }
         internal WebMenu? ExistingHome { get; set; }
+        internal Dictionary<long, WebMenu> ById { get; } = [];
+        internal HashSet<long> ReservedIds { get; } = [];
+        // 確認畫面改了路徑名稱的既有選單 Id → 原本的名稱；儲存後算進「更新選單」，並交給 SiteRouteRenamer 換掉全站舊網址。
+        internal Dictionary<long, string> RenamedIds { get; } = [];
         internal Dictionary<string, WebMenu> Movable { get; } = new(StringComparer.OrdinalIgnoreCase);
         internal HashSet<string> Routes { get; } = new(StringComparer.OrdinalIgnoreCase);
         internal HashSet<string> ImportedUrls { get; } = new(StringComparer.Ordinal);
         internal HashSet<string> LinkToMenu { get; } = new(StringComparer.Ordinal);
         private Dictionary<long, SiblingState> Siblings { get; } = [];
+
+        internal void ReserveMappedTargets(IEnumerable<Uri> urls)
+        {
+            if (Result.ImportState is not { } imports) return;
+            foreach (var url in urls.Where(url => SiteCrawlHttp.IsAllowed(url, Host)))
+                if (imports.Find(imports.MenuKey(url)) is { } item)
+                    ReservedIds.Add(item.NewId);
+        }
 
         internal SiblingState GetSiblings(long? parentId)
         {

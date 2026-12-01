@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="~/css/MemberManagement/MemberData.min.css" asp-append-version="true" />
 <script src="~/js/MemberManagement/MemberData.min.js" asp-append-version="true"></script>
 
-<div class="py-2 px-4 position-relative">
+<div class="py-2 px-3 px-lg-4 position-relative">
 	<div id="TopLine" class="d-flex justify-content-between mb-4">
 		<div class="d-flex">
             <button class="btn_back bg-transparent border-0 align-items-center d-flex d-none">
@@ -30,8 +30,84 @@
 		</div>
 	</div>
 
-    <div id="MemberList" class="card border-0">
-        <div class="card-body position-relative pb-5">
+    <div id="MemberList">
+        <section class="member-list-summary" aria-label="會員統計" aria-busy="true"
+                 data-summary-url="@Url.Action("GetFrontListSummary", "Member")">
+            <div class="card member-list-metric member-list-metric-total">
+                <div class="member-list-metric-heading">
+                    <div>
+                        <div class="member-list-metric-label">全部會員</div>
+                        <strong id="MemberSummaryTotal" class="member-list-metric-value">—</strong>
+                    </div>
+                    <span class="member-list-metric-icon" aria-hidden="true">
+                        <i class="material-symbols-outlined">group</i>
+                    </span>
+                </div>
+            </div>
+            <div class="card member-list-metric member-list-metric-new">
+                <div class="member-list-metric-heading">
+                    <div>
+                        <div class="member-list-metric-label">本月新增會員</div>
+                        <strong id="MemberSummaryNew" class="member-list-metric-value">—</strong>
+                    </div>
+                    <span class="member-list-metric-icon" aria-hidden="true">
+                        <i class="material-symbols-outlined">person_add</i>
+                    </span>
+                </div>
+                <div class="member-list-metric-footer">
+                    <span>上月新增</span>
+                    <span class="member-list-metric-badge" id="MemberSummaryLastMonth">—</span>
+                </div>
+            </div>
+            <div class="card member-list-metric member-list-metric-purchases">
+                <div class="member-list-metric-heading">
+                    <div>
+                        <div class="member-list-metric-label">有消費會員</div>
+                        <strong id="MemberSummaryPurchases" class="member-list-metric-value">—</strong>
+                    </div>
+                    <span class="member-list-metric-icon" aria-hidden="true">
+                        <i class="material-symbols-outlined">shopping_bag</i>
+                    </span>
+                </div>
+                <div class="member-list-metric-footer">
+                    <span>占全部會員</span>
+                    <span class="member-list-metric-badge" id="MemberSummaryPurchaseShare">—</span>
+                </div>
+            </div>
+            <div class="card member-list-metric member-list-metric-inactive">
+                <div class="member-list-metric-heading">
+                    <div>
+                        <div class="member-list-metric-label">未開通會員</div>
+                        <strong id="MemberSummaryInactive" class="member-list-metric-value">—</strong>
+                    </div>
+                    <span class="member-list-metric-icon" aria-hidden="true">
+                        <i class="material-symbols-outlined">pending_actions</i>
+                    </span>
+                </div>
+                <div class="member-list-metric-footer">
+                    <span>占全部會員</span>
+                    <span class="member-list-metric-badge" id="MemberSummaryInactiveShare">—</span>
+                </div>
+            </div>
+            <div class="card member-list-metric member-list-metric-suspended">
+                <div class="member-list-metric-heading">
+                    <div>
+                        <div class="member-list-metric-label">停權會員</div>
+                        <strong id="MemberSummarySuspended" class="member-list-metric-value">—</strong>
+                    </div>
+                    <span class="member-list-metric-icon" aria-hidden="true">
+                        <i class="material-symbols-outlined">person_off</i>
+                    </span>
+                </div>
+                <div class="member-list-metric-footer">
+                    <span>占全部會員</span>
+                    <span class="member-list-metric-badge" id="MemberSummarySuspendedShare">—</span>
+                </div>
+            </div>
+        </section>
+        <p id="MemberSummaryError" class="alert alert-warning py-2 mt-3 mb-0 d-none" role="status">暫時無法載入會員統計。</p>
+
+        <div class="card member-list-table mt-3">
             @(
                 Html.DevExtreme().DataGrid<MemberGetAllListDto>()
                 .DataSource(d => 
@@ -53,7 +129,8 @@
                             .Text("新增會員")
                             .Type(ButtonType.Default)
                             .OnClick("addMemberClicked")
-                    );
+                        );
+                        items.Add().Name(DataGridToolbarItem.SearchPanel).Location(ToolbarItemLocation.After);
                     });
                 })
                 .FilterRow(filterRow => filterRow
@@ -62,32 +139,50 @@
                 )
                 .SearchPanel(searchPanel => searchPanel
                 .Visible(true)
-                .Width(480)
-                .Placeholder("請輸入要搜尋的資料")
+                .Width(170)
+                .Placeholder("搜尋會員")
                 )
                 .ShowRowLines(true)
+                .ShowColumnLines(true)
+                .RowAlternationEnabled(true)
+                .HoverStateEnabled(true)
+                .WordWrapEnabled(true)
                 .Columns(c =>
                 {
-                    c.AddFor(e => e.Name).Caption("會員名稱").HidingPriority(8);
-                    c.AddFor(e => e.CellPhone).Caption("手機").HidingPriority(5);
-                    c.AddFor(e => e.TelPhone).Caption("電話").HidingPriority(3);
-                    c.AddFor(e => e.Address).Caption("地址").HidingPriority(4);
-                    c.AddFor(e => e.Email).Caption("Email").HidingPriority(2);
+                    c.AddFor(e => e.Name).Caption("會員名稱").MinWidth(88).HidingPriority(10);
+                    c.AddFor(e => e.CellPhone).Caption("手機").MinWidth(96).HidingPriority(7);
+                    c.AddFor(e => e.TelPhone).Visible(false).AllowSearch(true);
+                    c.AddFor(e => e.Address).Caption("地址").MinWidth(130).HidingPriority(6);
+                    c.AddFor(e => e.Email).Caption("Email").MinWidth(136).HidingPriority(5);
                     if(bonusPerm.CanExe){
-                        c.AddFor(e => e.Bonus).Caption("紅利").HidingPriority(0);
+                        c.AddFor(e => e.Bonus).Caption("紅利").MinWidth(56).HidingPriority(3)
+                            .CellTemplate(new JS("memberBonusCell"));
                     }
-                    c.AddFor(e => e.Total).Caption("訂購總金額").HidingPriority(1);
+                    c.AddFor(e => e.Total).Caption("訂購總金額").MinWidth(90).HidingPriority(4)
+                        .CellTemplate(new JS("memberTotalCell"));
+                    c.AddFor(e => e.PurchaseCount).Caption("消費次數").MinWidth(74).HidingPriority(0)
+                        .CellTemplate(new JS("memberPurchaseCountCell"));
+                    c.AddFor(e => e.LastPurchaseDate).Caption("最後購買日").MinWidth(96).Format("yyyy/MM/dd").HidingPriority(1)
+                        .CellTemplate(new JS("memberLastPurchaseCell"));
                     c.AddFor(e => e.RoleId).Caption("會員等級").Lookup(lookup =>
                         lookup.DataSource("getMemberLevel")
                             .ValueExpr("id")
                             .DisplayExpr("name")
-                    ).HidingPriority(7);
-                    c.AddFor(e => e.CreationTime).Format("yyyy/MM/dd HH:mm").Caption("註冊日期").SortOrder(SortOrder.Desc).HidingPriority(6);
+                    ).MinWidth(80).HidingPriority(9).CellTemplate(new JS("memberRoleCell"));
+                    c.AddFor(e => e.CreationTime).Format("yyyy/MM/dd HH:mm").Caption("註冊日期")
+                        .SortOrder(SortOrder.Desc).MinWidth(128).HidingPriority(8);
+                    c.AddFor(e => e.Status).Caption("帳號狀態").MinWidth(80).HidingPriority(2).Lookup(lookup =>
+                        lookup.DataSource(new JS("memberAccountStatuses"))
+                            .ValueExpr("id")
+                            .DisplayExpr("text")
+                    ).CellTemplate(new JS("memberStatusCell"));
                     c.Add()
+                    .Caption("操作")
+                    .Width(80)
                     .Type(GridCommandColumnType.Buttons)
                     .Buttons(b =>
                     {
-                        b.Add().Name("edit").OnClick("editButtonClicked");
+                        b.Add().Name("edit").Hint("編輯會員").OnClick("editButtonClicked");
                     });
                 })
                 .ColumnAutoWidth(true)
@@ -98,6 +193,7 @@
                     pager.ShowPageSizeSelector(true);
                     pager.AllowedPageSizes(new[] { 10, 20, 30 });
                     pager.ShowInfo(true);
+                    pager.ShowNavigationButtons(true);
                 })
                 .Editing(editing =>
                 {

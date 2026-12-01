@@ -48,7 +48,7 @@ public static class BackofficeReadOnlyChecks
         ["advertise-directories"] = new("AdvertisementManagement.CustomAd", "Id", new[] { "Title" }),
         ["enter-ads"] = new("AdvertisementManagement.EnterAd", "Id", new[] { "Title" }),
         ["side-ads"] = new("AdvertisementManagement.RightSideAd", "Id", new[] { "Title" }),
-        ["members"] = new("MemberManagement.MemberList", "Id", new[] { "Name" }),
+        ["members"] = new("MemberManagement.MemberList", "Id", new[] { "Name", "Status", "PurchaseCount", "LastPurchaseDate" }),
         ["member-roles"] = new("MemberManagement.MemberType", "Id", new[] { "Name" }),
         ["managers"] = new("MemberManagement.ManagerList", "Id", new[] { "Name" }),
         ["groups"] = new("MemberManagement.UserType", "Id", new[] { "Title" }),
@@ -72,6 +72,7 @@ public static class BackofficeReadOnlyChecks
     public static bool Supports(string pageId, string? executor)
     {
         if (executor == null) return false;
+        if (executor == "members/summary") return pageId == "MemberManagement.MemberList";
         var parts = executor.Split('/');
         return parts.Length <= 2 && (parts.Length == 1 || parts[1] is "load" or "empty" or "filter" or "sort" or "paging") &&
             Lists.TryGetValue(parts[0], out var definition) && definition.Page == pageId;
@@ -87,6 +88,18 @@ public static class BackofficeReadOnlyChecks
         var definition = Lists[key];
         using var guard = new DiagnosticsReadOnlySession(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        if (operation == "summary")
+        {
+            var summary = await services.GetRequiredService<IMemberAppService>().GetFrontListSummary(cancellationToken);
+            if (guard.WriteAttempted || guard.QueryFailed)
+                return Fail("會員統計查詢失敗或未符合唯讀要求。");
+
+            var counts = new[] { summary.NewThisMonth, summary.NewLastMonth, summary.WithPurchases, summary.Inactive, summary.Suspended };
+            return counts.All(count => count >= 0 && count <= summary.Total) &&
+                (long)summary.NewThisMonth + summary.NewLastMonth <= summary.Total &&
+                (long)summary.Inactive + summary.Suspended <= summary.Total
+                ? Pass("會員統計人數與總數的關係正確。") : Fail("會員統計人數超出總會員數或期間人數不一致。");
+        }
         var options = Options(definition.Key);
         JArray baseline;
         if (samples != null && samples.TryGetValue(key, out var cached)) baseline = cached;
@@ -95,7 +108,16 @@ public static class BackofficeReadOnlyChecks
             baseline = Read(await Query(key, options, services), definition, guard);
             if (samples != null) samples[key] = baseline;
         }
-        if (operation == "load") return Pass("列表查詢、資料欄位與回傳格式正常。");
+        if (operation == "load")
+        {
+            if (key == "members" && baseline.Any(row =>
+                row["Status"]?.Type != JTokenType.Integer ||
+                row["PurchaseCount"]?.Type != JTokenType.Integer || row.Value<int>("PurchaseCount") < 0 ||
+                row["LastPurchaseDate"]?.Type != (row.Value<int>("PurchaseCount") == 0 ? JTokenType.Null : JTokenType.Date)))
+                return Fail("會員帳號狀態、消費次數或最後購買日期不一致。");
+
+            return Pass("列表查詢、資料欄位與回傳格式正常。");
+        }
         if (operation == "empty")
         {
             options = Options(definition.Key);

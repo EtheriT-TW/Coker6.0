@@ -16,12 +16,11 @@
         const field = name => document.getElementById("siteCrawl" + name);
         const websiteId = panel.dataset.websiteId;
         const activeStatuses = ["Queued", "Running", "CancelRequested"];
-        const routerPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,49}$/;
         const keySeparator = "\u001f";
         const hints = {
             1: "輸入舊站首頁網址後按「偵測舊站」。偵測只讀取舊站，不會寫入新站。",
             2: "正在讀取舊站的主選單與列表，完成後會列出結構讓你勾選。",
-            3: "勾選要匯入的頁面。路徑名稱已預先填好匯入後會用的名稱，需要時再改，然後按「下一步」。",
+            3: "勾選要匯入的頁面。新頁面的路徑名稱已由 AI 建議並填好，需要時再改；標紅的請自行填寫、標黃的（名稱重複）請改掉，然後按「下一步」。",
             4: "確認每個列表要匯入成文章還是商品，再按「開始匯入」。匯入會建立主導覽選單、把輪播附加到預設版頭、以舊站頁尾更新預設頁尾，儲存後立即影響前台。",
             5: "匯入進行中可以關閉面板，稍後再打開查看進度。",
             done: "匯入完成，可以打開「網站地圖」檢查選單。要再匯入請按「重新偵測」。",
@@ -40,6 +39,9 @@
         let reloadedTaskId;
         let reloadingTaskId;
         let nodeSeq = 0;
+        let conflictTaskId;
+        let conflictBusy = false;
+        let removalBusy = false;
         // 偵測結果：{ taskId, sourceUrl, menus, lists }；confirmPage：確認畫面目前在第 3 步（頁面與路徑名稱）或第 4 步（列表類型）。
         let detected;
         let confirmPage = 3;
@@ -192,26 +194,91 @@
             return select;
         }
 
-        // 輸入框預先填好「不改的話匯入後的路徑名稱」：既有選單是原本的，新選單是偵測時推算的 import-…；
-        // 清空時退回這個預設值（placeholder 也顯示它）。
+        // 輸入框預先填好「不改的話匯入後的路徑名稱」：既有選單是原本的，新頁面是 AI 建議的（AI 沒能命名時留空、標紅）；
+        // 清空時退回這個建議值（placeholder 也顯示它）。
         function createRouterInput(menu) {
             const input = document.createElement("input");
             input.type = "text";
             input.className = "form-control form-control-sm";
             input.maxLength = 50;
             input.value = menu.routerName ?? "";
-            input.placeholder = menu.routerName ?? "";
+            input.placeholder = menu.routerName || "請輸入路徑名稱";
             input.autocomplete = "off";
             input.spellcheck = false;
             input.dataset.role = "router";
             input.dataset.suggested = menu.routerName ?? "";
             input.dataset.existing = String(menu.existingRoute);
+            input.dataset.ai = String(menu.aiSuggested);
             input.setAttribute("aria-label", `「${menu.title}」的路徑名稱`);
             input.addEventListener("input", () => {
                 validateRouters();
                 updateButtons();
             });
             return input;
+        }
+
+        // 名稱來源標籤：沿用既有／AI 建議／自訂／AI 沒能命名（請自行填寫）／和其他項目重複；重新建議失敗時顯示原因。
+        function updateRouterSource(input, failure) {
+            const source = input.closest(".site-crawl-node__router")?.querySelector(".site-crawl-node__source");
+            if (!source) return;
+            const value = input.value.trim();
+            const duplicate = input.dataset.duplicate ?? "";
+            const kind = failure ? "missing"
+                : duplicate ? "duplicate"
+                : value && value !== input.dataset.suggested ? "custom"
+                : input.dataset.existing === "true" ? "existing"
+                : input.dataset.ai === "true" && input.dataset.suggested ? "ai"
+                : value ? "custom" : "missing";
+            const texts = {
+                existing: "沿用網站既有的路徑名稱",
+                ai: "AI 建議",
+                custom: "自訂",
+                missing: "AI 沒能命名，請自行填寫",
+                duplicate: `和「${duplicate}」重複，請改用其他名稱`
+            };
+            source.textContent = failure || texts[kind];
+            for (const name of Object.keys(texts)) source.classList.toggle("is-" + name, name === kind);
+        }
+
+        // 單列重新請 AI 命名：避開畫面上勾選中的名稱（含這列目前的名稱）與網站既有的路徑名稱。
+        async function suggestAgain(menu, input, button) {
+            const taken = [...field("Menus").querySelectorAll("input[data-role=router]")]
+                .filter(other => !other.disabled).map(effectiveRouter).filter(Boolean);
+            const path = menu.key.split(keySeparator).slice(0, -1).join(" > ") || null;
+            button.disabled = true;
+            input.disabled = true;
+            let failure = "";
+            try {
+                const result = await co.SiteCrawl.suggestRouterName(websiteId, { title: menu.title, path, url: menu.url, taken });
+                if (result?.name) {
+                    input.value = result.name;
+                    input.dataset.suggested = result.name;
+                    input.dataset.ai = "true";
+                    input.placeholder = result.name;
+                } else {
+                    failure = result?.message || "AI 沒能命名，請自行填寫";
+                }
+            } catch (error) {
+                failure = error.message || "AI 沒能命名，請自行填寫";
+            } finally {
+                const included = input.closest(".site-crawl-node")?.querySelector("[data-role=include]")?.checked !== false;
+                input.disabled = !included;
+                button.disabled = !included;
+            }
+            validateRouters();
+            updateRouterSource(input, failure);
+            updateButtons();
+        }
+
+        function createSuggestButton(menu, input) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "btn btn-outline-secondary btn-sm site-crawl-node__suggest";
+            button.dataset.role = "suggest";
+            button.textContent = "重新建議";
+            button.setAttribute("aria-label", `重新請 AI 建議「${menu.title}」的路徑名稱`);
+            button.addEventListener("click", () => suggestAgain(menu, input, button));
+            return button;
         }
 
         function createRouterCell(menu) {
@@ -221,8 +288,27 @@
             else if (menu.external) cell.append(createNote("外站連結，不需要路徑名稱"));
             else if (menu.duplicate) cell.append(createNote("和上方選單同一頁，不另建選單"));
             else if (menu.linkToParent) cell.append(createNote("就是上層那一頁，連到上層選單"));
-            else cell.append(createRouterInput(menu));
+            else {
+                const input = createRouterInput(menu);
+                const line = document.createElement("div");
+                line.className = "site-crawl-node__router-line";
+                line.append(input);
+                if (!menu.existingRoute) line.append(createSuggestButton(menu, input));
+                const source = document.createElement("span");
+                source.className = "site-crawl-node__source";
+                cell.append(line, source);
+                updateRouterSource(input);
+            }
             return cell;
+        }
+
+        // 還原建議名稱：每一列改回偵測時（或最後一次重新建議）的名稱，自訂的值會被清掉。
+        function restoreSuggestedRouters() {
+            field("Menus").querySelectorAll("input[data-role=router]").forEach(input => {
+                input.value = input.dataset.suggested;
+            });
+            validateRouters();
+            updateButtons();
         }
 
         function describeMenu(menu) {
@@ -315,7 +401,7 @@
                 checkbox.checked = included;
                 checkbox.disabled = checkbox.dataset.fixed === "true" || (index > 0 && !included);
                 row.classList.toggle("is-excluded", !included);
-                row.querySelectorAll("[data-role=router]").forEach(control => {
+                row.querySelectorAll("[data-role=router], [data-role=suggest]").forEach(control => {
                     control.disabled = !included;
                 });
             });
@@ -335,34 +421,45 @@
             updateButtons();
         }
 
-        // 實際會用的路徑名稱：輸入框的值，清空時用預設值（既有選單的原名或推算的 import-…）。
+        // 實際會用的路徑名稱：輸入框的值，清空時用建議值（既有選單的原名或 AI 建議的名稱，AI 沒能命名時是空的）。
         function effectiveRouter(input) {
             return input.value.trim() || input.dataset.suggested;
         }
 
-        // 改過的路徑名稱：英數與 - _、最多 50 字、不能叫 Home；沒改的預設值不檢查格式（既有選單的原名可能是手動取的）。
-        // 勾選的項目之間不能重複。
+        // 使用者自己輸入的路徑名稱不設格式限制（使用者 2026-11-30 決定）；只有 AI 沒能命名、又沒填的項目標紅。
+        // 勾選中的項目路徑名稱重複（不分大小寫，和匯入時判斷撞名一致）標黃並擋住下一步（使用者 2026-12-01 決定）；
+        // 也比對網站上其他選單（含這次沒參與匯入的）。既有選單自己原本的名稱不算撞名，改名後原本的名稱匯入時仍佔著。
+        // 輸入框 maxLength 50 是資料庫欄位長度上限。
         function validateRouters() {
             const inputs = [...field("Menus").querySelectorAll("input[data-role=router]")];
-            const counts = new Map();
+            const owners = new Map();
             for (const input of inputs) {
-                const value = effectiveRouter(input).toLowerCase();
-                if (!input.disabled && value) counts.set(value, (counts.get(value) ?? 0) + 1);
+                const key = input.disabled ? "" : effectiveRouter(input).toLowerCase();
+                if (key) owners.set(key, [...(owners.get(key) ?? []), input]);
             }
             let valid = true;
             for (const input of inputs) {
-                const value = effectiveRouter(input);
-                const changed = value !== input.dataset.suggested;
+                const name = input.disabled ? "" : effectiveRouter(input);
+                const others = name ? owners.get(name.toLowerCase()).filter(other => other !== input) : [];
+                const ownName = input.dataset.existing === "true" && name.toLowerCase() === input.dataset.suggested.toLowerCase();
+                const takenBySite = !!name && !ownName && !!detected?.siteRoutes?.has(name.toLowerCase());
+                const duplicate = others.length ? others.map(routerTitle).join("、") : takenBySite ? "網站上其他選單" : "";
                 const message = input.disabled ? ""
-                    : changed && !routerPattern.test(value) ? "只能用英文、數字、「-」「_」，最多 50 字，開頭不能是符號。"
-                    : changed && value.toLowerCase() === "home" ? "Home 是首頁專用的路徑名稱。"
-                    : counts.get(effectiveRouter(input).toLowerCase()) > 1 ? "和其他選單的路徑名稱重複。" : "";
+                    : !name ? "請輸入路徑名稱。"
+                    : duplicate ? `和「${duplicate}」的路徑名稱重複，請改用其他名稱。` : "";
                 input.setCustomValidity(message);
-                input.classList.toggle("is-invalid", !!message);
+                input.classList.toggle("is-invalid", !input.disabled && !name);
+                input.classList.toggle("is-duplicate", !!duplicate);
                 input.title = message;
+                input.dataset.duplicate = duplicate;
+                updateRouterSource(input);
                 if (message) valid = false;
             }
             return valid;
+        }
+
+        function routerTitle(input) {
+            return input.closest(".site-crawl-node")?.querySelector(".site-crawl-node__title")?.textContent.trim() ?? "";
         }
 
         function collectListMenus(menus) {
@@ -377,7 +474,8 @@
             const isNew = detected?.taskId !== status.taskId;
             detected = {
                 taskId: status.taskId, sourceUrl: result.sourceUrl,
-                menus: result.menus ?? [], lists: result.lists ?? []
+                menus: result.menus ?? [], lists: result.lists ?? [],
+                siteRoutes: new Set((result.siteRoutes ?? []).map(route => route.toLowerCase()))
             };
             if (!isNew) return;
             choices.clear();
@@ -395,6 +493,8 @@
             }
             collectListMenus(detected.menus);
             field("Lists").replaceChildren(...detected.lists.map(createListRow));
+            // AI 沒能命名的項目一進畫面就標紅，名稱重複的標黃。
+            validateRouters();
             updateMenusCount();
             showConfirmPage(3);
         }
@@ -414,11 +514,15 @@
             return (menus ?? []).reduce((total, menu) => total + 1 + countMenus(menu.children), 0);
         }
 
-        function summarize(result, isDetection) {
+        function summarize(result, isDetection, isSucceeded) {
             if (result?.pagesScanned == null) return "";
             if (isDetection)
-                return `偵測讀取 ${result.pagesScanned} 頁，找到主選單 ${countMenus(result.menus)} 項、列表 ${result.lists?.length ?? 0} 個。`;
+                return `偵測讀取 ${result.pagesScanned} 頁，選單共 ${countMenus(result.menus)} 項（含子選單）、列表 ${result.lists?.length ?? 0} 個。`;
             return `掃描 ${result.pagesScanned} 個內容頁，新增選單 ${result.menusCreated} 個、更新選單 ${result.menusUpdated ?? 0} 個。` +
+                (result.unchanged != null ? ` 未變更，已略過 ${result.unchanged} 項。` : "") +
+                (result.conflicts != null ? ` 衝突 ${result.conflicts} 項。` : "") +
+                (isSucceeded && result.removed != null ? ` 舊站已刪除 ${result.removed} 項。` : "") +
+                (isSucceeded && result.notScanned != null ? ` 這次沒掃到 ${result.notScanned} 項。` : "") +
                 (result.menusExcluded > 0 ? ` 依勾選略過選單 ${result.menusExcluded} 項。` : "") +
                 (result.pagesWithBanner == null ? "" :
                     ` 辨識到版頭 ${result.pagesWithBanner} 頁、頁尾 ${result.pagesWithFooter} 頁。`) +
@@ -430,6 +534,218 @@
                 (result.productsCreated > 0 || result.productsUpdated > 0 ?
                     ` 商品新增 ${result.productsCreated} 個、更新 ${result.productsUpdated} 個。` : "");
         }
+
+        function renderImportDetails(panel, list, titles) {
+            const items = titles ?? [];
+            field(panel)?.classList.toggle("d-none", items.length === 0);
+            field(list)?.replaceChildren(...items.map(title => {
+                const item = document.createElement("li");
+                item.textContent = title;
+                return item;
+            }));
+        }
+
+        const conflictKinds = { Menu: "選單", Article: "文章", Product: "商品", Footer: "頁尾", Marquee: "跑馬燈", Slider: "輪播" };
+        const conflictSelects = () => [...field("ConflictRows").querySelectorAll("select")];
+
+        function conflictLink(label, address) {
+            if (!address || address.startsWith("//")) return null;
+            try {
+                const url = new URL(address, window.location.origin);
+                if (!["http:", "https:"].includes(url.protocol)) return null;
+                const link = document.createElement("a");
+                link.textContent = label;
+                link.href = url.href;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                return link;
+            } catch {
+                return null;
+            }
+        }
+
+        function conflictRow(item) {
+            const row = document.createElement("li");
+            row.className = "list-group-item";
+            const grid = document.createElement("div");
+            grid.className = "row g-2 align-items-center";
+            const heading = document.createElement("div");
+            heading.className = "col-12 col-sm-6 fw-semibold text-break";
+            heading.textContent = `${conflictKinds[item.kind]}｜${item.title}`;
+            const links = document.createElement("div");
+            links.className = "col-12 col-sm-4 d-flex flex-wrap gap-2 site-crawl-conflict-links";
+            links.append(...[conflictLink("舊站", item.sourceUrl), conflictLink("新站", item.newUrl)].filter(Boolean));
+            const choices = document.createElement("div");
+            choices.className = "col-12 col-sm-2";
+            const select = document.createElement("select");
+            select.className = "form-select form-select-sm";
+            select.dataset.conflictId = item.id;
+            select.setAttribute("aria-label", `處理${heading.textContent}`);
+            select.append(new Option("保留", "keep"), new Option("覆蓋", "overwrite"));
+            choices.append(select);
+            grid.append(heading, links, choices);
+            row.append(grid);
+            return row;
+        }
+
+        function updateConflictButtons() {
+            const selects = conflictSelects();
+            field("ConflictControls").classList.toggle("d-none", !selects.length);
+            field("ApplyConflicts").classList.toggle("d-none", !selects.length);
+            for (const name of ["OverwriteAll", "KeepAll", "ApplyConflicts"]) field(name).disabled = conflictBusy;
+            for (const select of selects) select.disabled = conflictBusy;
+        }
+
+        const removalChecks = () => [...field("RemovalRows").querySelectorAll("input[type=checkbox]")];
+
+        function updateRemovalControls() {
+            const checks = removalChecks();
+            const selected = checks.filter(x => x.checked).length;
+            const selectAll = field("SelectAllRemoved");
+            selectAll.checked = checks.length > 0 && selected === checks.length;
+            selectAll.indeterminate = selected > 0 && selected < checks.length;
+            selectAll.disabled = removalBusy;
+            field("Unpublish").disabled = removalBusy || selected === 0;
+            field("RemovalControls").classList.toggle("d-none", checks.length === 0);
+            for (const check of checks) check.disabled = removalBusy;
+        }
+
+        function removalRow(item, canUnpublish) {
+            const row = document.createElement("li");
+            row.className = "list-group-item d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2";
+            const label = document.createElement(canUnpublish ? "label" : "span");
+            label.className = canUnpublish ? "d-flex align-items-start gap-2 text-break" : "text-break";
+            if (canUnpublish) {
+                const check = document.createElement("input");
+                check.type = "checkbox";
+                check.value = item.id;
+                check.dataset.kind = item.kind;
+                check.className = "form-check-input flex-shrink-0";
+                label.append(check);
+            }
+            label.append(`${conflictKinds[item.kind]}｜${item.title}`);
+            row.append(label);
+            const link = conflictLink("舊站", item.sourceUrl);
+            if (link) {
+                link.className = "flex-shrink-0";
+                row.append(link);
+            }
+            return row;
+        }
+
+        function showRemovals(removed, notScanned) {
+            field("RemovalReview").classList.toggle("d-none", !removed.length);
+            field("RemovalFeedback").textContent = "";
+            field("RemovalRows").replaceChildren(...removed.map(x => removalRow(x, true)));
+            field("NotScanned").classList.toggle("d-none", !notScanned.length);
+            field("NotScannedRows").replaceChildren(...notScanned.map(x => removalRow(x, false)));
+            updateRemovalControls();
+        }
+
+        async function unpublishSelected() {
+            if (removalBusy || !conflictTaskId) return;
+            const taskId = conflictTaskId;
+            const checks = removalChecks().filter(x => x.checked);
+            if (!checks.length) return;
+            removalBusy = true;
+            updateRemovalControls();
+            field("RemovalFeedback").textContent = "正在下架選取的項目。";
+            try {
+                const result = await co.SiteCrawl.unpublish(taskId, websiteId, checks.map(x => x.value));
+                if (conflictTaskId !== taskId) return;
+                const outcomes = result.outcomes ?? [];
+                const done = new Set(outcomes.filter(x => x.status === "unpublished").map(x => x.id));
+                for (const check of checks) {
+                    if (done.has(check.value)) check.closest("li").remove();
+                }
+                const remaining = outcomes.filter(x => x.status !== "unpublished").map(x => x.title);
+                field("RemovalFeedback").textContent = `已下架 ${done.size} 項。`
+                    + (remaining.length ? ` 未能下架：${remaining.join("、")}。` : "");
+                if (menuEditor && checks.some(x => x.dataset.kind === "Menu" && done.has(x.value)))
+                    menuReload(menuEditor, myOffcanvas, () => {}, false);
+            } catch (error) {
+                if (conflictTaskId === taskId) field("RemovalFeedback").textContent = error.message;
+            } finally {
+                if (conflictTaskId === taskId) {
+                    removalBusy = false;
+                    updateRemovalControls();
+                }
+            }
+        }
+
+        field("RemovalRows")?.addEventListener("change", updateRemovalControls);
+        field("SelectAllRemoved")?.addEventListener("change", event => {
+            for (const check of removalChecks()) check.checked = event.target.checked;
+            updateRemovalControls();
+        });
+        field("Unpublish")?.addEventListener("click", unpublishSelected);
+
+        async function showConflicts(taskId, hasConflicts) {
+            if (!field("ConflictReview") || taskId === conflictTaskId) return;
+            conflictTaskId = taskId;
+            conflictBusy = false;
+            removalBusy = false;
+            showRemovals([], []);
+            field("ConflictRows").replaceChildren();
+            field("ConflictReview").classList.toggle("d-none", !taskId || !hasConflicts);
+            updateConflictButtons();
+            if (!taskId) return;
+            field("ConflictFeedback").textContent = "正在讀取待處理的衝突。";
+            try {
+                const result = await co.SiteCrawl.pending(taskId, websiteId);
+                if (conflictTaskId !== taskId) return;
+                const conflicts = result.conflicts ?? [];
+                showRemovals(result.removed ?? [], result.notScanned ?? []);
+                field("ConflictRows").replaceChildren(...conflicts.map(conflictRow));
+                field("ConflictFeedback").textContent = conflicts.length ? "" : "目前沒有待處理的衝突。";
+                if (conflicts.length) field("Conflicts")?.classList.add("d-none");
+                updateConflictButtons();
+            } catch (error) {
+                if (conflictTaskId !== taskId) return;
+                conflictTaskId = undefined;
+                field(hasConflicts ? "ConflictFeedback" : "Error").textContent = error.message;
+            }
+        }
+
+        async function applyConflicts() {
+            if (conflictBusy || !conflictTaskId) return;
+            const taskId = conflictTaskId;
+            const selects = conflictSelects();
+            const overwrite = selects.filter(x => x.value === "overwrite").map(x => x.dataset.conflictId);
+            conflictBusy = true;
+            updateConflictButtons();
+            field("ConflictFeedback").textContent = "正在套用選擇。";
+            try {
+                const result = await co.SiteCrawl.applyConflicts(taskId, websiteId, overwrite);
+                if (conflictTaskId !== taskId) return;
+                const outcomes = result.outcomes ?? [];
+                const handled = new Set(outcomes.filter(x => x.status === "applied" || x.status === "kept").map(x => x.id));
+                for (const select of selects) {
+                    if (handled.has(select.dataset.conflictId)) select.closest("li").remove();
+                    else select.value = "keep";
+                }
+                const applied = outcomes.filter(x => x.status === "applied").length;
+                const kept = outcomes.filter(x => x.status === "kept").length;
+                const changed = outcomes.filter(x => x.status === "changed").map(x => x.title);
+                const failed = outcomes.filter(x => x.status === "failed").map(x => x.title);
+                field("ConflictFeedback").textContent = `已覆蓋 ${applied} 項，已保留 ${kept} 項。`
+                    + (changed.length ? ` 新站內容已有變動，未覆蓋：${changed.join("、")}。` : "")
+                    + (failed.length ? ` 套用失敗：${failed.join("、")}。` : "");
+                if (menuEditor && outcomes.some(x => x.status === "applied" && x.id.startsWith("Menu-")))
+                    menuReload(menuEditor, myOffcanvas, () => {}, false);
+            } catch (error) {
+                if (conflictTaskId === taskId) field("ConflictFeedback").textContent = error.message;
+            } finally {
+                if (conflictTaskId === taskId) {
+                    conflictBusy = false;
+                    updateConflictButtons();
+                }
+            }
+        }
+
+        field("OverwriteAll")?.addEventListener("click", () => conflictSelects().forEach(select => { select.value = "overwrite"; }));
+        field("KeepAll")?.addEventListener("click", () => conflictSelects().forEach(select => { select.value = "keep"; }));
+        field("ApplyConflicts")?.addEventListener("click", applyConflicts);
 
         function renderErrors(result) {
             const errors = (result?.errors ?? []).map(message => {
@@ -464,8 +780,12 @@
             if (isDetection && status.status === "Succeeded") showDetection(status, result);
             else if (status && !isDetection) detected = undefined;
             field("ConfirmPanel").classList.toggle("d-none", !detected || isRunning());
-            field("Summary").textContent = summarize(result, isDetection);
+            field("Summary").textContent = summarize(result, isDetection, status?.status === "Succeeded");
+            renderImportDetails("Conflicts", "ConflictTitles", result?.conflictTitles);
+            renderImportDetails("Unchanged", "UnchangedMenuTitles", result?.unchangedMenuTitles);
             renderErrors(result);
+            const hasReview = result?.conflicts > 0 || result?.removed > 0 || result?.notScanned > 0;
+            void showConflicts(!isDetection && status?.status === "Succeeded" && hasReview ? status.taskId : undefined, result?.conflicts > 0);
 
             if (menuEditor && status?.status === "Succeeded" &&
                 (result?.menusCreated > 0 || result?.menusUpdated > 0) &&
@@ -557,6 +877,7 @@
         });
         field("MenusAll").addEventListener("click", () => setAllMenus(true));
         field("MenusNone").addEventListener("click", () => setAllMenus(false));
+        field("MenusRestore").addEventListener("click", restoreSuggestedRouters);
         field("Next").addEventListener("click", goToLists);
         field("Back").addEventListener("click", () => showConfirmPage(3));
         field("Start").addEventListener("click", startImport);

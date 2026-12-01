@@ -17,6 +17,9 @@ namespace EtheriT.Coker.Application.Shared.Dto.Member
         public string Email { get; set; }
         public int Bonus { get; set; }
         public decimal? Total { get; set; }
+        public int PurchaseCount { get; set; }
+        public DateTime? LastPurchaseDate { get; set; }
+        public int Status { get; set; }
         public long? Level { get; set; }
         public long? RoleId { get; set; }
         public DateTime CreationTime { get; set; }

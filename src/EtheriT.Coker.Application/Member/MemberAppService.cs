@@ -107,6 +107,49 @@ namespace EtheriT.Coker.Application.Member
 
             return new JsonResult(new List<MemberGetAllListDto>(), new JsonSerializerSettings { ContractResolver = new DefaultContractResolver() });
         }
+        private IQueryable<FrontUser> GetWebsiteMembers(long websiteId) => db.FrontUsers
+            .AsNoTracking()
+            .Where(member => !member.IsDeleted && db.MappingFrontUserAndWebsite.Any(mapping =>
+                mapping.FK_UserId == member.Id && mapping.FK_WebsiteId == websiteId && !mapping.IsDeleted));
+
+        private IQueryable<Order_Header> GetCompletedMemberOrders(long websiteId) => db.Order_Headers
+            .AsNoTracking()
+            .Where(order => order.FK_WebsiteId == websiteId && order.State == OrderStatusEnum.已完成);
+
+        public async Task<MemberListSummaryDto> GetFrontListSummary(CancellationToken cancellationToken = default)
+        {
+            var websiteId = await loginUserData.GetWebsiteId();
+            var members = GetWebsiteMembers(websiteId);
+            var purchases = GetCompletedMemberOrders(websiteId).Where(order => !order.IsDeleted && !order.IsTemp);
+            var today = DateTime.Today;
+            var monthStart = new DateTime(today.Year, today.Month, 1);
+            var lastMonthStart = monthStart.AddMonths(-1);
+            var nextMonthStart = monthStart.AddMonths(1);
+
+            var counts = await members.GroupBy(_ => 1).Select(group => new
+            {
+                Total = group.Count(),
+                NewThisMonth = group.Count(member => member.CreationTime >= monthStart && member.CreationTime < nextMonthStart),
+                NewLastMonth = group.Count(member => member.CreationTime >= lastMonthStart && member.CreationTime < monthStart),
+                Inactive = group.Count(member => member.Status == (int)UserStatusEnum.未開通),
+                Suspended = group.Count(member => member.Status == (int)UserStatusEnum.停權)
+            }).SingleOrDefaultAsync(cancellationToken);
+
+            if (counts == null)
+                return new MemberListSummaryDto();
+
+            return new MemberListSummaryDto
+            {
+                Total = counts.Total,
+                NewThisMonth = counts.NewThisMonth,
+                NewLastMonth = counts.NewLastMonth,
+                Inactive = counts.Inactive,
+                Suspended = counts.Suspended,
+                WithPurchases = await members.CountAsync(
+                    member => purchases.Any(order => order.FK_UUID == member.UUID), cancellationToken)
+            };
+        }
+
         public async Task<JsonResult> GetAllFrontList(DataSourceLoadOptions loadOptions)
         {
             try
@@ -115,13 +158,9 @@ namespace EtheriT.Coker.Application.Member
 
                 // 列表 API 必須維持純讀取。舊資料補綁會掃描全站會員並逐筆修復，
                 // 若放在每次分頁、搜尋請求前執行，會員數越多 TTFB 就越長。
-                var baseQuery = db.FrontUsers
-                    .AsNoTracking()
-                    .Where(f => !f.IsDeleted)
-                    .Where(f => db.MappingFrontUserAndWebsite.Any(s =>
-                        s.FK_UserId == f.Id &&
-                        s.FK_WebsiteId == websiteId &&
-                        !s.IsDeleted));
+                var baseQuery = GetWebsiteMembers(websiteId);
+                var completedOrders = GetCompletedMemberOrders(websiteId);
+                var purchases = completedOrders.Where(order => !order.IsDeleted && !order.IsTemp);
 
                 // 1) 這裡只放「明文」欄位（不要呼叫任何 MaskXXX）
                 var dataQuery = baseQuery.Select(f => new MemberGetAllListDto
@@ -143,13 +182,12 @@ namespace EtheriT.Coker.Application.Member
                         .Select(m => (long?)m.RoleId)
                         .FirstOrDefault() ?? f.Level,
                     CreationTime = f.CreationTime,
-                    Total = (
-                        from order in db.Order_Headers
-                        where order.State == OrderStatusEnum.已完成 &&
-                              order.FK_WebsiteId == websiteId &&
-                              order.FK_UUID == f.UUID
-                        select order
-                    ).Sum(x => x.Subtotal - x.Discount + x.Freight),
+                    Status = f.Status,
+                    Total = completedOrders.Where(order => order.FK_UUID == f.UUID)
+                        .Sum(order => order.Subtotal - order.Discount + order.Freight),
+                    PurchaseCount = purchases.Count(order => order.FK_UUID == f.UUID),
+                    LastPurchaseDate = purchases.Where(order => order.FK_UUID == f.UUID)
+                        .Max(order => (DateTime?)order.CreationTime),
                     Bonus = 0
                 });
 

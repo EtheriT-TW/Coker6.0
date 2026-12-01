@@ -110,7 +110,7 @@ body.grapesEdit #SiteCrawlActions {
 
 .site-crawl-node {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 15rem;
+    grid-template-columns: minmax(0, 1fr) 19rem;
     align-items: center;
     gap: .5rem;
     padding: .375rem .5rem;
@@ -135,6 +135,73 @@ body.grapesEdit #SiteCrawlActions {
     min-width: 0;
 }
 
+// 頁面標題要比下方灰色說明明顯：加粗、主要文字色、字級大於說明（.8125rem）。
+.site-crawl-node__title {
+    font-size: .9375rem;
+    font-weight: 600;
+    color: var(--bs-emphasis-color);
+    line-height: 1.4;
+}
+
+// 第一層選單再大一級，和子選單、左欄子頁分出層級。
+.site-crawl-tree > li > .site-crawl-node .site-crawl-node__title {
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+// 路徑名稱輸入框＋「重新建議」同一行，下方是名稱來源標籤。
+.site-crawl-node__router-line {
+    display: flex;
+    align-items: center;
+    gap: .25rem;
+
+    > .form-control {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    // 和其他勾選項目的路徑名稱重複：標黃提醒，validateRouters 同時擋住下一步。
+    > .form-control.is-duplicate {
+        border-color: var(--bs-warning);
+        background-color: var(--bs-warning-bg-subtle);
+
+        &:focus {
+            border-color: var(--bs-warning);
+            box-shadow: 0 0 0 .25rem rgba(var(--bs-warning-rgb), .25);
+        }
+    }
+}
+
+.site-crawl-node__suggest {
+    flex: none;
+    white-space: nowrap;
+}
+
+.site-crawl-node__source {
+    display: block;
+    margin-top: .125rem;
+    font-size: .75rem;
+    color: var(--bs-secondary-color);
+
+    &.is-ai {
+        color: var(--bs-info-text-emphasis);
+    }
+
+    &.is-custom {
+        color: var(--bs-primary-text-emphasis);
+    }
+
+    &.is-missing {
+        color: var(--bs-danger-text-emphasis);
+        font-weight: 600;
+    }
+
+    &.is-duplicate {
+        color: var(--bs-warning-text-emphasis);
+        font-weight: 600;
+    }
+}
+
 .site-crawl-node__meta {
     font-size: .8125rem;
     color: var(--bs-secondary-color);
@@ -147,6 +214,14 @@ body.grapesEdit #SiteCrawlActions {
 }
 
 @media (max-width: 575.98px) {
+    .site-crawl-conflict-links > a {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 44px;
+        min-height: 44px;
+    }
+
     // 手機寬度放不下五個名稱：只留目前這一步的名稱，其他步驟只顯示數字，連接線照樣撐滿。
     .site-crawl-steps > li:not(.is-active) .site-crawl-steps__label {
         display: none;
@@ -154,6 +229,12 @@ body.grapesEdit #SiteCrawlActions {
 
     .site-crawl-node:not(.site-crawl-node--list) {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    // 手機改成單欄後輸入框和按鈕都要好點。
+    .site-crawl-node__router-line > .form-control,
+    .site-crawl-node__suggest {
+        min-height: 44px;
     }
 }
 

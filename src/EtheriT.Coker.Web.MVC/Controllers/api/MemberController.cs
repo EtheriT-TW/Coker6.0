@@ -30,6 +30,13 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
         {
             return await memberAppService.GetAllFrontList(loadOptions);
         }
+
+        [HttpGet]
+        public Task<MemberListSummaryDto> GetFrontListSummary(CancellationToken cancellationToken)
+        {
+            return memberAppService.GetFrontListSummary(cancellationToken);
+        }
+
         [HttpGet]
         public async Task<JsonResult> GetAllList(DataSourceLoadOptions loadOptions)
         {

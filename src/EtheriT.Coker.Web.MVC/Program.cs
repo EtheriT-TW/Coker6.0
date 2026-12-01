@@ -205,10 +205,17 @@ builder.Services.AddScoped<SiteMenuImporter>();
 builder.Services.AddScoped<SiteContentImporter>();
 builder.Services.AddScoped<SiteArticleImporter>();
 builder.Services.AddScoped<SiteCrawlHtml>();
+builder.Services.AddScoped<SiteCrawlStateStore>();
+builder.Services.AddScoped<SiteCrawlPendingStore>();
+builder.Services.AddScoped<SiteCrawlConflictService>();
+builder.Services.AddScoped<SiteCrawlRemovalService>();
+builder.Services.AddScoped<SiteCrawlMenuContent>();
 builder.Services.AddScoped<SiteGlobalCssImporter>();
 builder.Services.AddScoped<SiteMarqueeImporter>();
 builder.Services.AddScoped<SiteGalleryBuilder>();
 builder.Services.AddScoped<SiteListDetector>();
+builder.Services.AddScoped<SiteRouteNamer>();
+builder.Services.AddScoped<SiteRouteRenamer>();
 builder.Services.AddScoped<SiteCrawlHttp>();
 builder.Services.AddScoped<ISiteCrawlBrowserFactory, PlaywrightSiteCrawlBrowserFactory>();
 builder.Services.AddOptions<SiteCrawlOptions>().BindConfiguration("SiteCrawl")

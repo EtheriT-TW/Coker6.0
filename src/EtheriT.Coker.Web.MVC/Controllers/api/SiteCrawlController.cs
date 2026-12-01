@@ -12,12 +12,17 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api;
 
 [ApiController, Authorize, Route("api/[controller]/[action]")]
 public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskService tasks,
-    IBackgroundJobClient jobs, IAntiforgery antiforgery, ILogger<SiteCrawlController> logger) : ControllerBase
+    IBackgroundJobClient jobs, IAntiforgery antiforgery, SiteCrawlStateStore stateStore, SiteCrawlConflictService conflicts,
+    SiteCrawlRemovalService removals, SiteRouteNamer routeNamer, ILogger<SiteCrawlController> logger) : ControllerBase
 {
+    private const int MaxSuggestTitleLength = 200;
+    private const int MaxSuggestPathLength = 2000;
     private const int MaxProductLists = 2000;
     private const int MaxListKeyLength = 2100;
     private const int MaxMenus = 2000;
     private const int MaxMenuKeyLength = 2000;
+    // WebMenu.RouterName 的資料庫欄位長度。
+    private const int MaxRouterNameLength = 50;
     // 偵測任務一建立就標上 mode，畫面在排隊中就知道是第 2 步（偵測）而不是第 4 步（匯入）。
     private const string DetectTaskTag = """{"mode":"detect"}""";
 
@@ -45,12 +50,9 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
             .DistinctBy(menu => menu.Key, StringComparer.Ordinal).ToArray();
         if (menus.Length > MaxMenus || menus.Any(menu => menu.Key.Length > MaxMenuKeyLength))
             return "選單資料不正確，請重新偵測。";
-        var named = menus.Where(menu => menu.Include && !string.IsNullOrWhiteSpace(menu.RouterName))
-            .Select(menu => menu.RouterName!.Trim()).ToList();
-        if (named.FirstOrDefault(name => !SiteMenuSelection.IsValidRouterName(name)) is { } invalid)
-            return $"路徑名稱「{invalid}」只能用英文、數字、「-」「_」，最多 50 字，且不能是 Home。";
-        if (named.GroupBy(name => name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1) is { } duplicate)
-            return $"路徑名稱「{duplicate.Key}」重複。";
+        // 使用者輸入的路徑名稱不設格式限制（使用者 2026-11-30 決定），只擋超過資料庫欄位長度的名稱。
+        if (menus.FirstOrDefault(menu => menu.Include && menu.RouterName?.Trim().Length > MaxRouterNameLength) is { } tooLong)
+            return $"路徑名稱「{tooLong.RouterName!.Trim()}」超過 {MaxRouterNameLength} 字。";
         return null;
     }
 
@@ -62,8 +64,50 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
         if (!await ValidateRequestTokenAsync()) return InvalidRequestToken();
         if (ParseSource(input.Url) is not { } url)
             return BadRequest(new { message = "請輸入有效的 HTTP 或 HTTPS 網址。" });
+        try
+        {
+            await stateStore.LoadAsync(await user.GetWebsiteOrgName(websiteId), new Uri(url), HttpContext.RequestAborted);
+        }
+        catch (SiteCrawlSourceMismatchException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // 站台還沒有 Upload 目錄時沒有對照可查，仍可偵測來源網站。
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not load site crawl import state for site {WebsiteId}", websiteId);
+            return StatusCode(503, new { message = "無法讀取網站匯入對照，請確認站台 Upload 目錄與權限。" });
+        }
         return await CreateAndScheduleAsync(websiteId,
             task => jobs.Enqueue<SiteCrawlBackgroundJob>(job => job.Detect(task, url, CancellationToken.None)), DetectTaskTag);
+    }
+
+    // 確認畫面單列「重新建議」：請 AI 依頁面標題重新取路徑名稱，避開畫面上已用的名稱與網站既有的路徑名稱。
+    // 只回傳建議，不寫入新站；name 為 null 時 message 說明原因，由使用者自己填。
+    [HttpPost]
+    public async Task<IActionResult> SuggestRouterName(long websiteId, SuggestRouterNameRequest input)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        if (!await ValidateRequestTokenAsync()) return InvalidRequestToken();
+        var title = input.Title?.Trim();
+        var taken = input.Taken ?? [];
+        if (string.IsNullOrEmpty(title) || title.Length > MaxSuggestTitleLength
+            || input.Path?.Length > MaxSuggestPathLength || input.Url?.Length > 2048
+            || taken.Length > MaxMenus || taken.Any(name => name is not { Length: <= 50 }))
+            return BadRequest(new { message = "重新建議的資料不正確，請重新偵測。" });
+        var named = await routeNamer.SuggestAsync(websiteId, new SiteRouteNameRequest("page", title, input.Path, input.Url),
+            taken, HttpContext.RequestAborted);
+        if (named.Names.TryGetValue("page", out var name))
+            return Ok(new { name, message = (string?)null });
+        var why = named.Rejected?.GetValueOrDefault("page");
+        return Ok(new
+        {
+            name = (string?)null,
+            message = named.Error ?? (why == null ? "AI 建議的名稱重複或不符規則，請自行填寫。" : $"AI 建議 {why}，請自行填寫或再試一次。")
+        });
     }
 
     private static string? ParseSource(string? input)
@@ -135,6 +179,75 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
     }
 
     [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Pending(long taskId, long websiteId)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        if (await GetOwnTaskAsync(taskId, websiteId) is not { Status: BackgroundTaskStatusEnum.Succeeded }) return NotFound();
+        try
+        {
+            var pendingConflicts = await conflicts.ListAsync(taskId, HttpContext.RequestAborted);
+            var pendingRemovals = await removals.ListAsync(taskId, HttpContext.RequestAborted);
+            return Ok(new { conflicts = pendingConflicts, removed = pendingRemovals.Removed, notScanned = pendingRemovals.NotScanned });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            logger.LogWarning(ex, "Could not read pending site crawl conflicts for task {TaskId}", taskId);
+            return StatusCode(503, new { message = "無法讀取網站匯入衝突，請稍後再試。" });
+        }
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> ApplyConflicts(long taskId, long websiteId, ApplyConflictsRequest input)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        if (!await ValidateRequestTokenAsync()) return InvalidRequestToken();
+        if (await GetOwnTaskAsync(taskId, websiteId) is not { Status: BackgroundTaskStatusEnum.Succeeded }) return NotFound();
+        if (input.Overwrite is not { Length: <= 10000 } overwrite || overwrite.Any(x => x is not { Length: > 0 and <= 40 }))
+            return BadRequest(new { message = "衝突選擇資料不正確。" });
+        try
+        {
+            return Ok(new { outcomes = await conflicts.ApplyAsync(taskId, overwrite.ToHashSet(StringComparer.Ordinal), HttpContext.RequestAborted) });
+        }
+        catch (BackgroundTaskConflictException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (SiteCrawlSourceMismatchException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            logger.LogWarning(ex, "Could not apply pending site crawl conflicts for task {TaskId}", taskId);
+            return StatusCode(503, new { message = "無法套用網站匯入衝突，請稍後再試。" });
+        }
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Unpublish(long taskId, long websiteId, UnpublishRequest input)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        if (!await ValidateRequestTokenAsync()) return InvalidRequestToken();
+        if (await GetOwnTaskAsync(taskId, websiteId) is not { Status: BackgroundTaskStatusEnum.Succeeded }) return NotFound();
+        if (input.Selected is not { Length: > 0 and <= 10000 } selected
+            || selected.Any(id => id is not { Length: > 0 and <= 12 } || !id.All(char.IsAsciiDigit)))
+            return BadRequest(new { message = "請選擇有效的下架項目。" });
+        try
+        {
+            return Ok(new { outcomes = await removals.UnpublishAsync(taskId, selected.ToHashSet(StringComparer.Ordinal), HttpContext.RequestAborted) });
+        }
+        catch (BackgroundTaskConflictException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            logger.LogWarning(ex, "Could not unpublish site crawl items for task {TaskId}", taskId);
+            return StatusCode(503, new { message = "無法套用網站匯入下架，請稍後再試。" });
+        }
+    }
+
+    [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> RequestToken(long websiteId)
     {
         if (!await CanAccessAsync(websiteId)) return Forbid();
@@ -189,4 +302,7 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
 
     public sealed record StartRequest(string? Url, string[]? ProductLists, SiteMenuChoice[]? Menus);
     public sealed record DetectRequest(string? Url);
+    public sealed record SuggestRouterNameRequest(string? Title, string? Path, string? Url, string[]? Taken);
+    public sealed record ApplyConflictsRequest(string[]? Overwrite);
+    public sealed record UnpublishRequest(string[]? Selected);
 }

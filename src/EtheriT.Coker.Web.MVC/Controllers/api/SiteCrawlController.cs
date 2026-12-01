@@ -13,12 +13,16 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api;
 [ApiController, Authorize, Route("api/[controller]/[action]")]
 public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskService tasks,
     IBackgroundJobClient jobs, IAntiforgery antiforgery, SiteCrawlStateStore stateStore, SiteCrawlConflictService conflicts,
-    SiteCrawlRemovalService removals, ILogger<SiteCrawlController> logger) : ControllerBase
+    SiteCrawlRemovalService removals, SiteRouteNamer routeNamer, ILogger<SiteCrawlController> logger) : ControllerBase
 {
+    private const int MaxSuggestTitleLength = 200;
+    private const int MaxSuggestPathLength = 2000;
     private const int MaxProductLists = 2000;
     private const int MaxListKeyLength = 2100;
     private const int MaxMenus = 2000;
     private const int MaxMenuKeyLength = 2000;
+    // WebMenu.RouterName 的資料庫欄位長度。
+    private const int MaxRouterNameLength = 50;
     // 偵測任務一建立就標上 mode，畫面在排隊中就知道是第 2 步（偵測）而不是第 4 步（匯入）。
     private const string DetectTaskTag = """{"mode":"detect"}""";
 
@@ -46,12 +50,9 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
             .DistinctBy(menu => menu.Key, StringComparer.Ordinal).ToArray();
         if (menus.Length > MaxMenus || menus.Any(menu => menu.Key.Length > MaxMenuKeyLength))
             return "選單資料不正確，請重新偵測。";
-        var named = menus.Where(menu => menu.Include && !string.IsNullOrWhiteSpace(menu.RouterName))
-            .Select(menu => menu.RouterName!.Trim()).ToList();
-        if (named.FirstOrDefault(name => !SiteMenuSelection.IsValidRouterName(name)) is { } invalid)
-            return $"路徑名稱「{invalid}」只能用英文、數字、「-」「_」，最多 50 字，且不能是 Home。";
-        if (named.GroupBy(name => name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(group => group.Count() > 1) is { } duplicate)
-            return $"路徑名稱「{duplicate.Key}」重複。";
+        // 使用者輸入的路徑名稱不設格式限制（使用者 2026-11-30 決定），只擋超過資料庫欄位長度的名稱。
+        if (menus.FirstOrDefault(menu => menu.Include && menu.RouterName?.Trim().Length > MaxRouterNameLength) is { } tooLong)
+            return $"路徑名稱「{tooLong.RouterName!.Trim()}」超過 {MaxRouterNameLength} 字。";
         return null;
     }
 
@@ -82,6 +83,31 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
         }
         return await CreateAndScheduleAsync(websiteId,
             task => jobs.Enqueue<SiteCrawlBackgroundJob>(job => job.Detect(task, url, CancellationToken.None)), DetectTaskTag);
+    }
+
+    // 確認畫面單列「重新建議」：請 AI 依頁面標題重新取路徑名稱，避開畫面上已用的名稱與網站既有的路徑名稱。
+    // 只回傳建議，不寫入新站；name 為 null 時 message 說明原因，由使用者自己填。
+    [HttpPost]
+    public async Task<IActionResult> SuggestRouterName(long websiteId, SuggestRouterNameRequest input)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        if (!await ValidateRequestTokenAsync()) return InvalidRequestToken();
+        var title = input.Title?.Trim();
+        var taken = input.Taken ?? [];
+        if (string.IsNullOrEmpty(title) || title.Length > MaxSuggestTitleLength
+            || input.Path?.Length > MaxSuggestPathLength || input.Url?.Length > 2048
+            || taken.Length > MaxMenus || taken.Any(name => name is not { Length: <= 50 }))
+            return BadRequest(new { message = "重新建議的資料不正確，請重新偵測。" });
+        var named = await routeNamer.SuggestAsync(websiteId, new SiteRouteNameRequest("page", title, input.Path, input.Url),
+            taken, HttpContext.RequestAborted);
+        if (named.Names.TryGetValue("page", out var name))
+            return Ok(new { name, message = (string?)null });
+        var why = named.Rejected?.GetValueOrDefault("page");
+        return Ok(new
+        {
+            name = (string?)null,
+            message = named.Error ?? (why == null ? "AI 建議的名稱重複或不符規則，請自行填寫。" : $"AI 建議 {why}，請自行填寫或再試一次。")
+        });
     }
 
     private static string? ParseSource(string? input)
@@ -276,6 +302,7 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
 
     public sealed record StartRequest(string? Url, string[]? ProductLists, SiteMenuChoice[]? Menus);
     public sealed record DetectRequest(string? Url);
+    public sealed record SuggestRouterNameRequest(string? Title, string? Path, string? Url, string[]? Taken);
     public sealed record ApplyConflictsRequest(string[]? Overwrite);
     public sealed record UnpublishRequest(string[]? Selected);
 }

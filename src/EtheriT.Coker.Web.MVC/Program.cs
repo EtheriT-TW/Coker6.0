@@ -214,6 +214,8 @@ builder.Services.AddScoped<SiteGlobalCssImporter>();
 builder.Services.AddScoped<SiteMarqueeImporter>();
 builder.Services.AddScoped<SiteGalleryBuilder>();
 builder.Services.AddScoped<SiteListDetector>();
+builder.Services.AddScoped<SiteRouteNamer>();
+builder.Services.AddScoped<SiteRouteRenamer>();
 builder.Services.AddScoped<SiteCrawlHttp>();
 builder.Services.AddScoped<ISiteCrawlBrowserFactory, PlaywrightSiteCrawlBrowserFactory>();
 builder.Services.AddOptions<SiteCrawlOptions>().BindConfiguration("SiteCrawl")

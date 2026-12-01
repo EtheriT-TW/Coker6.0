@@ -39,6 +39,10 @@ Coker.extend({
             detect: (url, websiteId) => request("Detect?websiteId=" + encodeURIComponent(websiteId), {
                 method: "POST", body: JSON.stringify({ url })
             }, websiteId),
+            // 確認畫面單列「重新建議」路徑名稱：page＝{ title, path, url, taken }，回傳 { name, message }。
+            suggestRouterName: (websiteId, page) => request("SuggestRouterName?websiteId=" + encodeURIComponent(websiteId), {
+                method: "POST", body: JSON.stringify(page)
+            }, websiteId),
             latest: websiteId => request("Latest?websiteId=" + encodeURIComponent(websiteId)),
             getStatus: (taskId, websiteId) => request("GetStatus?" + taskQuery(taskId, websiteId)),
             pending: (taskId, websiteId) => request("Pending?" + taskQuery(taskId, websiteId), { cache: "no-store" }),

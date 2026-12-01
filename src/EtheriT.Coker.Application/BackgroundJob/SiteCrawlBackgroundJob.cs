@@ -20,6 +20,8 @@ public sealed class SiteCrawlBackgroundJob(
     SiteGlobalCssImporter globalCssImporter,
     SiteMarqueeImporter marqueeImporter,
     SiteListDetector listDetector,
+    SiteRouteNamer routeNamer,
+    SiteRouteRenamer routeRenamer,
     SiteCrawlStateStore stateStore,
     SiteCrawlPendingStore pendingStore,
     SiteCrawlRemovalService removals,
@@ -119,10 +121,11 @@ public sealed class SiteCrawlBackgroundJob(
                     () => Checkpoint(result.PagesScanned), timeout.Token);
                 var tree = SiteMenuSelection.AttachCategories(
                     SiteMenuSelection.AttachSections(nav.Links, nav.Entry, extras.Sections), nav.Entry, extras.Categories);
-                var routes = await importer.SuggestRoutesAsync(tree, nav.Entry, task.FK_WebsiteId, imports, timeout.Token);
+                var suggestions = await importer.SuggestRoutesAsync(tree, nav.Entry, task.FK_WebsiteId, imports, timeout.Token);
+                var routes = await NameRoutesAsync(task, suggestions, result, timeout.Token);
+                result.SiteRoutes.AddRange(suggestions.SiteRoutes);
                 result.Menus.AddRange(SiteMenuSelection.Describe(tree, nav.Entry,
-                    result.Lists.Select(item => item.Key).ToHashSet(StringComparer.Ordinal), routes));
-            }
+                    result.Lists.Select(item => item.Key).ToHashSet(StringComparer.Ordinal), routes));            }
             const string message = "偵測完成，請確認選單和列表後開始匯入。";
             if (!await tasks.FinishSiteCrawlAsync(task, BackgroundTaskStatusEnum.Running,
                 BackgroundTaskStatusEnum.Succeeded, message, result.Serialize()))
@@ -145,6 +148,29 @@ public sealed class SiteCrawlBackgroundJob(
                 BackgroundTaskStatusEnum.Failed, "列表偵測失敗", summary, error))
                 throw;
         }
+    }
+
+    // 新頁面的路徑名稱交給 AI 建議；AI 不能用或沒能命名的頁面留空，確認畫面標紅讓使用者自己填。
+    private async Task<IReadOnlyDictionary<string, SiteMenuRoute>> NameRoutesAsync(BackgroundTaskRecord task,
+        SiteRouteSuggestions suggestions, SiteDetectResult result, CancellationToken token)
+    {
+        if (suggestions.Unnamed.Count == 0) return suggestions.Routes;
+        if (!await tasks.UpdateSiteCrawlProgressAsync(task, 92, $"正在請 AI 建議 {suggestions.Unnamed.Count} 個頁面的路徑名稱"))
+            throw new OperationCanceledException("網站匯入任務已停止。");
+        var named = await routeNamer.NameAsync(suggestions.Unnamed, suggestions.SiteRoutes, token);
+        var missing = suggestions.Unnamed.Count - named.Names.Count;
+        if (missing > 0)
+        {
+            // 列出每頁 AI 最後給的名稱與被退原因，方便判斷要自己填還是按「重新建議」。
+            var details = string.Join("、", suggestions.Unnamed.Where(page => !named.Names.ContainsKey(page.Key))
+                .Select(page => named.Rejected?.GetValueOrDefault(page.Key) is { } why ? $"{page.Title} → {why}" : page.Title));
+            result.AddError($"有 {missing} 個頁面 AI 沒能取得可用的路徑名稱，已在「頁面與路徑名稱」標紅，請自行填寫：{details}。"
+                + (named.Error == null ? "" : $"原因：{named.Error}"));
+        }
+        var routes = new Dictionary<string, SiteMenuRoute>(suggestions.Routes, StringComparer.Ordinal);
+        foreach (var (key, name) in named.Names)
+            routes[key] = routes[key] with { Name = name, AiSuggested = true };
+        return routes;
     }
 
     // 偵測時用和正式匯入同一套讀法（含瀏覽器備援）讀主選單，確認畫面的 Key 才對得上；讀不到時記錯誤，列表偵測照常進行。
@@ -270,6 +296,9 @@ public sealed class SiteCrawlBackgroundJob(
             await globalCssImporter.ImportAsync(entry, layout, result, Checkpoint, timeout.Token);
             await Checkpoint();
             await marqueeImporter.ImportAsync(layout, result, Checkpoint, timeout.Token);
+            await Checkpoint();
+            // 內容都寫完後，再把全站連到改名選單舊網址的連結換成新名稱（這次匯入寫的內容已經是新名稱）。
+            await routeRenamer.RewriteAsync(task.FK_WebsiteId, result, timeout.Token);
             checkingRemovals = true;
             await Checkpoint();
             await removals.DetectAsync(entry, layout, result, Checkpoint, timeout.Token);

@@ -19,6 +19,8 @@ public sealed class SiteDetectResult
     public List<SiteListCandidate> Lists { get; } = [];
     // 舊站主選單（和匯入時同一套讀法），給確認畫面勾選要匯入的頁面。
     public List<SiteMenuCandidate> Menus { get; } = [];
+    // 網站上既有選單的路徑名稱（含這次沒有參與匯入的），確認畫面用來標黃撞名（使用者 2026-12-01 要求）。
+    public List<string> SiteRoutes { get; } = [];
     public List<string> Errors { get; } = [];
     public int ErrorCount { get; private set; }
 

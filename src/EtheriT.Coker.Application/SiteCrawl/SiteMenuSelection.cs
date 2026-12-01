@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace EtheriT.Coker.Application.SiteCrawl;
 
 // 確認畫面上的一個舊站主選單項目。Key＝從第一層到自己的標題路徑；偵測與匯入都重新讀主選單，用 Key 對回同一項。
@@ -7,12 +5,19 @@ namespace EtheriT.Coker.Application.SiteCrawl;
 // RouterName：不改時匯入後的路徑名稱；ExistingRoute＝沿用網站既有選單的路徑名稱；Duplicate＝和上方選單同一頁，匯入時不另建。
 // Section＝左欄子頁；LinkToParent＝左欄子頁就是上層那一頁，匯入成連到上層的選單，沒有自己的路徑名稱。
 // Category＝分類頁的子分類（舊站用 JS 列出的子分類卡片），匯入成不顯示於主選單、但選單目錄列得出來的選單。
+// NeedsName＝新頁面，路徑名稱由 AI 建議；AiSuggested＝AI 有給名稱（NeedsName 但沒有名稱＝AI 沒能命名，畫面標紅讓使用者填）。
 public sealed record SiteMenuCandidate(string Key, string Title, string? Url, bool External, bool IsHome,
     string? ListKey, IReadOnlyList<SiteMenuCandidate> Children, string? RouterName = null, bool ExistingRoute = false,
-    bool Duplicate = false, bool Section = false, bool LinkToParent = false, bool Category = false);
+    bool Duplicate = false, bool Section = false, bool LinkToParent = false, bool Category = false,
+    bool NeedsName = false, bool AiSuggested = false);
 
-// 偵測時推算的路徑名稱（SiteMenuImporter.SuggestRoutesAsync）。
-internal sealed record SiteMenuRoute(string? Name, bool Existing, bool Duplicate, bool LinkToParent = false);
+// 偵測時推算的路徑名稱（SiteMenuImporter.SuggestRoutesAsync）；NeedsName 的項目之後由 SiteRouteNamer 補名稱。
+internal sealed record SiteMenuRoute(string? Name, bool Existing, bool Duplicate, bool LinkToParent = false,
+    bool NeedsName = false, bool AiSuggested = false);
+
+// Unnamed＝要請 AI 命名的新頁面；SiteRoutes＝網站既有選單的路徑名稱（AI 要避開，畫面也用來標紅撞名）。
+internal sealed record SiteRouteSuggestions(IReadOnlyDictionary<string, SiteMenuRoute> Routes,
+    IReadOnlyList<SiteRouteNameRequest> Unnamed, IReadOnlyCollection<string> SiteRoutes);
 
 // 偵測時從主選單各頁讀到的子頁：Sections＝左欄子頁、Categories＝子分類樹，都以所屬頁面的 PageKey 為索引。
 internal sealed record SitePageExtras(
@@ -28,15 +33,15 @@ public static partial class SiteMenuSelection
 {
     private const string KeySeparator = "\u001f";
 
-    [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9_-]{0,49}$")]
-    private static partial Regex RouterNamePattern();
-
-    // 前台網址是 /{OrgName}/{RouterName}：只收英數與 - _，Home 保留給首頁。
-    public static bool IsValidRouterName(string value) =>
-        RouterNamePattern().IsMatch(value) && !value.Equals("Home", StringComparison.OrdinalIgnoreCase);
-
     internal static string Key(string? parentKey, string title) =>
         parentKey == null ? title.Trim() : parentKey + KeySeparator + title.Trim();
+
+    // Key 的上層標題（例 產品資訊 > 光電轉換器），第一層沒有上層。
+    internal static string? ParentPath(string key)
+    {
+        var titles = key.Split(KeySeparator);
+        return titles.Length > 1 ? string.Join(" > ", titles[..^1]) : null;
+    }
 
     // 把左欄子頁接到主選單項目底下（只給確認畫面用），條件和 SiteMenuImporter.ImportSectionMenusAsync 相同：
     // 只接沒有下拉的一般頁面；左欄列出其他主選單的頁面（兄弟清單）、已被前面的項目接走、只有自己、
@@ -141,7 +146,7 @@ public static partial class SiteMenuSelection
                 ReferenceEquals(link, home), listKey != null && listKeys.Contains(listKey) ? listKey : null,
                 DescribeLevel(link.Children, host, home, listKeys, routes, key),
                 route?.Name, route?.Existing ?? false, route?.Duplicate ?? false, link.IsSection, route?.LinkToParent ?? false,
-                link.IsCategory));
+                link.IsCategory, route?.NeedsName ?? false, route?.AiSuggested ?? false));
         }
         return result;
     }

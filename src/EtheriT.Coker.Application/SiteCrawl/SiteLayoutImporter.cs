@@ -60,6 +60,10 @@ internal sealed class SiteLayoutResult
     // 已匯入的主選單 Id → 確認畫面的 Key，匯入左欄子頁時用來找它們的勾選與路徑名稱。
     internal Dictionary<long, string> MenuSelectionKeys { get; } = [];
     public int MenusExcluded { get; set; }
+    // 確認畫面改了路徑名稱的既有選單（舊名稱 → 新名稱）；匯入最後 SiteRouteRenamer 把全站內容裡的舊網址換掉。
+    internal List<(string Old, string New)> RenamedRoutes { get; } = [];
+    // 連結換成新路徑名稱的內容筆數（選單、文章、商品、頁尾、版頭等）。
+    public int LinksRenamed { get; set; }
     public List<string> Errors { get; } = [];
     public int ErrorCount { get; private set; }
     internal bool ScanComplete { get; set; }

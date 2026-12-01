@@ -137,6 +137,21 @@ public sealed class SiteCrawlImportState
         dirty = true;
     }
 
+    // SiteRouteRenamer 改寫內容裡的連結後：寫入指紋原本和匯入時一致（沒被手動改過）的項目改用新指紋，
+    // 下次重新匯入才不會被誤判成人工修改。被手動改過的項目維持原本的指紋（仍判成衝突）。
+    internal void RebaseWritten(string prefix, long id, string oldHash, string newHash,
+        string? oldDraft = null, string? newDraft = null, string? desktopImage = null)
+    {
+        foreach (var (key, item) in state.Items.ToList())
+        {
+            if (!key.StartsWith(prefix, StringComparison.Ordinal) || item.NewId != id || item.WrittenHash != oldHash) continue;
+            if (desktopImage != null && !string.Equals(item.DesktopImage, desktopImage, StringComparison.OrdinalIgnoreCase)) continue;
+            if (item.WrittenDraftHash != null && item.WrittenDraftHash != oldDraft) continue;
+            state.Items[key] = item with { WrittenHash = newHash, WrittenDraftHash = item.WrittenDraftHash == null ? null : newDraft };
+            dirty = true;
+        }
+    }
+
     public void RememberConflict(string key, long id, Uri source, string title, string sourceHash)
     {
         var previous = Find(key) is { } item && item.NewId == id

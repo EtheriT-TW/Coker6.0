@@ -69,11 +69,13 @@
                 </div>
                 <p class="form-text mt-0">
                     取消勾選＝整支不匯入（含子選單、左欄子頁、文章列表），其他頁連到它時仍指回舊站。
-                    路徑名稱是前台網址 /站台/路徑名稱 的最後一段；輸入框已填好不改時匯入後的名稱（既有選單是原本的名稱）。
+                    路徑名稱是前台網址 /站台/路徑名稱 的最後一段；新頁面已填好 AI 建議的名稱（既有選單是原本的名稱），
+                    AI 沒能命名的會標紅，請自行填寫或按「重新建議」；和其他頁面或網站上其他選單重複的會標黃，改掉才能按「下一步」。
                 </p>
                 <div class="d-flex flex-wrap gap-2 mb-2">
                     <button type="button" id="siteCrawlMenusAll" class="btn btn-outline-secondary btn-sm">全部選取</button>
                     <button type="button" id="siteCrawlMenusNone" class="btn btn-outline-secondary btn-sm">全部取消</button>
+                    <button type="button" id="siteCrawlMenusRestore" class="btn btn-outline-secondary btn-sm">還原建議名稱</button>
                 </div>
                 <ul id="siteCrawlMenus" class="site-crawl-tree list-unstyled mb-0"></ul>
             </section>

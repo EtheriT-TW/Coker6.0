@@ -8,6 +8,7 @@ namespace EtheriT.Coker.Application
     public interface IWebsiteApplication
     {
         public Task<DefaultDataDto> GetDefaultData(long siteId, string? website);
+        public Task<string?> ResolveMainWebsitePathAsync(long siteId, string escapedPath);
         public Task<List<WebsDto>> GetAll();
         public Task<WebsPageDto> GetPageAll(int? page);
         public Task<List<WebsDto>> GetSwitcherAll();

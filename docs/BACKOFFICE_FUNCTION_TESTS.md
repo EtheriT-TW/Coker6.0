@@ -1,3 +1,11 @@
+## 2026-11-30 主網站無代碼網址相容
+
+前台 PageController 在 GET／HEAD 已解析為主站、第一段不是其網站代碼時，使用 WebsiteApplication 的唯讀解析確認是否為主站顯示中、未刪除且未下架的選單代稱。符合時以本地 301 補上主站代碼，保留原始編碼路徑、尾段、查詢參數與 PathBase。已有代碼、子網站代碼（即使主站有同名選單）、首頁及系統入口不套用；未知或黏錯字串不猜測修正。目標頁仍執行原有權限與內容檢查，不修改 canonical／Sitemap 或後台設定。正常已有代碼的請求不增加此解析查詢。
+
+新增 Page.Index.website-code-redirect，綁定 sandbox/website-code-redirect，實際呼叫解析服務，使用獨立 InMemory 網站、關係及選單驗證有效代稱、大小寫、編碼、尾段、子站碰撞、站台隔離、隱藏／下架／刪除、保留入口、錯拼與危險路徑及無資料變更。新增 website-code-redirect-http 人工規格，檢查 GET／HEAD 301 Location、查詢參數、PathBase、轉址循環、目標權限、POST 及系統路徑維持。不將記憶體解析斷言當成 SQL／HTTP／瀏覽器通過。
+
+本次僅靜態閱讀、JSON／executor 綁定及 diff 檢查，未執行編譯、隔離案例、正式站轉址或資料庫寫入。不需 Migration 或 bundle。請使用者在 Visual Studio 編譯前台及後台後，再於測試部署驗收上述網址；編譯可能還原套件並寫入 bin／obj，耗時依環境。
+
 ## 2026-11-26 空欄數提案生成限制
 
 生成能力版本同步升5，MVC需收到Gateway的相同版本，避免仍使用只禁止CSS但允許空操作的舊契約。此次未修改前端來源，不需因本次修正重建bundle。

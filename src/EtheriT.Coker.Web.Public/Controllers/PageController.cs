@@ -210,6 +210,16 @@ namespace EtheriT.Coker.Web.Public.Controllers
             long id = detailId ?? 0;
             var rootSiteId = Configuration.GetValue<long>("WebConfig:SiteId");
             var defaultData = await websiteApplication.GetDefaultData(rootSiteId, website);
+            if ((HttpMethods.IsGet(Request.Method) || HttpMethods.IsHead(Request.Method)) &&
+                defaultData.Id == rootSiteId && !string.IsNullOrEmpty(website) &&
+                !string.Equals(website, defaultData.OrgName, StringComparison.OrdinalIgnoreCase))
+            {
+                var target = await websiteApplication.ResolveMainWebsitePathAsync(
+                    rootSiteId, Request.Path.ToUriComponent());
+                if (target != null)
+                    return LocalRedirectPermanent(
+                        Request.PathBase.ToUriComponent() + target + Request.QueryString.ToUriComponent());
+            }
             if (website != defaultData.OrgName) website = defaultData.OrgName;
             var siteId = defaultData.Id;
             var freight = JsonConvert.DeserializeObject<List<FreightDisplayDto>>(JsonConvert.SerializeObject((await freightAppService.GetDisplay()).Value));

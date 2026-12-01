@@ -58,6 +58,7 @@ public static partial class BackofficeSandboxChecks
         , ["sandbox/search-keyword-codec"] = "Page.Index"
         , ["sandbox/search-log-validation"] = "Page.Index"
         , ["sandbox/directory-all-content"] = "Page.Index"
+        , ["sandbox/website-code-redirect"] = "Page.Index"
         , ["sandbox/menu-content-cache"] = "Page.Index"
         , ["sandbox/article-crud"] = "ContentManagement.Article"
         , ["sandbox/article-inline-images"] = "ContentManagement.Article"
@@ -125,6 +126,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/search-keyword-codec": SearchKeywordEncoding(); break;
             case "sandbox/search-log-validation": await SearchLogValidation(sandbox); break;
             case "sandbox/directory-all-content": await DirectoryAllContents(sandbox); break;
+            case "sandbox/website-code-redirect": await WebsiteCodeRedirect(sandbox); break;
             case "sandbox/menu-content-cache": await MenuPublishedContentCache(sandbox); break;
             case "sandbox/article-crud": await ArticleCrud(sandbox); break;
             case "sandbox/article-inline-images": await ArticleInlineImages(sandbox); break;

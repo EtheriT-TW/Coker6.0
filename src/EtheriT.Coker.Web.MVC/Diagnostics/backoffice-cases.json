@@ -959,6 +959,21 @@
           "mode": "isolated"
         },
         {
+          "id": "Page.Index.website-code-redirect",
+          "title": "省略網站代碼的頁面網址辨識",
+          "steps": "在獨立記憶體主站、子站及其他站台建立有效、隱藏、下架、刪除及同名選單，呼叫實際網址解析服務。比對省略代碼、已帶代碼、子站代碼碰撞、編碼空格、大小寫、商品子路徑及系統路徑。",
+          "expected": "只有主站有效選單代稱補上主站代碼，保留原路徑編碼與尾段；已帶代碼、子站、其他站台專屬內容、未知或錯拼路徑及系統入口不補碼，不寫入資料。此項僅驗證記憶體解析服務，不代表實際 HTTP 301、SQL 或瀏覽器已通過。",
+          "mode": "isolated",
+          "executor": "sandbox/website-code-redirect"
+        },
+        {
+          "id": "Page.Index.website-code-redirect-http",
+          "title": "省略網站代碼的網址永久轉址",
+          "steps": "環境：可操作主站與子站的測試部署，主站已有有效 RZ_OIL_Products_1 頁面。以 GET、HEAD 開啟 /RZ_OIL_Products_1?sort=price&name=A%26B，檢查第一個回應及跟隨轉址後結果；測試 /分類代稱/product/有效ID、含編碼空格頁面、應用程式 PathBase、已帶代碼、子站同名入口、首頁、API、靜態資源、robots、Sitemap、POST 及不存在頁面。另用未授權訪客開啟受限頁面。",
+          "expected": "主站有效無代碼頁面 GET／HEAD 回 301，Location 為同站 /主站代碼/原路徑且完整保留查詢參數及 PathBase；目標不循環，原權限仍在目標生效。已有代碼及子站網址維持原行為，首頁／系統入口／POST／未知或黏錯的代稱不因新功能補碼。此項為人工 HTTP 驗收，不列自動通過數，尚未執行。",
+          "mode": "external"
+        },
+        {
           "id": "Page.Index.menu-route-redirect",
           "title": "選單路徑直接跳轉至設定連結",
           "steps": "環境：具頁面管理權限的測試站台，準備一般選單 Oil_Brands，路徑 Oil_Brands、連結 /C8SHOP/ATE。分別於無 HTML、有 HTML 時儲存並直接開啟選單網址；測試含查詢字串的站內目的地、合法 HTTPS 站外連結、清除連結、自我連結、片段及 javascript: 連結。以無權限訪客開啟受限選單，並開啟同選單下商品／文章子頁。另確認其他站台同名選單不串設定。",

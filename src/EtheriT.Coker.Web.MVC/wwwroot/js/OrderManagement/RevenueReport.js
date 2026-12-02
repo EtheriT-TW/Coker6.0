@@ -9,6 +9,7 @@
     const signedPercent = new Intl.NumberFormat("zh-TW", {
         style: "percent", maximumFractionDigits: 1, signDisplay: "exceptZero"
     });
+    const phoneQuery = window.matchMedia("(max-width: 575.98px)");
 
     const metrics = {
         amount: { text: "有效訂單金額", fields: ["orderCount", "amount"] },
@@ -179,7 +180,7 @@
                 valueField: field,
                 maxLabelCount: 12,
                 label: {
-                    visible: isMoney || fields.length === 1,
+                    visible: !phoneQuery.matches && (isMoney || fields.length === 1),
                     backgroundColor: "transparent",
                     font: isMoney ? { color: options.color, size: 12, weight: 700 } : { color: "#344767", size: 11 },
                     customizeText: info => isMoney ? money(info.value) : number.format(info.value)
@@ -404,16 +405,17 @@
 
         const dateOptions = getDateBoxOptions(granularity);
         startDateBox = $("#RevenueStartDate")
-            .dxDateBox({ ...dateOptions, type: "date", value: range.start, inputAttr: { "aria-label": "開始日期" } })
+            .dxDateBox({ ...dateOptions, type: "date", pickerType: "calendar", value: range.start, inputAttr: { "aria-label": "開始日期" } })
             .dxDateBox("instance");
         endDateBox = $("#RevenueEndDate")
-            .dxDateBox({ ...dateOptions, type: "date", value: range.end, inputAttr: { "aria-label": "結束日期" } })
+            .dxDateBox({ ...dateOptions, type: "date", pickerType: "calendar", value: range.end, inputAttr: { "aria-label": "結束日期" } })
             .dxDateBox("instance");
 
         $("#RevenueQuery").dxButton({ text: "查詢", type: "default", icon: "search", onClick: loadReport });
         grid = createGrid();
         chart = createTrendChart();
         setTrendMetric(trendMetric);
+        phoneQuery.addEventListener("change", () => setTrendMetric(trendMetric));
         $("#RevenueTrendMetric").dxButtonGroup({
             items: Object.entries(metrics).map(([metric, options]) => ({ metric: metric, text: options.text })),
             keyExpr: "metric",

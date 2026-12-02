@@ -1,3 +1,15 @@
+## 2026-12-02 前台常駐資源檢查與配置減量
+
+目標為維持一站一集區及停用閒置回收，降低前台啟動與每次請求的成本。Public Program 改用 builder.Configuration，移除只為解析 IConfiguration 而額外建立的根 DI 容器。PageController 直接使用運費、付款及進入廣告服務新建的 List DTO，移除每次頁面產生的三次 JSON 序列化／反序列化與第二份物件；已核對服務成功與失敗分支均回傳對應 List，未新增跨請求快取。
+
+CSP middleware 改成非同步純量讀取，避免同步等待 SQL 及追蹤整筆設定／金流憑證。一般頁面由兩次設定查詢減為一次；只有全站 inline 設定空白且路徑為 ShoppingCar／Member 時才查金流設定值，保留原站台條件、大小寫規則與 nonce／unsafe-inline 判斷。不增加設定快取，因此設定變更仍於後續請求讀取。
+
+靜態檢查發現：Public 目標為 net10.0，未在已查閱專案設定指定 GC 模式；正式部署的 runtimeconfig／環境覆寫尚未取得，不能推定實際 GC 模式。唯一已註冊的 hosted service 是 RuntimeMetricsReporter（啟用時每 30 秒寫固定診斷快照），未註冊 Hangfire Server。PageArtifactStore 使用檔案產物及固定 32 個鎖，沒有頁面 HTML 常駐快取；JumpRedirectCache 只保留目前轉址規則且按請求到期刷新。這些不是已證實的數百 MB 記憶體來源。HTML response middleware 仍完整緩衝動態回應，PageController 首頁仍載入多項服務與資料，共用 DbContext 仍包含完整模型，為後續可量測的調查方向，不在本輪改動全域行為。未將套件參考／DI 註冊數量當成所有功能都常駐的證據。
+
+新增 Page.Index.front-resource-baseline 與 StoreSettings.PaymentSettings.front-csp-and-model 兩項內部人工驗收規格：同負載／程序生命週期比較配置、GC、私人常駐與 Working Set；一般頁面 CSP 查詢數、inline 設定、nonce、空清單、付款選項與嵌入式規則及跨站隔離。因需實際部署、SQL 與瀏覽器量測，未綁定自動 executor、不列自動檢測清單或通過數。本次沒有後台操作、權限、站台適用範圍或功能開關變更。
+
+僅做直接引用、回傳型別、JSON 唯一 ID 與 Git diff 靜態檢查；未執行 build、test、bundle、Migration、SQL、正式 IIS 或效能量測。不能宣稱已降低特定 MB，也不能以 Working Set 加總或減去 Private Memory 當成網站獨佔量。請使用者在根目錄手動執行 dotnet build "src/EtheriT.Coker.Web.Public/EtheriT.Coker.Web.Public.csproj"；若需將清單嵌入後台，再編譯 MVC 專案。編譯可能還原套件及寫入 bin／obj，耗時依環境且可能較長。本次不涉及前端資產，不需 bundle 或 Migration。
+
 ## 2026-11-30 主網站無代碼網址相容
 
 前台 PageController 在 GET／HEAD 已解析為主站、第一段不是其網站代碼時，使用 WebsiteApplication 的唯讀解析確認是否為主站顯示中、未刪除且未下架的選單代稱。符合時以本地 301 補上主站代碼，保留原始編碼路徑、尾段、查詢參數與 PathBase。已有代碼、子網站代碼（即使主站有同名選單）、首頁及系統入口不套用；未知或黏錯字串不猜測修正。目標頁仍執行原有權限與內容檢查，不修改 canonical／Sitemap 或後台設定。正常已有代碼的請求不增加此解析查詢。

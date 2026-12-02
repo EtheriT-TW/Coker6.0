@@ -1048,6 +1048,13 @@
           "executor": "sandbox/website-code-redirect"
         },
         {
+          "id": "Page.Index.front-resource-baseline",
+          "title": "前台常駐負載與內容安全政策回歸",
+          "steps": "環境：同版本、相同資料與監控頻率的隔離測試部署，保留一站一集區及停用閒置回收，不操作正式 IIS。記錄修改前後首次載入、相同頁面重複瀏覽及閒置期間的程序啟動時間、請求數、配置速率、GC Heap／Committed、私人常駐與 Working Set。以不同站台的公開頁面比較 CSP 設定未填／有值時的回應及 inline script nonce；檢查一般頁面 SQL 查詢，另檢查無運費、付款或廣告資料時頁面及既有有資料頁面的內容。",
+          "expected": "一般頁面 CSP 只讀目前設定站台的 inline 設定值，不查金流設定；設定空白時維持每次回應的 nonce，有值時維持既有 unsafe-inline 規則，站台不串設定。頁面資料空清單及有資料時均維持原顯示，無 InvalidCastException。比較須在相同程序生命週期與負載下進行；回收、重啟、共用頁面與取樣缺失不可當成優化收益，不預設記憶體下降門檻。本項為人工 SQL／瀏覽器／效能驗收，未綁自動執行器、不列自動通過數，尚未執行。",
+          "mode": "external"
+        },
+        {
           "id": "Page.Index.website-code-redirect-http",
           "title": "省略網站代碼的網址永久轉址",
           "steps": "環境：可操作主站與子站的測試部署，主站已有有效 RZ_OIL_Products_1 頁面。以 GET、HEAD 開啟 /RZ_OIL_Products_1?sort=price&name=A%26B，檢查第一個回應及跟隨轉址後結果；測試 /分類代稱/product/有效ID、含編碼空格頁面、應用程式 PathBase、已帶代碼、子站同名入口、首頁、API、靜態資源、robots、Sitemap、POST 及不存在頁面。另用未授權訪客開啟受限頁面。",
@@ -2757,6 +2764,13 @@
           "steps": "在測試站調整支付方式及沙盒設定，儲存後重開。",
           "expected": "支付方式與設定一致；畫面不洩露敏感憑證。",
           "mode": "isolated"
+        },
+        {
+          "id": "StoreSettings.PaymentSettings.front-csp-and-model",
+          "title": "前台付款資料與金流頁面安全政策",
+          "steps": "環境：購物功能啟用且有獨立測試資料的部署，具金流設定權限；僅檢查頁面與查詢，不送出付款、訂單或外部金流請求。比較無付款資料、一般付款及既有嵌入式付款設定時的前台付款選項、金額限制與顯示順序；使用既有測試設定，核對全站 inline 設定未填／有值，及金流設定 ID 11 的 Value 缺少／空值／有值時，ShoppingCar 與 Member 路徑（含大小寫）的 CSP。另比對一般頁面及另一站台。",
+          "expected": "直接重用 DTO 後付款選項、ProviderCode、RenderMode、金額限制與順序保持一致，空資料仍正常顯示。全站 inline 設定有值時不需金流查詢即沿用 unsafe-inline；全站設定空白時只有 ShoppingCar／Member 且本站金流設定有值才使用既有 unsafe-inline，其他情況維持 nonce。查詢維持站台隔離且無整筆憑證實體追蹤；不寫訂單、不呼叫外部金流。本項為人工瀏覽器與 SQL 驗收，未綁自動執行器、不列自動通過數，尚未執行。",
+          "mode": "external"
         },
         {
           "id": "StoreSettings.PaymentSettings.sandbox",

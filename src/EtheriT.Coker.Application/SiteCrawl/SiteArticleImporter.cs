@@ -17,7 +17,7 @@ using Microsoft.Extensions.Options;
 
 namespace EtheriT.Coker.Application.SiteCrawl;
 
-// 文章匯入流程（使用者指定）：建標籤 → 建目錄並綁標籤 → 建文章並綁標籤 → 列表頁改用「文章匯入目錄」元件顯示該目錄。
+// 文章匯入流程（使用者指定）：建標籤 → 建目錄並綁標籤 → 建文章並綁標籤 → 列表頁改用內建目錄版面（SiteBuiltInTemplates）顯示該目錄。
 // 確認畫面標成商品的列表走同一個流程（使用者 2026-11-17 指定），只是建在商品管理的商品列表、目錄類型是商品、
 // 列表頁改用「商品匯入目錄」元件（商品專屬的部分在 SiteArticleImporter.Products.cs）。
 public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutScanner scanner, SiteGalleryBuilder gallery, IArticleAppService articles,
@@ -484,18 +484,9 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
     {
         var menuLists = lists.Where(list => list.Menu != null && !result.HandledMenuIds.Contains(list.Menu.Id)).GroupBy(list => list.Menu!.Id).Select(group => group.First()).ToList();
         if (menuLists.Count == 0) return;
-        var template = await gallery.FindTemplateAsync(websiteId, kind.PurposeCode, token);
-        if (template == null)
-        {
-            result.AddError($"沒有勾選「{kind.PurposeName}」用途的元件，{kind.Name}列表頁改存成匯入當下的快照。");
-            return;
-        }
-        var templateHtml = SiteImportTemplates.DecodeComponentHtml(template.Html);
-        if (!HasDirectoryMarker(kind, templateHtml))
-        {
-            result.AddError($"「{kind.PurposeName}」元件裡找不到目錄區塊（data-import-role 目錄標記或 catalog_frame），{kind.Name}列表頁改存成快照。");
-            return;
-        }
+        var directoryTemplate = await FindDirectoryTemplateAsync(kind, websiteId, result, token);
+        if (directoryTemplate is not { } found) return;
+        var (templateHtml, templateCss) = found;
 
         foreach (var list in menuLists)
         {
@@ -506,7 +497,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             if (await menuContent.PrepareAsync(websiteId, menu, list.Page, result, token, sourceHash) is not { } write) continue;
             var (introHtml, introCss) = await BuildListIntroAsync(list.Page, intro, result, checkpoint, token);
             var markup = introHtml + BuildListPageHtml(kind, templateHtml, directories[list.TagName], menu.Title);
-            var css = introCss + (template.Css ?? "");
+            var css = introCss + templateCss;
             if (!await menuContent.CanWriteAsync(websiteId, menu, write, markup, css, result, token)) continue;
             var response = await webMenu.importConten(new MenuSaveContenDto
             {
@@ -575,6 +566,28 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         if (!SiteContentImporter.HasContent(wrapper)) return ("", "");
         var cleanCss = sanitizer.SanitizePublicCss(css);
         return (sanitizer.SanitizePublicHtml(wrapper.InnerHtml), cleanCss.Length == 0 ? "" : cleanCss + "\n");
+    }
+
+    // 文章列表用程式內建的目錄版面（使用者 2026-12-01 決定，不再找「文章匯入目錄」元件）；
+    // 商品列表仍用勾選「商品匯入目錄」的元件（Excel 商品匯入也在用這個用途）。
+    private async Task<(string Html, string Css)?> FindDirectoryTemplateAsync(ImportKind kind, long websiteId,
+        SiteLayoutResult result, CancellationToken token)
+    {
+        if (kind == ArticleKind)
+            return (SiteBuiltInTemplates.ArticleDirectoryHtml, SiteBuiltInTemplates.ArticleDirectoryCss);
+        var template = await gallery.FindTemplateAsync(websiteId, kind.PurposeCode, token);
+        if (template == null)
+        {
+            result.AddError($"沒有勾選「{kind.PurposeName}」用途的元件，{kind.Name}列表頁改存成匯入當下的快照。");
+            return null;
+        }
+        var templateHtml = SiteImportTemplates.DecodeComponentHtml(template.Html);
+        if (!HasDirectoryMarker(kind, templateHtml))
+        {
+            result.AddError($"「{kind.PurposeName}」元件裡找不到目錄區塊（data-import-role 目錄標記或 catalog_frame），{kind.Name}列表頁改存成快照。");
+            return null;
+        }
+        return (templateHtml, template.Css ?? "");
     }
 
     private static bool HasDirectoryMarker(ImportKind kind, string templateHtml)

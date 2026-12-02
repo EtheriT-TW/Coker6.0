@@ -1339,7 +1339,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                             IsDeleted = false,
                             Name = "文章匯入目錄",
                             SerNo = 30,
-                            Visible = true
+                            Visible = false
                         },
                         new
                         {
@@ -1350,7 +1350,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                             IsDeleted = false,
                             Name = "匯入用文章樣板",
                             SerNo = 40,
-                            Visible = true
+                            Visible = false
                         });
                 });
 

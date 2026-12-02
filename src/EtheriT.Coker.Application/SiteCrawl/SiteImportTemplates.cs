@@ -9,10 +9,9 @@ internal sealed record SiteArticleIntro(string? Title, HtmlNode? Introduction);
 // 匯入時套用元件樣板的 HTML 處理（2026-11-13 對 ayawan.com.tw 實測）：
 // 1. 列表頁：舊站列表上方常有分類共用圖（例 房型價格表），在 #moduleCont 之外，改用目錄元件時要保留在目錄前面。
 // 2. 相簿文章：內文有 <a href="#modalOfSwiper"> 主圖＋.preview_img 縮圖，點了由舊站 JS 開輪播視窗；
-//    新站改用勾選「匯入用文章樣板」的元件，把這些圖片放進樣板的 swiper，其餘內文放進 data-import-role="article-content"。
+//    新站改用內建的相簿文章版面（SiteBuiltInTemplates），把這些圖片放進版面的 swiper，其餘內文放進 data-import-role="article-content"。
 internal static class SiteImportTemplates
 {
-    internal const string ArticleTemplateCode = "article-import-template";
     private const string ListModule = ".//*[@id='moduleCont']";
     private const string ListLinks =
         ".//a[@href][contains(concat(' ',normalize-space(@class),' '),' newsItem ') or contains(concat(' ',normalize-space(@class),' '),' prod_link ')]";

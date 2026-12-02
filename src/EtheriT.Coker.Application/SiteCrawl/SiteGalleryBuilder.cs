@@ -9,13 +9,14 @@ namespace EtheriT.Coker.Application.SiteCrawl;
 
 internal sealed record SiteGalleryContent(string Html, string Css, bool UsedTemplate);
 
-// 相簿內文（#modalOfSwiper）套「匯入用文章樣板」：文章匯入與「直接連到文章詳細頁的選單」（例 觀猴套房）共用。
-// 一次匯入工作內只查一次樣板；沒有樣板元件時用內建版面。
+// 相簿內文（#modalOfSwiper）套內建的相簿文章版面（SiteBuiltInTemplates，使用者 2026-12-01 決定寫死在程式）：
+// 文章匯入與「直接連到文章詳細頁的選單」（例 觀猴套房）共用。FindTemplateAsync 只剩商品匯入目錄在用。
 public sealed class SiteGalleryBuilder(SiteCrawlHtml html, IHtmlSanitizer sanitizer, CokerDbContext db)
 {
     private sealed record GalleryTemplate(string Html, string Css, SiteTemplateSlots Slots);
 
-    private GalleryTemplate? template;
+    private static readonly GalleryTemplate BuiltInTemplate = new(SiteBuiltInTemplates.ArticleGalleryHtml,
+        SiteBuiltInTemplates.ArticleGalleryCss, SiteImportTemplates.ReadSlots(SiteBuiltInTemplates.ArticleGalleryHtml));
 
     internal Task<Html_Content?> FindTemplateAsync(long websiteId, string purposeCode, CancellationToken token) =>
         db.Html_Contents
@@ -35,7 +36,7 @@ public sealed class SiteGalleryBuilder(SiteCrawlHtml html, IHtmlSanitizer saniti
     internal async Task<SiteGalleryContent?> BuildAsync(HtmlNode content, Uri pageUrl, long websiteId, bool isArticle,
         string? subTitle, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
     {
-        var galleryTemplate = SiteImportTemplates.HasGallery(content) ? await GetTemplateAsync(websiteId, result, token) : null;
+        var galleryTemplate = SiteImportTemplates.HasGallery(content) ? BuiltInTemplate : null;
         var gallery = galleryTemplate == null ? [] : SiteImportTemplates.TakeGalleryImages(content);
         var slides = await ImportSlidesAsync(gallery, pageUrl, result, checkpoint, token);
         var applied = slides.Count > 0 ? galleryTemplate : null;
@@ -70,20 +71,6 @@ public sealed class SiteGalleryBuilder(SiteCrawlHtml html, IHtmlSanitizer saniti
         if (!SiteContentImporter.HasContent(intro)) return (null, "");
         var cleanCss = sanitizer.SanitizePublicCss(css);
         return (sanitizer.SanitizePublicHtml(intro.InnerHtml), cleanCss.Length == 0 ? "" : cleanCss + "\n");
-    }
-
-    // 沒有勾選「匯入用文章樣板」的元件時改用內建版面（SiteSwiperMarkup），正式站不用先設樣板也能用（使用者 2026-11-16 決定）。
-    private async Task<GalleryTemplate> GetTemplateAsync(long websiteId, SiteLayoutResult result, CancellationToken token)
-    {
-        if (template != null) return template;
-        var found = await FindTemplateAsync(websiteId, SiteImportTemplates.ArticleTemplateCode, token);
-        var decoded = SiteImportTemplates.DecodeComponentHtml(found?.Html);
-        if (found != null && SiteImportTemplates.HasSlidePrototype(decoded))
-            return template = new GalleryTemplate(decoded, found.Css ?? "", SiteImportTemplates.ReadSlots(decoded));
-        if (found != null)
-            result.AddError("「匯入用文章樣板」元件裡找不到 swiper-wrapper／swiper-slide，相簿改用內建版面。");
-        var builtIn = SiteSwiperMarkup.GalleryTemplateHtml;
-        return template = new GalleryTemplate(builtIn, SiteSwiperMarkup.GalleryTemplateCss, SiteImportTemplates.ReadSlots(builtIn));
     }
 
     private async Task<List<SiteGallerySlide>> ImportSlidesAsync(IEnumerable<HtmlNode> images, Uri pageUrl,

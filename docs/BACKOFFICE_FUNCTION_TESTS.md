@@ -1,3 +1,7 @@
+## 2026-12-02 WebData 整合衝突排除
+
+合併 CompanyInfoEdit 的兩方程式：保留 readonly 清除、查詢提示清除及既有統編鎖定標籤。保留整合後頁尾儲存／離開按鈕 selector 與送出停用統編，以及原共用地址搜尋功能。更新 SystemManagement.Index.company 人工回歸規格，涵蓋鎖定標籤、查詢提示、按鈕事件、地址搜尋及保存。僅靜態檢查與語法檢查，未執行功能測試、build 或 bundle；未操作 Git index／提交。兩端既有其他修改保留。
+
 ## 2026-12-02 地址下拉選單輸入篩選
 
 新增共用 AddressSelect.js，MVC bundles.json 載入、Platform CompanyAddressEditor.vue 以 directive 管理生命週期；WebData.js 在重新呈現選項時同步顯示、停用與選取值。保留原 select 與 change 管線，輸入只篩選選項文字及原值，不直接寫入地址。支援國家、行政區及台灣鄉鎮（含郵碼），鍵盤上下選取、Enter、Escape、Tab、無結果及選填空值。未新增相依或外部 API。

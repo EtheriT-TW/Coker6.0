@@ -5,6 +5,10 @@
 
     Coker.extend({
         File: {
+            // 回傳圖片下載網址；avif/webp 等格式由後端轉成 jpg（透明圖轉 png）
+            GetImageDownloadUrl: function (imagePath) {
+                return "/api/File/DownloadImage?path=" + encodeURIComponent(imagePath || "");
+            },
             DownloadEncryptedFile: function (fid) {
                 return $.ajax({
                     url: "/api/File/DecryptFile",

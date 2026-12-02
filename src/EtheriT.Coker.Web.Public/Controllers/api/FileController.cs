@@ -23,11 +23,13 @@ namespace EtheriT.Coker.Web.Public.Controllers.api
             TimeSpan.FromMilliseconds(50));
 
         private readonly IFileUploadAppService fileUploadAppService;
+        private readonly IImageDownloadAppService imageDownloadAppService;
         private readonly NotFoundImageVerifier notFoundImageVerifier;
         private readonly IMemoryCache memoryCache;
-        public FileController(IFileUploadAppService fileUploadAppService, NotFoundImageVerifier notFoundImageVerifier, IMemoryCache memoryCache)
+        public FileController(IFileUploadAppService fileUploadAppService, IImageDownloadAppService imageDownloadAppService, NotFoundImageVerifier notFoundImageVerifier, IMemoryCache memoryCache)
         {
             this.fileUploadAppService = fileUploadAppService;
+            this.imageDownloadAppService = imageDownloadAppService;
             this.notFoundImageVerifier = notFoundImageVerifier;
             this.memoryCache = memoryCache;
         }
@@ -101,6 +103,23 @@ namespace EtheriT.Coker.Web.Public.Controllers.api
                 return File(stream, result.ContentType);
             }
             else return File(result.Bytes, result.ContentType);
+        }
+        [HttpGet]
+        public async Task<IActionResult> DownloadImage(string? path, CancellationToken token)
+        {
+            var result = await imageDownloadAppService.PrepareAsync(path, token);
+            if (!result.Success || string.IsNullOrWhiteSpace(result.PhysicalPath))
+                return NotFound(result.ErrorMessage);
+
+            var fileName = result.FileName ?? Path.GetFileName(result.PhysicalPath);
+            var contentDisposition = new ContentDispositionHeaderValue("attachment")
+            {
+                FileName = $"download{Path.GetExtension(fileName)}",
+                FileNameStar = fileName
+            };
+            Response.Headers["Content-Disposition"] = contentDisposition.ToString();
+
+            return PhysicalFile(result.PhysicalPath, result.ContentType ?? "application/octet-stream");
         }
         private bool CanInline(string? contentType)
         {

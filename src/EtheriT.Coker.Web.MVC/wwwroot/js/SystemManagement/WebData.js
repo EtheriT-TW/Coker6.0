@@ -49,8 +49,8 @@ function PageReady() {
 
     $("#TaxID, #Name").on("input", CompanyIdentityChanged);
 
-    $("#CompanyInfo > .form_btn > .btn_exit").on("click", CompanyInfoExit);
-    $("#CompanyInfo > .form_btn > .btn_save").on("click", CompanyInfoSave);
+    $("#CompanyInfo > .website_deadline > .form_btn > .btn_exit").on("click", CompanyInfoExit);
+    $("#CompanyInfo > .website_deadline > .form_btn > .btn_save").on("click", CompanyInfoSave);
     $("#WebsiteInfo > .form_btn > .btn_save").on("click", WebsiteInfoSave);
 
     InitializeCompanyAddress();
@@ -61,7 +61,7 @@ function PageReady() {
 function CompanyInfoEdit() {
     const $this_form_input = $("#CompanyInfo > form > div input");
     const $this_form_select = $("#CompanyInfo > form > div select");
-    const $this_form_btn = $("#CompanyInfo > .form_btn");
+    const $this_form_btn = $("#CompanyInfo > .website_deadline > .form_btn");
     if (companyInfoIsEdit) {
         if (companyInfoIsEmpty) {
             $("#TaxID, #Name").removeAttr("disabled");
@@ -69,14 +69,19 @@ function CompanyInfoEdit() {
             SetCompanyLookupFeedback("請輸入統編或公司／機構名稱，系統會先查詢既有資料。", "text-muted");
             $("#TaxID").trigger("focus");
         } else {
-            $this_form_input.removeAttr("disabled");
+            // 統編建立後不可修改（後端也會擋），維持 disabled 讓使用者一眼看出不能編輯
+            $this_form_input.not("#TaxID").removeAttr("disabled");
             $this_form_select.removeAttr("disabled");
             $("#TaxID").removeAttr("readonly");
             $("#CompanyLookupFeedback").addClass("d-none").text("");
+            $(".tax_id_label_editable").addClass("d-none");
+            $(".tax_id_label_locked").removeClass("d-none");
         }
         $this_form_btn.removeClass("d-none").addClass("d-flex");
     } else {
         $("#TaxID, #Name").removeAttr("readonly");
+        $(".tax_id_label_locked").addClass("d-none");
+        $(".tax_id_label_editable").removeClass("d-none");
         $this_form_input.attr('disabled', 'disabled');
         $this_form_select.attr('disabled', 'disabled');
         $this_form_btn.removeClass("d-flex").addClass("d-none");
@@ -354,6 +359,7 @@ function CompanyInfoSave(event) {
         const companyData = co.Form.getJson("CompnyData");
 
         // 查詢帶入後停用的欄位不會包含在 FormData 中，儲存時仍需送出完整資料。
+        companyData.TaxID = $("#TaxID").val() || "";
         companyData.Contact = $("#Contact").val() || "";
         companyData.Email = $("#Email").val() || "";
         co.Company.Save(companyData).done(function (resut) {

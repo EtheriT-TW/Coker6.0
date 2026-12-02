@@ -29,6 +29,39 @@
         return path;
     }
 
+    // 用 fetch 下載商品圖片；直接用 <a download> 時伺服器回 404，瀏覽器只會默默失敗
+    async function downloadProductImage(url) {
+        try {
+            const response = await fetch(url, { credentials: 'same-origin' });
+            if (!response.ok) throw new Error(response.status === 404 ? 'not-found' : 'failed');
+
+            const blob = await response.blob();
+            const objectUrl = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = objectUrl;
+            link.download = getDownloadFileName(response.headers.get('Content-Disposition'));
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        } catch (error) {
+            const message = error && error.message === 'not-found'
+                ? '找不到這張圖片'
+                : '圖片下載失敗，請稍後再試';
+            window.Coker?.sweet?.error?.('下載失敗', message, null, true);
+        }
+    }
+
+    function getDownloadFileName(disposition) {
+        const value = String(disposition || '');
+        const encoded = /filename\*=UTF-8''([^;]+)/i.exec(value);
+        if (encoded) {
+            try { return decodeURIComponent(encoded[1]); } catch (_) { }
+        }
+        const plain = /filename="?([^";]+)"?/i.exec(value);
+        return plain ? plain[1] : 'download';
+    }
+
     function buildProductMediaAlt(productTitle, fileType, index) {
         const title = String(productTitle || '').trim() || 'Product';
         const number = index + 1;
@@ -679,6 +712,19 @@
                         'data-index': index,
                         'data-display-protype': 'image'
                     });
+                    if (img.link[0]) {
+                        const $download = $slide.find('.pro_image_download')
+                            .attr('href', Coker.File.GetImageDownloadUrl(img.link[0]))
+                            .removeClass('d-none')
+                            .on('click.imageDownload', function (e) {
+                                e.preventDefault();
+                                downloadProductImage(this.href);
+                            });
+                        $slide.find('.pro_display').on('load.imageDownload', function () {
+                            // imgCheck 找不到圖會換成 noImg.jpg，這時不提供下載
+                            $download.toggleClass('d-none', this.getAttribute('src') !== img.link[0]);
+                        });
+                    }
                 }
 
                 $slide.find('.pro_display').imgCheck?.();

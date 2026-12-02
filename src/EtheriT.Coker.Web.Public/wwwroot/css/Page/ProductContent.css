@@ -407,6 +407,42 @@ i.fa-chevron-right {
         display: block;
     }
 
+    .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download {
+        top: .75rem;
+        right: .75rem;
+        z-index: 3;
+        display: flex;
+        width: 2.75rem;
+        height: 2.75rem;
+        align-items: center;
+        justify-content: center;
+        color: #fff;
+        background: rgba(0, 0, 0, .55);
+        border-radius: 50%;
+        font-size: 1.15rem;
+        text-decoration: none;
+        transition: opacity .2s ease, background-color .2s ease;
+    }
+
+        .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download.d-none {
+            display: none;
+        }
+
+        .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download:hover,
+        .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download:focus-visible {
+            color: #fff;
+            background: rgba(0, 0, 0, .8);
+        }
+
+        .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: 2px;
+        }
+
+        .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download:active {
+            background: rgba(0, 0, 0, .9);
+        }
+
     .ProductSwiper > .swiper-wrapper > .swiper-slide > .schematic_video {
         font-size: 4.5rem;
         opacity: 0.8;
@@ -693,6 +729,27 @@ i.fa-chevron-right {
     pointer-events: none;
     content: "";
     transition: border-color .2s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download {
+        opacity: .6;
+    }
+
+    .ProductSwiper > .swiper-wrapper > .swiper-slide:hover > .pro_image_download,
+    .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download:focus-visible {
+        opacity: 1;
+    }
+}
+
+@media only screen and (max-width: 576px) {
+    .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download {
+        top: .5rem;
+        right: .5rem;
+        width: 2.5rem;
+        height: 2.5rem;
+        font-size: 1rem;
+    }
 }
 
 @media (hover: hover) {

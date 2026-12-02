@@ -97,9 +97,7 @@ public static partial class BackofficeSandboxChecks
             return new(result.Status == PublicCheckStatus.Passed ? BackofficeTestStatus.Passed : BackofficeTestStatus.Failed, result.Message);
         }
         using var effects = new DiagnosticsSandboxScope();
-        var importSummary = executor == "sandbox/article-import-description" ? new ArticleImportSummaryFixture() : null;
-        await using var sandbox = await factory.CreateAsync(mapper, level, token,
-            importSummary == null ? null : services => services.AddSingleton<IWebsiteAiService>(importSummary));
+        await using var sandbox = await factory.CreateAsync(mapper, level, token);
         token.ThrowIfCancellationRequested();
         switch (executor)
         {
@@ -125,7 +123,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/certificate-crud": await CertificateCrud(sandbox); break;
             case "sandbox/directory-crud": await DirectoryCrud(sandbox); break;
             case "sandbox/article-import-cover": await ArticleImportCover(sandbox); break;
-            case "sandbox/article-import-description": await ArticleImportDescription(sandbox, importSummary!); break;
+            case "sandbox/article-import-description": await ArticleImportDescription(sandbox); break;
             case "sandbox/cust-search-settings": await CustSearchSettings(sandbox); break;
             case "sandbox/search-keyword-codec": SearchKeywordEncoding(); break;
             case "sandbox/search-log-validation": await SearchLogValidation(sandbox); break;
@@ -159,7 +157,7 @@ public static partial class BackofficeSandboxChecks
         return new(BackofficeTestStatus.Passed, "隔離測試資料中的業務流程通過；不含瀏覽器操作及 SQL 相容性驗證。");
     }
 
-    private static async Task ArticleImportDescription(BackofficeSandbox box, ArticleImportSummaryFixture ai)
+    private static async Task ArticleImportDescription(BackofficeSandbox box)
     {
         const long websiteId = 999000001;
         const string fullIntroduction = """
@@ -194,23 +192,22 @@ public static partial class BackofficeSandboxChecks
 
         var boundary = new string('文', 150) + "\n" + new string('字', 149);
         var longIntroduction = fullIntroduction.ReplaceLineEndings("\n");
-        var invalid = new string('長', 301);
         box.Db.AddRange(
             NewRow(2, "原文描述", boundary),
             NewRow(3, "摘要描述", longIntroduction),
-            NewRow(4, "原文描述", invalid),
-            NewRow(5, "Kirei 原文描述", kireiIntroduction));
+            NewRow(4, "Kirei 原文描述", kireiIntroduction));
         await box.Db.SaveChangesAsync();
 
         var writer = box.Services.GetRequiredService<ArticleImportWriter>();
         var result = await writer.WriteAsync(batch.Id, (_, _) => Task.CompletedTask);
         var articles = await box.Db.Article.AsNoTracking().ToDictionaryAsync(article => article.Title!);
-        Require(result.CreatedCount == 3 && result.UpdatedCount == 0 && result.Failures.Count == 1
-            && result.Failures[0].RowNumber == 4, "An invalid summary must prevent writes to the matching article.");
-        Require(ai.Requests.SequenceEqual([longIntroduction, invalid]),
-            "Only over-limit source text must be sent to AI, with the complete original cell.");
-        Require(articles["原文描述"].Description == boundary && articles["摘要描述"].Description == ArticleImportSummaryFixture.Summary,
-            "The article must store the whole 300-character source or the validated summary.");
+        Require(result.CreatedCount == 3 && result.UpdatedCount == 0 && result.Failures.Count == 0,
+            "All description rows must be written without AI.");
+        Require(longIntroduction.Length > ArticleImportWriter.DescriptionLength,
+            "The long fixture must exceed the description limit.");
+        Require(articles["原文描述"].Description == boundary
+            && articles["摘要描述"].Description == longIntroduction[..ArticleImportWriter.DescriptionLength].TrimEnd(),
+            "The article must store the whole 300-character source or the first 300 characters.");
         Require(articles["Kirei 原文描述"].Description == kireiIntroduction.ReplaceLineEndings("\n"),
             "The Kirei description must keep all source paragraphs, including the full final sentence.");
         var saved = ArticleFieldValues.Parse(articles["摘要描述"].FieldDataJson);
@@ -237,21 +234,6 @@ public static partial class BackofficeSandboxChecks
                 FK_ArticleImportBatchId = batch.Id, RowNumber = number, Status = ArticleImportRowStatusEnum.Ready,
                 SourceJson = JsonConvert.SerializeObject(source), FieldDataJson = ArticleFieldValues.Serialize(parsed)
             };
-        }
-    }
-
-    private sealed class ArticleImportSummaryFixture : IWebsiteAiService
-    {
-        public const string Summary = "本公司生產家庭及專業清潔劑，提供 OEM／ODM 服務，並重視品質與環境保護。";
-        public List<string> Requests { get; } = [];
-
-        public Task<AiChatResult> ChatAsync(AiChatInput input, CancellationToken token = default)
-        {
-            var source = JObject.Parse(input.Messages.Single().Text).Value<string>("introduction")
-                ?? throw new InvalidOperationException("Missing introduction in the summary request.");
-            Requests.Add(source);
-            var description = Requests.Count == 1 ? Summary : new string('長', 301);
-            return Task.FromResult(new AiChatResult(200, JsonConvert.SerializeObject(new { description }), ""));
         }
     }
 

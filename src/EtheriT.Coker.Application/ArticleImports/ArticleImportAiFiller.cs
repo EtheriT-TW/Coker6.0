@@ -24,7 +24,6 @@ public sealed class ArticleImportAiUnavailableException(string message) : Except
 public sealed class ArticleImportAiFiller(IWebsiteAiService ai)
 {
     public const int ChunkSize = 5;
-    public const int MaxDescriptionLength = 300;
     private const int MaxOutputTokens = 12000;
     private static readonly Regex ImageToken = new(@"image:(\d+)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -51,36 +50,6 @@ public sealed class ArticleImportAiFiller(IWebsiteAiService ai)
         }
 
         return rows.Select(r => results[r.RowNumber]).ToList();
-    }
-
-    internal async Task<string> SummarizeIntroductionAsync(string introduction)
-    {
-        var input = new AiChatInput(
-            $"依提供的公司簡介原文撰寫一段簡單、完整的文章描述，最多 {MaxDescriptionLength} 字元（含標點與空白）。只使用原文資訊，維持原文語言，不新增事實。只回傳 JSON 物件，description 為描述字串。",
-            [new AiMessage("user", JsonConvert.SerializeObject(new { introduction }))])
-        {
-            ResponseFormat = AiResponseFormat.JsonObject,
-            MaxOutputTokens = 1000
-        };
-        var response = await ai.ChatAsync(input);
-        if (response.Status != 200 || string.IsNullOrWhiteSpace(response.Content))
-            throw new InvalidOperationException("AI 無法產生文章描述，請確認 AI 設定後重新匯入。");
-
-        try
-        {
-            var description = JObject.Parse(StripCodeFence(response.Content))["description"];
-            if (description?.Type == JTokenType.String)
-            {
-                var text = description.ToString().ReplaceLineEndings("\n").Trim();
-                if (text.Length is > 0 and <= MaxDescriptionLength) return text;
-            }
-        }
-        catch (JsonException)
-        {
-            // 無效的回覆和不符合長度的描述都交由匯入流程顯示失敗原因。
-        }
-
-        throw new InvalidOperationException($"AI 回傳的文章描述無效，請重新匯入。描述須為 1 至 {MaxDescriptionLength} 字元。");
     }
 
     private async Task<(IReadOnlyList<ArticleImportAiResult> Results, string? Error)> RequestAsync(

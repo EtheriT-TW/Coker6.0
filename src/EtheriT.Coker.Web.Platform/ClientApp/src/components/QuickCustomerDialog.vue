@@ -1,4 +1,5 @@
 <script setup lang="ts">
+    import CompanyAddressEditor from "@/components/CompanyAddressEditor.vue";
     import { computed, ref, watch } from "vue";
     import {
         ApiError,
@@ -36,6 +37,11 @@
             Phone: "",
             Email: "",
             Address: "",
+            AddressCountry: "",
+            AddressRegion: "",
+            AddressLocality: "",
+            PostalCode: "",
+            StreetAddress: "",
             InvoiceInfo: "",
             SalesOwner: "",
             CustomerType: CustomerType.一般客戶,
@@ -211,11 +217,8 @@
                     </div>
 
                     <div class="form-field form-field-wide">
-                        <label>
-                            <span>公司地址</span>
-                            <input v-model="model.Address" type="text" maxlength="150" />
-                        </label>
-                        <FormFieldErrors :errors="fieldErrors('Address')" />
+                        <CompanyAddressEditor :model="model" />
+                        <FormFieldErrors :errors="[...fieldErrors('Address'), ...fieldErrors('AddressCountry'), ...fieldErrors('AddressRegion'), ...fieldErrors('AddressLocality'), ...fieldErrors('PostalCode'), ...fieldErrors('StreetAddress')]" />
                     </div>
                 </div>
             </fieldset>

@@ -267,6 +267,13 @@
           "mode": "isolated"
         },
         {
+          "id": "OrderManagement.Index.front-order-ownership",
+          "title": "前台訂單個資存取與後台出貨相容",
+          "steps": "僅使用隔離測試環境與虛構資料，停用外部寄信、金流及物流：準備兩站台、會員 A/B、訪客 A/B 與各自訂單。對前台 GetHeaderOne 及 CheckOrder 分別以有效本人憑證、無憑證、過期或偽造憑證、其他會員、其他訪客及跨站訂單編號查詢；CheckOrder 使用符合原重新付款條件且金流／物流設定完整的訂單。再以有查看客戶隱私權限的後台出貨帳號開啟本站訂單。",
+          "expected": "本人會員與原訪客可取得自己的有效訂單；無效憑證、他人、跨站與已刪除訂單不回傳姓名、電話、Email、地址、訂單狀態或商品資料。兩個前台 API 回應具有 no-store。CheckOrder 原重新付款限制仍有效。後台 GetHeaderOne 仍讓具隱私權限者查看完整出貨資訊，無該權限者依原規則遮蔽。本案例不宣稱其他後台 API 已修正；人工驗收未執行，不列自動通過數。",
+          "mode": "isolated"
+        },
+        {
           "id": "OrderManagement.Index.edit",
           "title": "訂單資料與備註儲存",
           "steps": "修改測試訂單收件資料與客服備註，儲存後重新載入。",
@@ -3535,7 +3542,37 @@
       "sources": [
         "Controllers/SystemManagementController.cs",
         "Views/SystemManagement/WebData.cshtml",
-        "Diagnostics/BackofficeObjectChecks.cs"
+        "wwwroot/js/SystemManagement/WebData.js",
+        "Controllers/api/CompanyController.cs",
+        "../EtheriT.Coker.Application/Company/CompanyAppService.cs",
+        "Diagnostics/BackofficeObjectChecks.cs",
+        "../EtheriT.Coker.Application.Shared/Company/CompanyAddress.cs",
+        "../EtheriT.Coker.Application.Shared/Company/CompanyAddressInput.cs",
+        "../EtheriT.Coker.Application.Shared/Company/TaiwanAddress.json",
+        "../EtheriT.Coker.Core/Models/Company.cs",
+        "../EtheriT.Coker.Web.Platform/Controllers/Api/CustomersController.cs",
+        "../EtheriT.Coker.Web.Platform/Models/Customers/CustomerDtos.cs",
+        "../EtheriT.Coker.Web.Platform/ClientApp/src/components/CompanyAddressEditor.vue",
+        "../EtheriT.Coker.Web.Platform/ClientApp/src/components/QuickCustomerDialog.vue",
+        "../EtheriT.Coker.Web.Platform/ClientApp/src/views/CompanyEditView.vue",
+        "../EtheriT.Coker.Web.Public/Controllers/PageController.cs",
+        "Diagnostics/BackofficeSandboxCompanyAddressChecks.cs",
+        "../EtheriT.Coker.Application.Shared/Company/InternationalAddressRules.cs",
+        "../EtheriT.Coker.Application.Shared/Company/AddressEditorState.js",
+        "../EtheriT.Coker.Application.Shared/Company/AddressSelect.js",
+        "../EtheriT.Coker.Application.Shared/Company/AddressEditorState.d.ts",
+        "wwwroot/js/CokerCore/Address.js",
+        "wwwroot/js/CokerCore/Form.js",
+        "wwwroot/js/CokerCore/Others.js",
+        "scripts/check-address-state.cjs",
+        "bundles.json",
+        "package.json",
+        "../EtheriT.Coker.Web.Platform/package.json",
+        "scripts/check-address-regions.cjs",
+        "../EtheriT.Coker.Application.Shared/Company/AddressDisplayNames.cjs",
+        "gulpfile.js",
+        "../EtheriT.Coker.Web.Platform/vite.config.ts",
+        "scripts/check-address-localization.cjs"
       ],
       "cases": [
         {
@@ -3549,9 +3586,23 @@
         {
           "id": "SystemManagement.Index.company",
           "title": "公司資訊與格式驗證",
-          "steps": "輸入無效統編、信箱及空白公司名稱，再輸入合法測試資料。",
-          "expected": "必要欄位與 8／10 碼代碼規則被驗證，合法資料保存。",
+          "steps": "於隔離測試站及測試資料，以可編輯帳號確認初始公司欄位與縣市鄉鎮停用；按編輯後更正單站公司統編，測試空白、8／10 碼及無效長度、信箱與空白名稱，合法資料儲存重開。另測試其他公司已用統編、多站共用公司更改統編、共用公司維持統編修改聯絡資料、偽造其他站公司 ID 及無編輯權限請求；新公司仍須完成識別查詢。",
+          "expected": "編輯後統編可輸入，必要欄位與 8／10 碼規則被驗證；單站公司可更正或清空統編並持久保存。重複統編、共用公司更改統編、跨站或未授權操作被拒絕且資料不變；共用公司維持統編時保留原聯絡資料編輯行為。新公司查詢流程維持。此為未綁 executor 的人工瀏覽器／API 驗收規格，不列自動檢測或通過數。",
           "mode": "isolated"
+        },
+        {
+          "id": "SystemManagement.Index.legacy-address",
+          "title": "舊公司地址帶入與縣市回存",
+          "steps": "於隔離測試站，在 MVC 與 Platform 一般編輯／快速新增，以台灣→中國→台灣往返，另測英國、日本、香港及不指定國家。分別輸入不同地址，確認首次進入另一國的欄位空白，來回切換恢復各國草稿；原台灣 3／5／6 碼郵碼完整且沒有國碼混入街道。測來源重載／換公司後草稿重置、未保存不寫入、只儲存目前國家、未知舊地址完整保留、台灣行政區選填、權限與跨站拒絕。",
+          "expected": "台灣維持縣市／鄉鎮／地址同列、無獨立郵碼與常駐說明。海外欄位由同份國際資料決定名稱、順序與適用範圍；中國不帶出台灣資料，香港不強制郵碼，英國可依套件提供選填行政區，日本行政區正確。各國草稿互不覆蓋，重載清除暫存；只回存目前國家，同公司各站同步、其他公司不變。人工瀏覽器規格，未綁 executor、不列自動通過數。",
+          "mode": "review"
+        },
+        {
+          "id": "SystemManagement.Index.structured-address",
+          "title": "前台公司結構化地址",
+          "steps": "於隔離測試站驗證台灣舊地址、明確新欄位、無郵碼但有有效縣市鄉鎮、行政區未填、海外 GB／JP、空地址及完整原文模式的 Organization JSON-LD。從 Platform 與 MVC 分別更正同一公司地址後重新取得所有綁定網站及其他公司的頁面。",
+          "expected": "優先使用國家、州省／縣市、城市／鄉鎮、郵碼與街道欄位；舊資料依既有行政區表辨識，缺郵碼僅在有效台灣縣市鄉鎮時補三碼，不猜海外國家。範例為 TW／新竹縣／竹北市／302／縣政十三路19號。完整原文模式不猜國家；空地址不輸出地址物件。共用公司各站同步，其他公司不受影響。人工 HTTP／瀏覽器規格未綁 executor，不列自動通過數。",
+          "mode": "review"
         },
         {
           "id": "SystemManagement.Index.website",
@@ -3566,6 +3617,35 @@
           "steps": "修改測試站隱私權與會員條款，儲存並預覽。",
           "expected": "文字、格式與連結保存完整。",
           "mode": "isolated"
+        },
+        {
+          "id": "SystemManagement.Index.address-contracts",
+          "title": "地址格式與資料完整性",
+          "steps": "在獨立記憶體物件呼叫三端共用地址規則，驗證連寫／空白、3／5／6 碼、台／臺、新市區、海外郵碼、行政區選填、完整原文、重複正規化、Entity／DTO 雙向映射與錯誤輸入拒絕。 另驗證中國、日本、香港、英國、美國使用相同選填欄位及順序，未知規則完整地址備援；實際呼叫共用規則。",
+          "expected": "共用規則與映射斷言成立；無 SQL、HTTP、瀏覽器或客戶資料寫入，不代表 Migration 或實際介面驗證通過。",
+          "mode": "isolated",
+          "executor": "sandbox/company-address"
+        },
+        {
+          "id": "SystemManagement.Index.address-form-integration",
+          "title": "地址表單帶入與儲存",
+          "steps": "在隔離測試頁初始化 address 元件，透過 Form.insertData 以不同大小寫及屬性順序帶入整組地址，Form.getJson 讀出目前國家及所有地址欄位，確認隱藏台灣郵碼仍保留；只帶一般欄位不改地址。測 Zipcode 對 address 元件的相容呼叫，以及 SelfData／PowerManagement 舊 zipcode 元件的連寫與空白分隔地址、未知原文、清空與保存重開。",
+          "expected": "元件整組帶入／序列化一致且不受來源屬性順序影響；草稿切換只送目前國家。舊 Zipcode 保留字串介面與既有必填規則、路名內部空白與未知原文，不產生 null／undefined 文字。人工瀏覽器與表單管線驗收，未綁 executor、不列自動通過數。",
+          "mode": "review"
+        },
+        {
+          "id": "SystemManagement.Index.overseas-regions",
+          "title": "海外行政區選單與資料保存",
+          "steps": "於隔離測試站安裝宣告相依並更新兩端 bundle，先以中文、英文及國家代碼搜尋國家／行政區，以郵碼搜尋台灣鄉鎮；測無結果、清空搜尋、上下鍵／Enter／Escape／Tab、中文輸入法、唯讀停用，確認搜尋不改已選值。MVC 與 Platform 客戶編輯／快速新增切換中國、美國、日本，核對省／州／都道府縣下拉選項來自 CLDR。測空選、不在套件清單的既有中文名稱、自行輸入、手填城市與郵碼，保存重開；台灣→中國→台灣反覆切換並比對 Form.getJson 只送目前國家。",
+          "expected": "有套件清單的海外第一層行政區可選擇，缺資料可手填；不捏造全球城市清單，海外城市維持手填。台灣中文與鄉鎮郵碼保留，舊自訂名稱不遺失，跨國草稿隔離且保存後三端共用資料一致。需實際安裝與瀏覽器驗收，未綁 executor，不列自動清單或通過數。",
+          "mode": "review"
+        },
+        {
+          "id": "SystemManagement.Index.address-display-language",
+          "title": "國家與行政區名稱顯示",
+          "steps": "在測試環境取得新相依並更新 MVC／Platform 資產，開啟國家選單核對德國、比利時等名稱；選中國，檢查 Hainan／Chongqing 選項顯示海南省／重慶市，再測日本、美國及台灣。選擇並保存重開，對照送出值與原資料；另測自訂／缺譯名名稱與國家草稿切換。 回歸確認黑龍江省正確顯示；產生資產時須明確合併 zh 與 zh_Hant，中文行政區資料不完整應失敗，不可產生全英文的空翻譯表。",
+          "expected": "兩端國家及行政區優先使用同一份繁體中文顯示名稱，台灣維持原中文。翻譯只改顯示文字、不改 option value，保存仍使用原 canonical 值；缺譯名或未知原文保留，不猜測、不清空舊資料。需實際 bundle／瀏覽器驗收，未綁 executor，不列自動清單或通過數。",
+          "mode": "review"
         }
       ]
     },

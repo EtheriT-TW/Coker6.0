@@ -1,4 +1,5 @@
 <script setup lang="ts">
+    import CompanyAddressEditor from "@/components/CompanyAddressEditor.vue";
     import { computed, onMounted, ref, watch } from "vue";
     import { useRoute, useRouter } from "vue-router";
     import { ApiError, FormFieldErrors, requestAlert, rules, useManagedForm } from "@/core/coker";
@@ -68,6 +69,11 @@
             Phone: "",
             Email: "",
             Address: "",
+            AddressCountry: "",
+            AddressRegion: "",
+            AddressLocality: "",
+            PostalCode: "",
+            StreetAddress: "",
             InvoiceInfo: "",
             SalesOwner: "",
             CustomerType: CustomerType.一般客戶,
@@ -236,6 +242,11 @@
                 Phone: detail.Phone ?? "",
                 Email: detail.Email ?? "",
                 Address: detail.Address ?? "",
+                AddressCountry: detail.AddressCountry ?? "",
+                AddressRegion: detail.AddressRegion ?? "",
+                AddressLocality: detail.AddressLocality ?? "",
+                PostalCode: detail.PostalCode ?? "",
+                StreetAddress: detail.StreetAddress ?? "",
                 InvoiceInfo: detail.InvoiceInfo ?? "",
                 Remark: detail.Remark ?? "",
                 SalesOwner: detail.SalesOwner ?? "",
@@ -388,11 +399,8 @@
                 </div>
 
                 <div class="form-field form-field-wide">
-                    <label>
-                        <span>公司地址</span>
-                        <input v-model="form.model.value.Address" type="text" maxlength="150" />
-                    </label>
-                    <FormFieldErrors :errors="form.getErrors('Address')" />
+                    <CompanyAddressEditor :model="form.model.value" />
+                    <FormFieldErrors :errors="[...form.getErrors('Address'), ...form.getErrors('AddressCountry'), ...form.getErrors('AddressRegion'), ...form.getErrors('AddressLocality'), ...form.getErrors('PostalCode'), ...form.getErrors('StreetAddress')]" />
                 </div>
 
                 <div class="form-field form-field-wide">

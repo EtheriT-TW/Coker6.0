@@ -6,6 +6,8 @@ using EtheriT.Coker.Web.Platform.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using EtheriT.Coker.Application.Company;
+using System.ComponentModel.DataAnnotations;
 
 namespace EtheriT.Coker.Web.Platform.Controllers.Api;
 
@@ -17,6 +19,9 @@ namespace EtheriT.Coker.Web.Platform.Controllers.Api;
 public sealed class CustomersController(CokerDbContext db, PlatformAuditor auditor) : ControllerBase
 {
     private const int ListLimit = 2000;
+
+    [HttpGet("address-options")]
+    public IActionResult GetAddressOptions() => Ok(new { Countries = CompanyAddress.Countries, Taiwan = CompanyAddress.Taiwan, Rules = InternationalAddressRules.All });
 
     [HttpGet]
     public async Task<IReadOnlyList<CustomerListItemDto>> GetList()
@@ -105,6 +110,13 @@ public sealed class CustomersController(CokerDbContext db, PlatformAuditor audit
         if (company is null)
             return NotFound();
 
+        var address = new CompanyAddressInput
+        {
+            Address = company.Address, AddressCountry = company.AddressCountry,
+            AddressRegion = company.AddressRegion, AddressLocality = company.AddressLocality,
+            PostalCode = company.PostalCode, StreetAddress = company.StreetAddress
+        };
+        CompanyAddress.PrepareDisplay(address);
         return new CustomerDetailDto
         {
             Id = company.Id,
@@ -113,6 +125,11 @@ public sealed class CustomersController(CokerDbContext db, PlatformAuditor audit
             Phone = company.Phone,
             Email = Clean(company.Email),
             Address = Clean(company.Address),
+            AddressCountry = address.AddressCountry,
+            AddressRegion = address.AddressRegion,
+            AddressLocality = address.AddressLocality,
+            PostalCode = address.PostalCode,
+            StreetAddress = address.StreetAddress,
             InvoiceInfo = company.InvoiceInfo,
             SalesOwner = company.SalesOwner,
             CustomerType = company.CustomerType,
@@ -234,6 +251,7 @@ public sealed class CustomersController(CokerDbContext db, PlatformAuditor audit
     [HttpPost]
     public async Task<ActionResult<object>> Create(CustomerSaveRequest request)
     {
+        if (!NormalizeAddress(request)) return ValidationProblem(ModelState);
         if (!await ValidateUniqueAsync(request, excludeId: null))
             return ValidationProblem(ModelState);
 
@@ -262,6 +280,7 @@ public sealed class CustomersController(CokerDbContext db, PlatformAuditor audit
     [HttpPut("{id:long}")]
     public async Task<IActionResult> Update(long id, CustomerSaveRequest request)
     {
+        if (!NormalizeAddress(request)) return ValidationProblem(ModelState);
         var company = await db.Companies
             .Include(item => item.SecondaryContacts)
             .FirstOrDefaultAsync(item => item.Id == id, HttpContext.RequestAborted);
@@ -333,6 +352,11 @@ public sealed class CustomersController(CokerDbContext db, PlatformAuditor audit
         company.Contact = request.PrimaryContactName.Trim();
         company.Email = request.Email?.Trim() ?? string.Empty;
         company.Address = request.Address?.Trim() ?? string.Empty;
+        company.AddressCountry = request.AddressCountry;
+        company.AddressRegion = request.AddressRegion;
+        company.AddressLocality = request.AddressLocality;
+        company.PostalCode = request.PostalCode;
+        company.StreetAddress = request.StreetAddress;
         company.Phone = Clean(request.Phone);
         company.InvoiceInfo = Clean(request.InvoiceInfo);
         company.SalesOwner = Clean(request.SalesOwner);
@@ -345,6 +369,16 @@ public sealed class CustomersController(CokerDbContext db, PlatformAuditor audit
         company.ContactPhone = Clean(request.PrimaryContactPhone);
         company.ContactEmail = Clean(request.PrimaryContactEmail);
         company.Remark = Clean(request.Remark);
+    }
+
+    private bool NormalizeAddress(CustomerSaveRequest request)
+    {
+        try { CompanyAddress.Normalize(request); return true; }
+        catch (ValidationException ex)
+        {
+            ModelState.AddModelError(nameof(request.Address), ex.Message);
+            return false;
+        }
     }
 
     /// <summary>統編（有填才檢查）與公司名稱不可和其他未刪除的公司重複。</summary>

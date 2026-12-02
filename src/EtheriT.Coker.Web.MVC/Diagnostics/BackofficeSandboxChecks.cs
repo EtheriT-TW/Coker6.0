@@ -28,6 +28,7 @@ public static partial class BackofficeSandboxChecks
     {
         ["sandbox/diagnostics-history"] = "SystemDiagnostics.Backoffice",
         ["sandbox/ai-settings"] = "SystemManagement.AiSettings",
+        ["sandbox/company-address"] = "SystemManagement.Index",
         ["sandbox/ai-provider-contracts"] = "SystemManagement.AiSettings",
         ["sandbox/diagnostics-guards"] = "SystemDiagnostics.Backoffice",
         ["sandbox/public-diagnostics"] = "SystemDiagnostics.Public",
@@ -101,6 +102,7 @@ public static partial class BackofficeSandboxChecks
         token.ThrowIfCancellationRequested();
         switch (executor)
         {
+            case "sandbox/company-address": CompanyAddressContracts(mapper); break;
             case "sandbox/ai-settings": await AiSettingsIsolation(sandbox); break;
             case "sandbox/ai-provider-contracts": await AiProviderContracts(sandbox); break;
             case "sandbox/diagnostics-history": await DiagnosticsHistory(sandbox); break;

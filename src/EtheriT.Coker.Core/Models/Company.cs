@@ -18,6 +18,11 @@ namespace EtheriT.Coker.Core.Models
         public string Email { get; set; }
         [StringLength(150)]
         public string Address { get; set; }
+        [StringLength(2)] public string? AddressCountry { get; set; }
+        [StringLength(100)] public string? AddressRegion { get; set; }
+        [StringLength(100)] public string? AddressLocality { get; set; }
+        [StringLength(20)] public string? PostalCode { get; set; }
+        [StringLength(150)] public string? StreetAddress { get; set; }
         public List<MappingCompanyAndWebsites> Websites { get; set; }
 
         // ── 以下為客戶管理平台（Web.Platform）專用，後台沒有對應欄位 ──

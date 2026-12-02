@@ -46,6 +46,9 @@
 
             const formTypeSet = (type, $e, value, sourceObj) => {
                 switch (type) {
+                    case "address":
+                        // 完成一般欄位後，再整組帶入地址，避免來源屬性順序影響元件狀態。
+                        break;
                     case "zipcode":
                         co.Zipcode.setData({
                             el: $e,
@@ -259,6 +262,22 @@
                         break;
                 }
             }
+            $scope.find('[data-form-type="address"]').addBack('[data-form-type="address"]').each(function () {
+                const $address = $(this);
+                const supplied = {};
+                for (const key of Object.keys(obj)) {
+                    const name = CokerAddressRules.names.find(field =>
+                        _c.Form._normalizeFieldName(field) === _c.Form._normalizeFieldName(key));
+                    if (name) supplied[name] = obj[key];
+                }
+                if (Object.keys(supplied).length) {
+                    if (Object.keys(supplied).length === 1 && Object.prototype.hasOwnProperty.call(supplied, "Address")) {
+                        co.Address.setData($address, { Address: supplied.Address, AddressCountry: "" });
+                    } else {
+                        co.Address.setData($address, Object.assign(co.Address.getData($address), supplied));
+                    }
+                }
+            });
         },
 
         normalizeElementValue: function (elementOrJq, value) {
@@ -433,6 +452,9 @@
             exItems.each(function () {
                 const $e = $(this);
                 switch ($e.data("form-type")) {
+                    case "address":
+                        Object.assign(formDataObject, co.Address.getData($e));
+                        break;
                     case "zipcode":
                         formDataObject[$e.attr("name")] = co.Zipcode.getData($e);
                         break;

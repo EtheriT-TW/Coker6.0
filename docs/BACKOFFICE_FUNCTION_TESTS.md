@@ -1,3 +1,176 @@
+## 2026-12-02 地址下拉選單輸入篩選
+
+新增共用 AddressSelect.js，MVC bundles.json 載入、Platform CompanyAddressEditor.vue 以 directive 管理生命週期；WebData.js 在重新呈現選項時同步顯示、停用與選取值。保留原 select 與 change 管線，輸入只篩選選項文字及原值，不直接寫入地址。支援國家、行政區及台灣鄉鎮（含郵碼），鍵盤上下選取、Enter、Escape、Tab、無結果及選填空值。未新增相依或外部 API。
+
+更新 overseas-regions 人工規格，包含搜尋、鍵盤、中文輸入、停用與草稿往返；不綁自動 executor、不列通過數。只做語法、JSON 與 diff 靜態檢查，未執行功能測試／build／bundle。兩端各自手動 npm run create-bundles 後驗收；原流程可能下載相依、更新 lock file、產生資產並持續監看，耗時依環境，本次未執行。
+
+## 2026-12-02 地址來源與規則收斂（取代先前多來源方案）
+
+移除 InternationalAddressMetadata.json、Google libaddressinput 格式快照及授權引用，並移除兩端 country-region-data 相依與 bundle 引用。AddressDisplayNames.cjs 直接從 CLDR containment、英文名稱與中文譯名產生國家／第一層行政區選項；OpenCC 僅負責繁體轉換。MVC WebData.js、Platform CompanyAddressEditor.vue 使用同一份 catalog，保留未知舊值及各國草稿，不對舊值批次改寫。
+
+InternationalAddressRules.cs 改為單一海外選填欄位契約：行政區、城市、郵遞區號、詳細地址；不再使用逐國格式與必填規則。台灣維持既有縣市／鄉鎮／地址同列、郵碼隱藏保存。TaiwanAddress.json 暫保留為後端相容資料，因原 jquery-twzipcode 資產未納入 Git，不能讓 Shared 編譯依賴缺少的前端檔案。自訂程式只負責元件、舊資料相容與儲存，不宣稱直接使用 Google 原生函式庫或全球城市選單。
+
+更新 sandbox/company-address 斷言為海外共用欄位順序；更新 overseas-regions、address-contracts 人工／自動規格及 check-address-regions.cjs 的真實 CLDR 資料來源。保留案例 ID，不增加通過數。檢查來源引用、語法、JSON 與 diff；未執行 runner、build、bundle、安裝、Migration 或資料寫入。使用者既有 Migration、lock file、generated assets 不改寫。本次不需要新 Migration。
+
+使用者需於 MVC、Platform 目錄各自執行 npm run create-bundles，重新套用來源與相依；原腳本可能下載相依、更新 lock file、重建大量資產並持續監看，耗時依環境。手動驗收中國顯示中文、台灣往返草稿、未知行政區保存、兩端儲存後 Public 結構化地址一致。本次未執行。
+
+## 2026-12-02 CLDR 中文行政區繼承修正與檔案來源釐清
+
+實際讀取使用者已產生的 CokerCore.min.js，確認 CokerAddressDisplayNames.Regions.CN 為空；不是使用者少建 JSON，也不是僅瀏覽器快取問題。CLDR 的 zh_Hant 明確以 root 為父層，不自動繼承 zh，因此原轉接只取 zh_Hant 時沒有中文省名。AddressDisplayNames.cjs 改為明確合併 zh 與 zh_Hant，再依原 OpenCC 規則轉繁體；不足1000筆中文行政區時直接中止資產產生，不允許空譯名表靜默回退英文。country-region-data 4.1.0 實際代碼為 Heilongjiang=HL、Hainan=HI、Chongqing=CQ，新代碼可直接對應 CLDR，舊代碼仍透過 aliases 處理。
+
+補充 check-address-localization.cjs 的黑龍江省回歸，並更新既有 address-display-language 人工規格。這次只改轉接錯誤、既有回歸規格與文件，不增加另一套 JSON、套件或資料庫欄位。僅唯讀檢查現有套件 XML／區域代碼／bundle 內容、語法與 diff，未重建資產或執行測試 runner。仍由使用者在 MVC、Platform 專案目錄手動 npm run create-bundles 套用修正；會產生資產、可能依原腳本還原相依／更新 lock file並持續監看，耗時依環境，本次未執行。
+
+來源責任：InternationalAddressMetadata.json、TaiwanAddress.json 確實由 Codex 從外部來源擷取並轉存到專案；AddressEditorState、AddressDisplayNames、InternationalAddressRules、CompanyAddress 與 UI 轉接也確實由 Codex 撰寫。這是外部資料加自訂整合，不能稱為未自行新增檔案或原封不動使用 Google 原生函式庫。使用者不需要手寫 JSON 或譯名；Migration 指令本輪未執行、使用者已產生的 Migration／Snapshot 未由本輪改寫。
+
+## 2026-12-02 國家與省州選單顯示語系統一
+
+修正國家名稱混合本地語言、行政區沿用英文的情況。共用 AddressDisplayNames.cjs 在產生資產時使用 cldr 8.0.0 的國家／行政區譯名與 deprecated subdivision aliases（例如 CN46 對應新 CLDR 代碼），以 zh_Hant 為顯示語系；CLDR 繼承 zh 的簡體資料再由 opencc-js 1.0.5 Converter cn→tw 轉成繁體。不是自行編輯各國／各省翻譯表，無譯名或多對一無法安全判斷時才保留來源名稱。
+
+兩端 package.json 新增這兩個 build-time devDependencies；沒有安裝／還原、修改 lock file、執行 build 或 bundle。MVC gulpfile.js 將處理後的顯示名稱字典放入 CokerCore bundle，Platform vite.config.ts 透過 define 注入同一函式的結果。完整 CLDR／OpenCC 程式與原始字典不放入瀏覽器，也不在執行時請求外部翻譯服務。新相依可能下載較多 CLDR 資料，因此安裝與首次 bundle 可能較久；本次未執行。
+
+Shared AddressEditorState.js／.d.ts 新增 countryLabel／regionLabel，MVC WebData.js 與 Platform CompanyAddressEditor.vue 都只更新選項顯示文字，不改 option value；例如 Hainan 顯示海南省，Chongqing 顯示重慶市，原資料仍維持 Hainan／Chongqing。未知舊地址、自訂名稱與草稿原文不變。CompanyAddress.cs 的未翻譯國家備援改用 EnglishName，避免受每個 CultureInfo 建構來源而混出 Belgien 等本地語言。既有台灣中文縣市／鄉鎮不轉換。本次不修改 Entity、Mapping、Migration 或資料庫。
+
+新增 CLDR、Unicode CLDR、OpenCC 的來源授權檔，透過 Shared.csproj 帶入 ThirdPartyNotices。新增 scripts/check-address-localization.cjs，安裝相依後可手動呼叫真實 CLDR／OpenCC，斷言德國／比利時、海南省／重慶市、舊代碼對應、缺譯名原文保留與地址值不變；這是內部記憶體 runner，未綁 MVC 自動清單、不計通過數。新增 address-display-language 人工規格，驗證兩端的國家及省州選單、保存重開與未知值。
+
+目前只做 JS／Vue／Vite TypeScript 語法解析、JSON 與 diff 靜態檢查，未執行 C# 編譯、型別檢查、合約 runner、功能測試、瀏覽器或資料寫入；未宣稱實際譯名字典已產生或畫面驗收通過。
+
+請在 MVC、Platform 專案目錄各自手動執行 npm run create-bundles；既有流程會取得新 devDependencies、可能改 lock file，再重建資產並持續監看，耗時依環境且可能較長。本次不自行產生 min.js。需要確認共用 C# 備援欄位時，可在根目錄手動 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" 與 dotnet build "src/EtheriT.Coker.Web.Platform/EtheriT.Coker.Web.Platform.csproj"；可能還原相依並寫入 bin／obj，耗時依環境。可在 MVC 目錄手動 node scripts/check-address-localization.cjs，僅讀取本機相依與記憶體、不連網／DB、不產生檔案。本次均未執行，不需新 Migration。
+
+## 2026-12-02 海外省州選單實際套件整合
+
+釐清來源：前一版只使用 Google libaddressinput 的格式 metadata 快照，並非接入其 C++／Java 原生函式庫，也不含海外行政區清單。InternationalAddressRules.cs、AddressEditorState.js 與兩端呈現程式是本專案轉接層，不應將其稱為已安裝 Google 套件。
+
+本次在 MVC、Platform 的 package.json 實際新增並固定 country-region-data 4.1.0（MIT）。官方來源：https://github.com/country-regions/country-region-data 。套件提供國家與第一層行政區（省、州、都道府縣等），不含全球城市清單，行政區名稱沿用套件原資料。台灣仍使用既有中文縣市／鄉鎮與郵碼；海外城市仍可自由輸入，不宣稱已完成全球城市連動。
+
+本次檔案：兩端 package.json 新增相依；MVC bundles.json 在共用地址模組前載入套件 dist/data-umd.js；WebData.js 從 countryRegionData.allCountries 建立行政區索引並以共用方法提供海外下拉選單；Platform CompanyAddressEditor.vue 直接 import 套件 allCountries，使用同一份 regionIndex／regionOptions 轉接。Shared AddressEditorState.js／.d.ts 新增這兩個函式，有清單時顯示選填行政區；沒有清單時保留文字輸入。舊名稱不在清單內時保留原文，不強制轉換；可選「自行輸入」填自訂名稱。原各國草稿隔離、Form.js 整組讀寫與原資料庫欄位維持。
+
+Google metadata 仍負責欄位名稱與順序；行政區套件負責選項。套件清單若提供某國行政區但格式沒有該欄，增加選填行政區供使用者操作；完整地址組合仍採後端相同規則順序，額外既有欄位不丟失。不逐國寫行政區表，不在執行時從 CDN 或外部地址 API 取得客戶地址。新增 country-region-data.LICENSE，並將兩個來源的授權文件透過 Shared.csproj 帶入輸出／發布的 ThirdPartyNotices。
+
+更新 legacy-address／新增 overseas-regions 人工規格，涵蓋中國、美國、日本省州選項、套件資料名稱、未知舊名稱、自行輸入、城市仍可手填、跨國草稿往返、台灣保持中文與三碼郵區、共用表單回存。新增 scripts/check-address-regions.cjs：安裝相依後直接載入真實套件資料，斷言中國、美國、日本選項數、台灣來源與未知國家備援。這是內部獨立記憶體 runner，未綁 MVC 自動清單、未執行，不代表瀏覽器／SQL／安裝成功；新增規格不代表通過。
+
+目前只完成 manifest 與程式整合、JS／Vue 語法及 JSON／diff 靜態檢查。依專案規則沒有執行套件安裝／還原、修改 lock file、bundle、build 或功能測試；node_modules 目前尚無此相依，因此不能宣稱已安裝或編譯通過。不要只重新編譯 C# 期待新省州清單生效。
+
+請分別在 src/EtheriT.Coker.Web.MVC 與 src/EtheriT.Coker.Web.Platform 手動執行 npm run create-bundles。MVC 原腳本 yarn 會取得新相依並由 gulp 更新 CokerCore.min.js／WebData.min.js；Platform ensure-dependencies 會偵測 manifest 與 lock／node_modules 不一致，必要時 npm install，再由 Vite 更新資產。會連網下載套件、可能更新 lock file、重建多個產物並持續監看，耗時依環境且可能較長，本次不執行。完成後重啟 MVC 並重新整理測試兩端。可於 MVC 目錄手動 node scripts/check-address-regions.cjs 驗證實際套件資料，只讀 node_modules 與記憶體、不連資料庫／網路、不寫檔；本次未執行。不需新的 Migration。
+
+## 2026-12-02 國際地址 metadata 與共用表單元件
+
+本節取代前述各頁自行處理國家切換的過渡方案。採 Google libaddressinput 的國家層級 metadata，共252筆，來源為 https://github.com/google/libaddressinput/blob/master/cpp/src/region_metadata_constants.cc ，擷取日期2026-12-02。InternationalAddressMetadata.json 標明來源、日期與轉換範圍，保留 libaddressinput.LICENSE（Apache-2.0）。只使用既有欄位可表達的國家、行政區、城市、郵碼、詳細地址；更細區域保留於詳細地址，不冒充城市。這是本機格式資料，不是遠端地址驗證／可投遞性服務，不上傳客戶地址，也沒有安裝新套件。各國必填規則不直接套用，保留本系統行政區選填的業務要求。
+
+### 本次原始碼變更
+
+- Application.Shared/Company/InternationalAddressMetadata.json、libaddressinput.LICENSE、InternationalAddressRules.cs、Application.Shared.csproj：內嵌國際格式資料，提供共同欄位、順序、語意名稱及未知規則備援。欄位名稱以 metadata 的 province／state／prefecture／district 等類型翻譯，沒有逐國 switch 清單。缺少規則時使用完整詳細地址，既有額外值仍保留可見，不靜默丟棄。
+- Application.Shared/Company/CompanyAddress.cs：海外完整地址相容字串改用共用規則的欄位順序；台灣維持既有相容格式，Public 仍使用同一資料模型與讀取規則。本次不新增 schema，不修改使用者已產生的 AddCompanyStructuredAddress Migration／Snapshot。
+- Application.Shared/Company/AddressEditorState.js、AddressEditorState.d.ts：MVC 與 Vue 真正共用同一份狀態模組，依國家分別保存當次編輯草稿；首次切到其他國家空白，不帶前國行政區／街道；切回恢復該國草稿。完整地址模式首次以目前文字提供備援，後續也獨立暫存；改載公司時重置所有草稿。草稿僅存於元件記憶體，只送出目前國家，不寫入 localStorage 或伺服器。
+- Web.MVC/wwwroot/js/CokerCore/Address.js：新增國際地址元件的 init／setData／getData／changeCountry，集中處理完整欄位與停用／隱藏欄位讀取；支援表單帶入時自動初始化，頁面只負責呈現。
+- Web.MVC/wwwroot/js/CokerCore/Form.js：新增 data-form-type=address，insertData 在一般欄位後整組帶入，支援 Pascal／camel 名稱與不同屬性順序；getJson 平鋪六個地址欄位，不再由網站資料頁逐欄補值。一般欄位帶入不改動地址。
+- Web.MVC/wwwroot/js/CokerCore/Others.js：既有 Zipcode 介面偵測新 address 元件後轉接共用元件；舊台灣元件保留 init／setData／getData 及字串契約，以共用解析辨識連寫／空白分隔地址，未知原文不丟、路名內部空白保留，避免輸出 null／undefined 文字。沒有把所有舊 zipcode 頁面改成國際地址 UI。
+- Web.MVC/Views/SystemManagement/WebData.cshtml、wwwroot/js/SystemManagement/WebData.js：採共用元件與 metadata，Razor 初始及腳本切換後均依同一份規則控制欄位；台灣維持同列縣市／鄉鎮／地址、郵碼併鄉鎮且無常駐說明，海外保留相同視覺樣式。
+- Web.MVC/bundles.json：CokerCore 在 Address.js／Form.js／Others.js 前載入 Shared 狀態模組，不直接引用未壓縮腳本繞過既有 bundle。
+- Web.Platform/Controllers/Api/CustomersController.cs：有既有平台權限的 address-options API 提供同一份 Rules／Taiwan／Countries。
+- Web.Platform/ClientApp/src/components/CompanyAddressEditor.vue：透過來源 import 使用同一個 Shared JS 模組及 API 規則，移除重複國家判定與冗長常駐說明；一般客戶頁與快速新增皆沿用此元件。
+- Web.MVC/Diagnostics/BackofficeSandboxCompanyAddressChecks.cs、backoffice-cases.json：沿用 sandbox/company-address，增加國家資料完整性與中國、日本、香港、英國、未知規則斷言；更新 legacy-address 並新增 address-form-integration 人工規格，涵蓋草稿隔離、Form.insertData／getJson、隱藏郵碼、舊 Zipcode 相容與權限／站台隔離。不增加尚未執行的通過數。
+- Web.MVC/scripts/check-address-state.cjs：獨立記憶體 runner，斷言首次跨國空白、台灣與中國草稿往返、5／6碼保留、完整地址獨立暫存、換公司清除草稿、回傳值不污染內部狀態與舊地址解析。此 runner 不綁 MVC 自動檢測清單，未執行，不能宣稱瀏覽器、SQL 或 Form DOM 管線通過。
+
+### 驗證與手動更新
+
+只做 JS／Vue 語法解析、JSON／來源路徑／bundle 順序／案例 ID 與 executor 靜態檢查及 diff。未執行 build、型別檢查、test、Node 合約 runner、瀏覽器、SQL、bundle 或 Migration。
+
+可於 src/EtheriT.Coker.Web.MVC 手動執行 node scripts/check-address-state.cjs；只操作獨立記憶體物件，不連資料庫／網路，不產生檔案，不代表真實瀏覽器或表單已驗收。實際 Form 與舊會員地址頁請依人工規格操作。
+
+請在 MVC、Platform 專案目錄各自手動 npm run create-bundles。MVC 更新 CokerCore.min.js 與 WebData.min.js，既有 yarn／gulp 流程可能下載相依、修改 lock file、重建多個資產並持續監看；Platform 既有相依與授權檢查可能觸發 npm install，再進行 Vite 開發監看。兩者可能較久，本次不執行。另於根目錄手動 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"、dotnet build "src/EtheriT.Coker.Web.Platform/EtheriT.Coker.Web.Platform.csproj" 及 dotnet build "src/EtheriT.Coker.Web.Public/EtheriT.Coker.Web.Public.csproj"，確認共用類別與 Razor；會編譯、可能還原套件、寫入 bin／obj，專案既有前端流程也可能執行，耗時依環境。本次沒有額外 Migration。
+
+## 2026-12-02 國家往返切換地址回歸
+
+WebData.js 與 Platform CompanyAddressEditor.vue 修正台灣→中國→台灣將 CN 串入街道、清空行政區的問題。結構模式間切換保留既有州省／城市／郵碼／街道，不把國碼串入編輯欄位；切回台灣且行政區合法時直接保留，無法對應時保留全文供人工調整。完整地址模式往返使用不含自動國碼的文字，回台灣再依既有行政區資料解析，不刪除使用者自己輸入的國碼文字。
+
+更新 legacy-address 人工回歸：台灣→中國→台灣多次往返，3／5／6 碼郵碼與路名門牌不變、不出現 CN／TW 累加；海外途中修改路名後切回保留新文字；完整地址往返與無法對應行政區保留原文。兩端行為同步，需實際瀏覽器驗收，未執行或列自動通過數。僅 JS／Vue 語法、JSON 及 diff 靜態檢查，未執行 build、test、bundle 或 Migration。
+
+請於 MVC 與 Platform 專案目錄分別手動 npm run create-bundles 更新腳本；可能安裝相依、修改 lock file、生成資產並持續監看，耗時依環境，本次未執行。不需新 Migration。
+
+## 2026-12-02 MVC 台灣地址版面精簡
+
+補充初次載入修正：WebData.cshtml 直接依公司國家輸出台灣 3／3／6 欄、隱藏獨立郵碼與海外文字欄位，並預先帶入縣市／鄉鎮選項；不必等待 JavaScript 才形成正確版面。JavaScript 仍負責後續切換國家。若畫面仍出現已刪除的常駐說明，表示載入的 View 與本次來源不一致，需重新編譯／重啟 MVC 並更新 MVC bundle，不能只以重新整理或 bundle 當成已更新 Razor。此補充僅靜態檢查，未編譯或執行瀏覽器。
+
+WebData.cshtml 與 WebData.js 將台灣地址恢復成縣市／鄉鎮／地址的同列浮動標籤（小螢幕地址換列），保留國家選擇；台灣郵碼顯示於鄉鎮選項，不另占一列，原 3／5／6 碼仍保留與提交，改鄉鎮後更新為對應三碼。海外維持州省、城市、郵碼及詳細地址欄位，不指定國家維持完整地址。移除常駐操作說明及既有公司編輯時的統編說明，保留實際查詢／儲存錯誤與新公司查詢狀態。
+
+更新 SystemManagement.Index.legacy-address 人工驗收：台灣寬窄版面、無冗長說明、既有完整郵碼無修改保存不遺失、切換鄉鎮更新郵碼、海外／完整地址切換及選填規則維持。沒有新增自動通過數；僅 JS 語法、JSON 與 diff 靜態檢查，未執行瀏覽器、build、test 或 bundle。本次版面調整不增加 Migration。
+
+請在 src/EtheriT.Coker.Web.MVC 手動執行 npm run create-bundles 更新 WebData.min.js。既有流程先檢查授權再 yarn && gulp buildDev，可能下載相依、修改 lock file、產生多個資產並持續監看，耗時依環境，本次不執行。
+
+## 2026-12-02 三端共用公司地址與海外支援
+
+本節取代下方僅拆字串的過渡方案。MVC、Public、Platform 皆讀寫同一筆 Companies；新增可空的 AddressCountry（2）、AddressRegion（100）、AddressLocality（100）、PostalCode（20）、StreetAddress（150）欄位。既有 Address（150）保留為完整地址相容欄位，兩個寫入入口均使用 CompanyAddress.Normalize 組合回存，不分開維護兩份地址。國家空字串表示使用者明確選「完整地址」，null 表示未轉換舊資料；未辨識原文不丟棄、不猜國家、不批次回填。
+
+### 原始碼範圍
+
+- Core/Models/Company.cs：新增五個共用 nullable 欄位，未修改統編唯一索引或公司綁定規則。
+- Application.Shared/Company/CompanyAddressInput.cs、CompanyAddress.cs、TaiwanAddress.json、Application.Shared.csproj：共同欄位、長度／國家／台灣行政區／郵碼驗證、舊地址解析、完整地址組合與載入相容；行政區及三碼郵碼來自專案既有 jquery-twzipcode 1.7.14 資料，作為內嵌來源，不連外、不重建 vendor 資產。國家選單採 .NET 地區清單，常見國家顯示中文。
+- Application.Shared/Dto/Company/CompanyDto.cs：繼承共用地址欄位；既有 CustomDtoMapper 的雙向慣例映射涵蓋新增同名欄位。
+- Application/Company/CompanyAppService.cs：查詢帶入與儲存使用共用規則；新建、既有公司編輯、依統編帶入既有公司時同步五個欄位，包含只有結構欄位改變的情形。原本站關聯及共用公司統編限制保留。
+- Application/Website/WebsiteApplication.cs：MVC 載入準備相容地址；Public 公司查詢投影補齊五個新欄位。
+- Web.MVC/Views/SystemManagement/WebData.cshtml、wwwroot/js/SystemManagement/WebData.js：國家選單、台灣選填行政區、海外自由輸入州省／城市／英數郵碼、完整地址模式；模式切換保留原地址供確認，地址必填維持 MVC 原行為。
+- Web.Platform/Models/Customers/CustomerDtos.cs、Controllers/Api/CustomersController.cs：詳細資料回傳五個欄位，新增與修改採同一正規化規則，國家與台灣行政區選單由有原平台權限要求的唯讀 API 提供；平台原地址選填維持。
+- Web.Platform/ClientApp/src/types/customer.ts、components/CompanyAddressEditor.vue、components/QuickCustomerDialog.vue、views/CompanyEditView.vue：一般編輯與網站頁快速新增共用地址編輯器；載入不修改表單、不標記未保存，行政區 API 失敗可手動輸入或用完整地址。既有 customer-api 的 request 展開會包含新欄位，無須另改傳輸流程。
+- Web.Public/Controllers/PageController.cs：JSON-LD 優先輸出明確國家、行政區、城市、郵碼及街道；只有舊未轉換資料才用共用解析，空地址省略，不依語系指定台灣。
+- Diagnostics/BackofficeSandboxCompanyAddressChecks.cs、BackofficeSandboxChecks.cs、backoffice-cases.json：新增 SystemManagement.Index.address-contracts，綁 sandbox/company-address，實作純記憶體的共用規則與 AutoMapper 雙向欄位斷言；更新既有 legacy-address、structured-address 人工規格，涵蓋三端共用、台灣／海外／未知、行政區選填、模式切換與多站共用。人工案例未綁 executor，不列自動清單或通過數。
+
+### 尚未執行與手動驗證
+
+僅靜態閱讀、JavaScript／Vue 語法解析、JSON 解析與唯一 ID／executor 綁定及 diff 檢查。未執行 C# 編譯、型別檢查、隔離案例、瀏覽器、HTTP、SQL、bundle 或 Migration；記憶體斷言尚未執行，不能宣稱已驗證 SQL／API／介面。
+
+建議 Migration 名稱 AddCompanyStructuredAddress。於 Repository 根目錄由使用者執行：
+
+```powershell
+dotnet ef migrations add AddCompanyStructuredAddress --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+dotnet ef database update AddCompanyStructuredAddress --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+```
+
+第一條會編譯／可能還原套件並產生 Migration、Designer 與 ModelSnapshot 變更，不修改資料庫；請檢閱確實新增五個 nullable 欄位且沒有非預期變更。第二條會修改選定資料庫 schema，並可能套用此前尚未執行的 Migration；既有地址不批次改寫。確認測試連線後執行，三端程式需搭配新增欄位的 schema 同步更新，不可先在舊 schema 啟動新版查詢。兩者可能寫入 bin／obj，耗時依環境且可能較長，本次未建立／套用。
+
+手動編譯可分別執行：
+
+```powershell
+dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"
+dotnet build "src/EtheriT.Coker.Web.Public/EtheriT.Coker.Web.Public.csproj"
+dotnet build "src/EtheriT.Coker.Web.Platform/EtheriT.Coker.Web.Platform.csproj"
+```
+
+會編譯、可能還原套件及寫入 bin／obj；專案若有既有前端流程也可能執行，耗時依環境。前端需在 src/EtheriT.Coker.Web.MVC 及 src/EtheriT.Coker.Web.Platform 各自執行 npm run create-bundles。MVC 先檢查 DevExtreme 授權，再 yarn && gulp buildDev，可能下載相依、改 lock file、生成多個資產並監看；Platform 先執行 ensure-dependencies（缺少／不合相依時會 npm install）與授權檢查，再 vite build --mode development --watch，可能下載相依、改 lock file、生成資產並監看。兩者可能較久／持續等待變更，本次未執行。
+
+測試環境驗收：Platform 客戶編輯與網站頁快速新增、MVC 查詢帶入／修改／保存重開、Public 原始 JSON-LD；驗證同公司綁定網站同步且其他公司不變，未指定國家原文保留，台灣縣市鄉鎮可不選、海外郵碼可含英數與空白、切換模式不丟地址、超長／國家與行政區錯誤有提示、無權限／跨站不寫入。
+
+## 2026-12-02 前台公司結構化地址
+
+PageController 的 Organization 地址改由 BuildCompanyStructuredAddress 建構。支援台灣縣市開頭的連寫／空白分隔地址、前置 3／5／6 碼郵遞區號及台／臺寫法，分別輸出 addressCountry=TW、addressRegion、addressLocality、streetAddress，以及原文具備的 postalCode。沒有郵遞區號時不猜測；空地址省略物件，無法辨識或海外地址保留完整 streetAddress，不依語系硬填國家。僅改輸出，不寫資料庫，不需 Migration 或前端 bundle。
+
+新增 SystemManagement.Index.structured-address 人工驗收規格，涵蓋截圖範例、舊新格式、郵遞區號、空值、海外／未知地址、後台保存後前台輸出與站台來源。未綁 executor，不列自動檢測或通過數。僅靜態閱讀、JSON 解析與 diff 檢查，未執行 build、test、HTTP／瀏覽器或外部驗證工具。
+
+請於根目錄手動執行 dotnet build "src/EtheriT.Coker.Web.Public/EtheriT.Coker.Web.Public.csproj" 確認編譯，可能還原相依並產生 bin／obj，耗時依環境且可能較長，本次不執行。部署測試版後核對原始 JSON-LD 及結構化資料檢查結果，不以清單登錄當成通過。
+
+## 2026-12-02 網站資料舊地址相容
+
+WebData.js 在頁面初始化與公司查詢帶入時共用本頁地址解析：以現有縣市及鄉鎮選單辨識連寫／空白分隔地址，接受前置 3／5／6 碼郵遞區號及台／臺差異，保留路名門牌內部空白；只有完整辨識縣市與鄉鎮才拆分。不能辨識時保留完整原文、清空選單並提示手動選擇與確認路名門牌，不依郵遞區號猜測行政區。不修改共用 Zipcode，不批次更新舊資料；使用者按儲存才沿現有 Form 地址組合流程回存。
+
+新增 SystemManagement.Index.legacy-address 人工瀏覽器驗收規格，涵蓋截圖地址、郵遞區號、台／臺、空白保留、載入／查詢、手動調整後保存重開、未知地址與驗證及權限。未綁 executor，不列自動檢測或通過數。僅 JS 語法、JSON 解析與 diff 靜態檢查，未執行測試、瀏覽器、build、bundle 或資料庫操作，不需 Migration。
+
+請於 src/EtheriT.Coker.Web.MVC 手動執行 npm run create-bundles 更新 WebData.min.js。既有流程先檢查 DevExtreme 授權再 yarn && gulp buildDev，可能下載相依、修改 lock file、產生多個資產並持續監看，耗時依環境且可能較長，本次不執行。
+
+## 2026-12-02 網站公司統編更正
+
+網站資料的既有公司編輯解除統編唯讀，單站公司允許更正或清空選填統編；後端保留本站公司關聯檢查，變更統編時拒絕多站共用公司與其他有效公司已使用的統編，不自動合併公司或改綁網站。初始載入完成地址選單後套用唯讀狀態，避免未按編輯即可操作縣市／鄉鎮。編輯按鈕補可讀名稱。本次沒有自動解析或改寫舊地址。
+
+更新 SystemManagement.Index.company 人工規格，涵蓋編輯切換、空白／8／10 碼與無效輸入、保存重開、重複統編、共用公司保護、原聯絡資料編輯、跨站及權限、新公司識別查詢；需隔離測試站與資料，未綁 executor，不列自動檢測或通過數。僅靜態閱讀、JS 語法、JSON 解析及 diff 檢查；未執行 build、test、瀏覽器、API 或資料庫寫入，未建立 Migration。
+
+請於根目錄手動執行 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"，確認 C#／Razor 編譯，可能還原套件並寫入 bin／obj；於 src/EtheriT.Coker.Web.MVC 執行 npm run create-bundles 更新 WebData.min.js。已確認 script 先檢查 DevExtreme 授權再 yarn && gulp buildDev，可能下載相依、修改 lock file、產生多個資產並持續監看；兩者耗時依環境且可能較長，本次不執行。不需 schema 變更。
+
+## 2026-12-02 前台訂單 API 歸屬驗證
+
+本次僅修正 Public GetHeaderOne 與 CheckOrder 的個資存取。共用 GetHeaderOne 新增預設 false 的 checkFrontOwnership，只有前台入口明確啟用；後台既有隱私權限、出貨與內部金物流呼叫保持原行為。前台共用查詢先確認本站有效 Token，會員限定目前 UUID，訪客限定有效 Token 的 RefreshToken，並排除跨站與已刪除訂單。CheckOrder 在讀取狀態、金流及組合個資前完成歸屬檢查，保留原可重新付款規則，不新增一小時限制。兩個前台回應新增 no-store。未調整後台 GetOrderDisplay 的既有權限／遮蔽疑點。
+
+新增 OrderManagement.Index.front-order-ownership 內部人工驗收規格，涵蓋本人會員／原訪客、他人會員／訪客、無效憑證、跨站、刪除、回應快取、重新付款條件及後台有隱私權限者完整出貨資料、無權限者原遮蔽。需隔離測試資料及完整測試設定，停用外部副作用；未綁 executor，不列自動檢測或通過數。僅靜態引用、JSON 解析與 diff 檢查，未執行 build、test、API、SQL、bundle 或 Migration，不宣稱執行驗證通過。
+
+建議使用者於根目錄手動執行 dotnet build "src/EtheriT.Coker.Web.Public/EtheriT.Coker.Web.Public.csproj" 與 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"，確認共用介面及兩端相容；可能還原套件並寫入 bin／obj，耗時依環境且可能較長。本次不需要 bundle 或 Migration。
+
 ## 2026-12-02 前台常駐資源檢查與配置減量
 
 目標為維持一站一集區及停用閒置回收，降低前台啟動與每次請求的成本。Public Program 改用 builder.Configuration，移除只為解析 IConfiguration 而額外建立的根 DI 容器。PageController 直接使用運費、付款及進入廣告服務新建的 List DTO，移除每次頁面產生的三次 JSON 序列化／反序列化與第二份物件；已核對服務成功與失敗分支均回傳對應 List，未新增跨請求快取。

@@ -14,6 +14,9 @@ var url = require("postcss-url");
 
 var bundleConfig = require(path.resolve(__dirname, 'bundles.json')); var production = false;
 const { watch } = require('gulp');
+const { Transform } = require('node:stream');
+const { createDisplayNames } = require('../EtheriT.Coker.Application.Shared/Company/AddressDisplayNames.cjs');
+let addressDisplayNames;
 
 var styleEntries = {};
 var scriptEntries = {};
@@ -124,6 +127,18 @@ function createScriptBundle(script) {
 	var bundlePath = getPathWithoutFileNameFromPath(script);
 
 	var stream = gulp.src(scriptEntries[script]);
+	if (bundleName === 'CokerCore.min.js') {
+		addressDisplayNames ||= createDisplayNames(__dirname);
+		const prefix = 'globalThis.CokerAddressDisplayNames = ' + JSON.stringify(addressDisplayNames) + ';\n';
+		let first = true;
+		stream = stream.pipe(new Transform({ objectMode: true, transform(file, encoding, callback) {
+			if (first && file.isBuffer()) {
+				file.contents = Buffer.concat([Buffer.from(prefix), file.contents]);
+				first = false;
+			}
+			callback(null, file);
+		} }));
+	}
 	if (production && /.js$/.test(script)) {
 		stream = stream
 			.pipe(uglify());

@@ -53,12 +53,8 @@ function PageReady() {
     $("#CompanyInfo > .form_btn > .btn_save").on("click", CompanyInfoSave);
     $("#WebsiteInfo > .form_btn > .btn_save").on("click", WebsiteInfoSave);
 
-    let addr = $("#TWzipcode .address").val()
-    co.Zipcode.init("#TWzipcode");
-    co.Zipcode.setData({
-        el: $("#TWzipcode"),
-        addr: addr
-    });
+    InitializeCompanyAddress();
+    CompanyInfoEdit();
 
 }
 
@@ -75,7 +71,8 @@ function CompanyInfoEdit() {
         } else {
             $this_form_input.removeAttr("disabled");
             $this_form_select.removeAttr("disabled");
-            $("#TaxID").attr("readonly", "readonly");
+            $("#TaxID").removeAttr("readonly");
+            $("#CompanyLookupFeedback").addClass("d-none").text("");
         }
         $this_form_btn.removeClass("d-none").addClass("d-flex");
     } else {
@@ -84,6 +81,7 @@ function CompanyInfoEdit() {
         $this_form_select.attr('disabled', 'disabled');
         $this_form_btn.removeClass("d-flex").addClass("d-none");
     }
+    UpdateCompanyAddressEnabled();
 }
 
 function CompanyInfoExit() {
@@ -184,21 +182,143 @@ function FillCompanyDetailFields(company) {
     $("#Name").val(company.name || company.Name || "");
     $("#Contact").val(company.contact || company.Contact || "");
     $("#Email").val(company.email || company.Email || "");
-    const address = company.address || company.Address || "";
-    $("#Address").val(address);
-    co.Zipcode.setData({ el: $("#TWzipcode"), addr: address });
+    SetCompanyAddress(company);
+}
+
+var companyAddressOptions = {};
+var companyAddressConfiguration = {};
+var companyAddressManualRegion = false;
+var companyAddressSelects = {};
+
+function InitializeCompanyAddress() {
+    companyAddressConfiguration = JSON.parse(document.getElementById("CompanyAddressOptions").textContent);
+    companyAddressOptions = companyAddressConfiguration.Taiwan;
+    companyAddressConfiguration.Regions = globalThis.CokerAddressDisplayNames.RegionOptions;
+    companyAddressConfiguration.DisplayNames = globalThis.CokerAddressDisplayNames;
+    const selectedCountry = $("#AddressCountry").val();
+    const countrySelect = $("#AddressCountry");
+    const existingLabel = countrySelect.find("option:selected").text();
+    countrySelect.find("option").filter(function () { return !!this.value; }).remove();
+    const countries = companyAddressConfiguration.DisplayNames.Countries;
+    Object.keys(countries).sort((a, b) => countries[a].localeCompare(countries[b], "zh-Hant"))
+        .forEach(code => countrySelect.append(new Option(countries[code], code)));
+    if (selectedCountry && !countries[selectedCountry]) countrySelect.append(new Option(existingLabel, selectedCountry));
+    countrySelect.val(selectedCountry);
+    $("#AddressCountry option").each(function () {
+        if (this.value) this.textContent = CokerAddressRules.countryLabel(this.value, this.textContent, companyAddressConfiguration.DisplayNames);
+    });
+    ["AddressCountry", "AddressRegionSelect", "AddressLocalitySelect"].forEach(id => {
+        companyAddressSelects[id] = CokerAddressSelect(document.getElementById(id));
+    });
+    co.Address.init($("#CompanyAddressEditor"), { options: companyAddressConfiguration, render: RenderCompanyAddress });
+    $("#AddressCountry").on("change", function () {
+        companyAddressManualRegion = false;
+        co.Address.changeCountry($("#CompanyAddressEditor"), $(this).val());
+    });
+    $("#AddressRegionSelect").on("change", function () {
+        if ($(this).val() === "__address_manual__") {
+            companyAddressManualRegion = true;
+            RenderCompanyAddress();
+            $("#AddressRegion").trigger("focus");
+            return;
+        }
+        $("#AddressRegion").val($(this).val());
+        $("#AddressLocality, #PostalCode").val("");
+        RenderCompanyAddress();
+    });
+    $("#AddressLocalitySelect").on("change", function () {
+        const town = $(this).val() || "";
+        $("#AddressLocality").val(town);
+        $("#PostalCode").val((companyAddressOptions[$("#AddressRegion").val()] || {})[town] || "");
+        RenderCompanyAddress();
+    });
+}
+
+function SetCompanyAddress(company) {
+    companyAddressManualRegion = false;
+    co.Address.setData($("#CompanyAddressEditor"), company);
+}
+
+function RenderCompanyAddress() {
+    const country = String($("#AddressCountry").val() || "").trim().toUpperCase();
+    const taiwan = country === "TW";
+    const structured = country.length > 0;
+    const region = $("#AddressRegion").val() || "";
+    const locality = $("#AddressLocality").val() || "";
+    const populate = (selector, values, selected, label = value => value) => {
+        const select = document.querySelector(selector);
+        select.replaceChildren(new Option("不選擇", ""), ...values.map(value => new Option(label(value), value)));
+        select.value = selected;
+    };
+    const regions = CokerAddressRules.regionOptions(country, companyAddressConfiguration);
+    const useRegionSelect = regions.length > 0 && !companyAddressManualRegion &&
+        (taiwan || !region || regions.includes(region));
+    populate("#AddressRegionSelect", regions, region,
+        value => CokerAddressRules.regionLabel(country, value, companyAddressConfiguration.DisplayNames));
+    if (!taiwan && regions.length) document.querySelector("#AddressRegionSelect").add(new Option("自行輸入…", "__address_manual__"));
+    $("#AddressRegionSelect").data("active", useRegionSelect);
+    populate("#AddressLocalitySelect", Object.keys(companyAddressOptions[region] || {}), locality,
+        value => ((value === locality && $("#PostalCode").val()) || companyAddressOptions[region][value]) + " " + value);
+    const value = co.Address.readFields($("#CompanyAddressEditor"));
+    const fields = CokerAddressRules.layout(value, companyAddressConfiguration);
+    const parts = document.querySelector(".company-address-parts");
+    fields.forEach((field, index) => {
+        const part = parts.querySelector('[data-address-part="' + field.Name + '"]');
+        if (part) {
+            part.style.order = index;
+            parts.appendChild(part);
+        }
+    });
+    $(".company-address-parts").toggle(structured);
+    $(".company-address-full").toggle(!structured);
+    $("#AddressRegionSelect").toggle(useRegionSelect);
+    $("#AddressRegion").toggle(!useRegionSelect);
+    $("#AddressLocalitySelect").toggle(taiwan);
+    $("#AddressLocality").toggle(!taiwan);
+    $(".company-address-region, .company-address-locality").toggleClass("col-sm-3", taiwan);
+    $(".company-address-street").toggleClass("col-sm-6", taiwan);
+    $("[data-address-part]").each(function () {
+        const name = $(this).attr("data-address-part");
+        const field = fields.find(item => item.Name === name);
+        $(this).toggle(!!field && !(taiwan && name === "PostalCode"));
+        if (field) $(this).find("label").text(taiwan
+            ? ({ AddressRegion: "縣市", AddressLocality: "鄉鎮", StreetAddress: "地址" }[name] || field.Label)
+            : field.Label);
+    });
+    $(".company-address-region label").attr("for", useRegionSelect ? "AddressRegionSelect" : "AddressRegion");
+    $(".company-address-locality label").attr("for", taiwan ? "AddressLocalitySelect" : "AddressLocality");
+    UpdateCompanyAddressEnabled();
+    companyAddressSelects.AddressRegionSelect?.setVisible(useRegionSelect);
+    companyAddressSelects.AddressLocalitySelect?.setVisible(taiwan);
+    Object.values(companyAddressSelects).forEach(select => select.refresh());
+}
+
+function UpdateCompanyAddressEnabled() {
+    const enabled = companyInfoIsEdit && (!companyInfoIsEmpty || companyLookupComplete);
+    const country = String($("#AddressCountry").val() || "").trim().toUpperCase();
+    $("#CompanyAddressEditor input, #CompanyAddressEditor select").prop("disabled", !enabled);
+    $("#Address").prop("disabled", !enabled || country.length > 0);
+    $("#Address").prop("required", !country);
+    $("#StreetAddress, #PostalCode").prop("disabled", !enabled || !country);
+    $("#StreetAddress").prop("required", !!country);
+    const useRegionSelect = $("#AddressRegionSelect").data("active") === true;
+    $("#AddressRegion").prop("disabled", !enabled || !country || useRegionSelect);
+    $("#AddressRegionSelect").prop("disabled", !enabled || !country || !useRegionSelect);
+    $("#AddressLocality").prop("disabled", !enabled || !country || country === "TW");
+    $("#AddressLocalitySelect").prop("disabled", !enabled || country !== "TW");
 }
 
 function ClearCompanyDetailFields(clearName) {
     if (clearName) $("#Name").val("");
     $("#Contact, #Email, #Address").val("");
-    co.Zipcode.setData({ el: $("#TWzipcode"), addr: "" });
+    SetCompanyAddress({});
 }
 
 function SetCompanyDetailFieldsEnabled(enabled) {
-    const $fields = $("#Contact, #Email, #Address, #TWzipcode select");
+    const $fields = $("#Contact, #Email");
     if (enabled) $fields.removeAttr("disabled");
     else $fields.attr("disabled", "disabled");
+    UpdateCompanyAddressEnabled();
 }
 
 function SetCompanyLookupFeedback(message, colorClass) {
@@ -232,6 +352,7 @@ function CompanyInfoSave(event) {
         event.stopPropagation()
     } else {
         const companyData = co.Form.getJson("CompnyData");
+
         // 查詢帶入後停用的欄位不會包含在 FormData 中，儲存時仍需送出完整資料。
         companyData.Contact = $("#Contact").val() || "";
         companyData.Email = $("#Email").val() || "";

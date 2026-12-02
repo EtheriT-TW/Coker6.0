@@ -105,6 +105,7 @@ namespace EtheriT.Coker.Application.Company
             }
 
             mapper.Map(company, output.Company);
+            CompanyAddress.PrepareDisplay(output.Company);
             // 查詢結果只用於帶入畫面；Save 會在伺服器端重新依識別資料確認並建立關聯。
             output.Company.Id = 0;
             output.MatchStatus = "Found";
@@ -117,6 +118,7 @@ namespace EtheriT.Coker.Application.Company
             ResponseMessageDto responseMessageDto = new ResponseMessageDto { Success=false };
             try
             {
+                CompanyAddress.Normalize(dto);
                 dto.TaxID = NormalizeTaxId(dto.TaxID);
                 dto.Name = NormalizeCompanyName(dto.Name);
                 if (!string.IsNullOrEmpty(dto.TaxID) && !IsValidTaxId(dto.TaxID))
@@ -138,7 +140,14 @@ namespace EtheriT.Coker.Application.Company
                 if (data != null)
                 {
                     if (!string.Equals(data.TaxID, dto.TaxID, StringComparison.Ordinal))
-                        throw new Exception("統編不可在公司資訊編輯中變更");
+                    {
+                        if (await db.MappingCompanyAndWebsites.AnyAsync(e =>
+                            !e.IsDeleted && e.FK_CompanyId == data.Id && e.FK_WebsiteId != siteId))
+                            throw new Exception("此公司由多個網站共用，請由系統管理者協助更正統編");
+                        if (!string.IsNullOrEmpty(dto.TaxID) && await db.Companies.AnyAsync(e =>
+                            !e.IsDeleted && e.Id != data.Id && e.TaxID == dto.TaxID))
+                            throw new Exception("此統編已有其他公司使用，請由系統管理者確認公司關聯");
+                    }
                     mapper.Map(dto, data);
                     await loginUserData.SaveChanges(data);
                     responseMessageDto.Success = true;
@@ -201,7 +210,12 @@ namespace EtheriT.Coker.Application.Company
                         var isDetailChanged =
                             !string.Equals((existingCompany.Contact ?? string.Empty).Trim(), contact, StringComparison.Ordinal) ||
                             !string.Equals((existingCompany.Email ?? string.Empty).Trim(), email, StringComparison.Ordinal) ||
-                            !string.Equals((existingCompany.Address ?? string.Empty).Trim(), address, StringComparison.Ordinal);
+                            !string.Equals((existingCompany.Address ?? string.Empty).Trim(), address, StringComparison.Ordinal) ||
+                            existingCompany.AddressCountry != dto.AddressCountry ||
+                            existingCompany.AddressRegion != dto.AddressRegion ||
+                            existingCompany.AddressLocality != dto.AddressLocality ||
+                            existingCompany.PostalCode != dto.PostalCode ||
+                            existingCompany.StreetAddress != dto.StreetAddress;
                         if (isDetailChanged)
                         {
                             if (string.IsNullOrWhiteSpace(contact) ||
@@ -215,6 +229,11 @@ namespace EtheriT.Coker.Application.Company
                             existingCompany.Contact = contact;
                             existingCompany.Email = email;
                             existingCompany.Address = address;
+                            existingCompany.AddressCountry = dto.AddressCountry;
+                            existingCompany.AddressRegion = dto.AddressRegion;
+                            existingCompany.AddressLocality = dto.AddressLocality;
+                            existingCompany.PostalCode = dto.PostalCode;
+                            existingCompany.StreetAddress = dto.StreetAddress;
                             await loginUserData.SaveChanges(existingCompany);
                         }
                         await WebsiteMapping(existingCompany.Id, siteId);

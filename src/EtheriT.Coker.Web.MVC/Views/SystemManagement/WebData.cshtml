@@ -2,6 +2,24 @@
 @model EtheriT.Coker.Application.Shared.Dto.Webs.WebsiteEditOutputDto;
 @{
     ViewData["Title"] = "WebData";
+    var isTaiwanAddress = Model.Company.AddressCountry == "TW";
+    var hasAddressCountry = !string.IsNullOrWhiteSpace(Model.Company.AddressCountry);
+    var taiwanAddresses = EtheriT.Coker.Application.Company.CompanyAddress.Taiwan;
+    var addressFields = EtheriT.Coker.Application.Company.InternationalAddressRules.Get(Model.Company.AddressCountry).Fields;
+    string AddressFieldLabel(string name) => addressFields.FirstOrDefault(field => field.Name == name)?.Label ?? "詳細地址";
+    string AddressPartStyle(string name)
+    {
+        var index = addressFields.ToList().FindIndex(field => field.Name == name);
+        var existing = name switch
+        {
+            "AddressRegion" => Model.Company.AddressRegion,
+            "AddressLocality" => Model.Company.AddressLocality,
+            "PostalCode" => Model.Company.PostalCode,
+            _ => Model.Company.StreetAddress
+        };
+        var visible = (index >= 0 || !string.IsNullOrWhiteSpace(existing)) && !(isTaiwanAddress && name == "PostalCode");
+        return $"order:{(index < 0 ? 99 : index)};" + (visible ? "" : "display:none;");
+    }
 }
 @Html.AntiForgeryToken()
 <link rel="stylesheet" href="~/css/SystemManagement/WebData.min.css" asp-append-version="true" />
@@ -22,7 +40,7 @@
                 <div id="CompanyInfo" class="card-body">
                     <div class="d-flex align-items-center pb-2">
                         <div class="fs-5 fw-bold">公司資訊</div>
-                        <button class="btn_company_info_edit bg-transparent border-0 fs-5"><i class="fa-regular fa-pen-to-square"></i></button>
+                        <button type="button" class="btn_company_info_edit bg-transparent border-0 fs-5" aria-label="編輯公司資訊" title="編輯公司資訊"><i class="fa-regular fa-pen-to-square"></i></button>
                     </div>
 
                     <form id="CompnyData" class="needs-validation" data-company-empty="@(Model.Company.Id == 0 ? "true" : "false")" novalidate>
@@ -48,13 +66,57 @@
                             <label class="required required_all" for="Email">聯絡人信箱</label>
                             <div class="invalid-feedback">聯絡人信箱格式錯誤!</div>
                         </div>
-                        <div id="TWzipcode" class="row" data-form-type="zipcode" name="Address">
-                            <div class="county form-floating mb-3 col-6 col-sm-3" data-role="county"></div>
-                            <div class="district form-floating mb-3 col-6 col-sm-3 pe-sm-0 ps-0" data-role="district"></div>
-                            <div class="form-floating mb-3 col-12 col-sm-6">
-                                <input id="Address" class="address form-control required_all" type="text" placeholder="請輸入您的地址" value="@Model.Company.Address" disabled="disabled" required>
-                                <label class="px-4 required" for="Address">地址</label>
-                                <div class="invalid-feedback">地址格式錯誤!</div>
+                        <div id="CompanyAddressEditor" name="Address" data-form-type="address">
+                            <script type="application/json" id="CompanyAddressOptions" data-address-options>@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new { Taiwan = taiwanAddresses, Rules = EtheriT.Coker.Application.Company.InternationalAddressRules.All }))</script>
+                            <div class="form-floating mb-3">
+                                <select id="AddressCountry" name="AddressCountry" class="form-select" disabled>
+                                    <option value="">不指定，使用完整地址</option>
+                                    @foreach (var country in EtheriT.Coker.Application.Company.CompanyAddress.Countries.OrderBy(x => x.Value))
+                                    {
+                                        <option value="@country.Key" selected="@(country.Key == Model.Company.AddressCountry)">@country.Value</option>
+                                    }
+                                </select>
+                                <label for="AddressCountry">國家／地區（選填）</label>
+                            </div>
+                            <div class="company-address-parts row" style="@(hasAddressCountry ? null : "display:none;")">
+                                <div class="company-address-region col-6 @(isTaiwanAddress ? "col-sm-3" : "") form-floating mb-3" data-address-part="AddressRegion" style="@AddressPartStyle("AddressRegion")">
+                                    <select id="AddressRegionSelect" class="form-select" style="@(isTaiwanAddress ? null : "display:none;")" disabled>
+                                        <option value="">不選擇</option>
+                                        @foreach (var county in taiwanAddresses.Keys)
+                                        {
+                                            <option value="@county" selected="@(county == Model.Company.AddressRegion)">@county</option>
+                                        }
+                                    </select>
+                                    <input id="AddressRegion" name="AddressRegion" class="form-control" style="@(isTaiwanAddress ? "display:none;" : null)" maxlength="100" aria-label="州／省（選填）" value="@Model.Company.AddressRegion" disabled>
+                                    <label class="px-4" for="@(isTaiwanAddress ? "AddressRegionSelect" : "AddressRegion")">@(isTaiwanAddress ? "縣市" : AddressFieldLabel("AddressRegion"))</label>
+                                </div>
+                                <div class="company-address-locality col-6 @(isTaiwanAddress ? "col-sm-3" : "") form-floating mb-3" data-address-part="AddressLocality" style="@AddressPartStyle("AddressLocality")">
+                                    <select id="AddressLocalitySelect" class="form-select" style="@(isTaiwanAddress ? null : "display:none;")" disabled>
+                                        <option value="">不選擇</option>
+                                        @if (taiwanAddresses.TryGetValue(Model.Company.AddressRegion ?? "", out var districts))
+                                        {
+                                            foreach (var district in districts)
+                                            {
+                                                var postal = district.Key == Model.Company.AddressLocality && !string.IsNullOrWhiteSpace(Model.Company.PostalCode) ? Model.Company.PostalCode : district.Value;
+                                                <option value="@district.Key" selected="@(district.Key == Model.Company.AddressLocality)">@postal @district.Key</option>
+                                            }
+                                        }
+                                    </select>
+                                    <input id="AddressLocality" name="AddressLocality" class="form-control" style="@(isTaiwanAddress ? "display:none;" : null)" maxlength="100" aria-label="城市（選填）" value="@Model.Company.AddressLocality" disabled>
+                                    <label class="px-4" for="@(isTaiwanAddress ? "AddressLocalitySelect" : "AddressLocality")">@(isTaiwanAddress ? "鄉鎮" : AddressFieldLabel("AddressLocality"))</label>
+                                </div>
+                                <div class="company-address-postal col-12 form-floating mb-3" data-address-part="PostalCode" style="@AddressPartStyle("PostalCode")">
+                                    <input id="PostalCode" name="PostalCode" class="form-control" maxlength="20" placeholder="郵遞區號" value="@Model.Company.PostalCode" disabled>
+                                    <label for="PostalCode">郵遞區號（選填）</label>
+                                </div>
+                                <div class="company-address-street col-12 @(isTaiwanAddress ? "col-sm-6" : "") form-floating mb-3" data-address-part="StreetAddress" style="@AddressPartStyle("StreetAddress")">
+                                    <input id="StreetAddress" name="StreetAddress" class="form-control" maxlength="150" placeholder="路名門牌" value="@Model.Company.StreetAddress" disabled>
+                                    <label class="px-4" for="StreetAddress">@(isTaiwanAddress ? "地址" : AddressFieldLabel("StreetAddress"))</label>
+                                </div>
+                            </div>
+                            <div class="company-address-full form-floating mb-3" style="@(hasAddressCountry ? "display:none;" : null)">
+                                <input id="Address" name="Address" class="form-control" maxlength="150" placeholder="完整地址" value="@Model.Company.Address" disabled>
+                                <label for="Address">完整地址</label>
                             </div>
                         </div>
                     </form>

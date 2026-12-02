@@ -8,6 +8,10 @@
 
   <ItemGroup>
     <Compile Remove="Dto\ThirdParty\ECPayLogistics\ECPayLogisticsCreateRequestHomeDto.cs" />
+    <EmbeddedResource Include="Company\TaiwanAddress.json" />
+    <Content Include="Company\cldr.LICENSE" Link="ThirdPartyNotices\cldr.LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Company\unicode-cldr.LICENSE" Link="ThirdPartyNotices\unicode-cldr.LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Company\opencc-js.LICENSE" Link="ThirdPartyNotices\opencc-js.LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="DevExtreme.AspNet.Core" Version="25.2.8" />

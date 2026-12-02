@@ -152,6 +152,7 @@
     },
     Zipcode: {
         init: function (id) {
+            if ($(id).is('[data-form-type="address"]')) return co.Address.init($(id));
             const reandomStr = co.String.generateRandomString(5);
             $TWzipcode = $(id);
 
@@ -188,25 +189,21 @@
             $district_first_option.attr('disabled', 'disabled');
         },
         setData: function (obj) {
-            const $addr = obj.el.find(".address");
-            if (co.String.isNullOrEmpty(obj.addr)) {
-                obj.el.twzipcode('reset');
-                obj.el.find(".address").val("");
-            } else {
-                var address_split = obj.addr.split(" ");
-                if (address_split.length == 1) {
-                    $addr.val(obj.addr);
-                } else {
-                    obj.el.twzipcode('set', {
-                        'county': address_split[0],
-                        'district': address_split[1],
-                    });
-                    $addr.val(address_split[2]);
-                }
+            if (obj.el.is('[data-form-type="address"]')) {
+                const value = typeof obj.addr === "object" && obj.addr !== null
+                    ? obj.addr : { Address: obj.addr, AddressCountry: "" };
+                return co.Address.setData(obj.el, value);
             }
+            const original = String(obj.addr || "");
+            obj.el.twzipcode('reset');
+            const parsed = CokerAddressRules.parseTaiwan(original, obj.el.twzipcode('data'));
+            if (parsed) obj.el.twzipcode('set', { county: parsed.AddressRegion, district: parsed.AddressLocality });
+            obj.el.find('.address').val(parsed ? parsed.StreetAddress : original);
         },
         getData: function ($e) {
-            return ($e.find(".county>select").val() + " " + $e.find(".district>select").val() + " " + $e.find(".address").val()).trim();
+            if ($e.is('[data-form-type="address"]')) return co.Address.getData($e).Address;
+            return [$e.find(".county>select").val(), $e.find(".district>select").val(), $e.find(".address").val()]
+                .filter(value => value != null && value !== "").join(" ").trim();
         }
     }, Grapes: {
         setEditor: (editor, html, css) => {

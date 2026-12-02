@@ -51,9 +51,10 @@ namespace EtheriT.Coker.Web.Public.Controllers.api
         }
 
         [HttpGet]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<OrderHeaderGetOneDto> GetHeaderOne(long id)
         {
-            return await orderAppService.GetHeaderOne(id);
+            return await orderAppService.GetHeaderOne(id, checkFrontOwnership: true);
         }
 
         [HttpGet]
@@ -80,6 +81,7 @@ namespace EtheriT.Coker.Web.Public.Controllers.api
             return await orderAppService.ReorderDisplay(ohid);
         }
         [HttpGet]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<OrderDisplayDto> CheckOrder(long ohid)
         {
             return await orderAppService.CheckOrder(ohid);

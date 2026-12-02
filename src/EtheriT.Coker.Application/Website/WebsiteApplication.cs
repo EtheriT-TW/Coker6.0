@@ -475,7 +475,12 @@ namespace EtheriT.Coker.Application
                     TaxID = e.Company.TaxID ?? string.Empty,
                     Contact = e.Company.Contact ?? string.Empty,
                     Email = e.Company.Email ?? string.Empty,
-                    Address = e.Company.Address ?? string.Empty
+                    Address = e.Company.Address ?? string.Empty,
+                    AddressCountry = e.Company.AddressCountry,
+                    AddressRegion = e.Company.AddressRegion,
+                    AddressLocality = e.Company.AddressLocality,
+                    PostalCode = e.Company.PostalCode,
+                    StreetAddress = e.Company.StreetAddress
                 })
                 .FirstOrDefaultAsync();
         }
@@ -575,6 +580,7 @@ namespace EtheriT.Coker.Application
                     var com = await db.Companies.Where(e => cid.Contains(e.Id)).Where(e => !e.IsDeleted).FirstOrDefaultAsync();
                     mapper.Map(data, result.Website);
                     mapper.Map(com, result.Company);
+                    Company.CompanyAddress.PrepareDisplay(result.Company);
                     result.Success = true;
                 }
                 else throw new Exception("網站不存在");

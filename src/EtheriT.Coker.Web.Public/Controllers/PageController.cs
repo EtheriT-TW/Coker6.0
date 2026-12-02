@@ -1306,13 +1306,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     ["logo"] = organizationLogoUrl,
                     ["taxID"] = NormalizeStructuredDataText(company.TaxID),
                     ["email"] = email,
-                    ["address"] = string.IsNullOrWhiteSpace(company.Address)
-                        ? null
-                        : new Dictionary<string, object?>
-                        {
-                            ["@type"] = "PostalAddress",
-                            ["streetAddress"] = company.Address.Trim()
-                        },
+                    ["address"] = BuildCompanyStructuredAddress(company),
                     ["contactPoint"] = contactName == null && email == null
                         ? null
                         : new Dictionary<string, object?>
@@ -1345,6 +1339,33 @@ namespace EtheriT.Coker.Web.Public.Controllers
                 ["@context"] = "https://schema.org",
                 ["@graph"] = graph
             };
+        }
+
+        private static Dictionary<string, object?>? BuildCompanyStructuredAddress(
+            EtheriT.Coker.Application.Company.CompanyDto company)
+        {
+            var address = new EtheriT.Coker.Application.Company.CompanyAddressInput
+            {
+                Address = company.Address, AddressCountry = company.AddressCountry,
+                AddressRegion = company.AddressRegion, AddressLocality = company.AddressLocality,
+                PostalCode = company.PostalCode, StreetAddress = company.StreetAddress
+            };
+            EtheriT.Coker.Application.Company.CompanyAddress.PrepareDisplay(address);
+            if (string.IsNullOrWhiteSpace(address.Address) && string.IsNullOrWhiteSpace(address.StreetAddress)) return null;
+            var result = new Dictionary<string, object?>
+            {
+                ["@type"] = "PostalAddress",
+                ["streetAddress"] = string.IsNullOrWhiteSpace(address.AddressCountry)
+                    ? address.Address : NormalizeStructuredDataText(address.StreetAddress)
+            };
+            if (!string.IsNullOrWhiteSpace(address.AddressCountry))
+            {
+                result["addressCountry"] = address.AddressCountry;
+                result["addressRegion"] = NormalizeStructuredDataText(address.AddressRegion);
+                result["addressLocality"] = NormalizeStructuredDataText(address.AddressLocality);
+                result["postalCode"] = NormalizeStructuredDataText(address.PostalCode);
+            }
+            return result;
         }
 
         private static string? NormalizeStructuredDataText(string? value)

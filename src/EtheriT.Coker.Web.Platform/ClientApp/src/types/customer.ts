@@ -38,6 +38,15 @@ export interface CustomerContact {
     Sort: number;
 }
 
+export interface CompanyAddressForm {
+    Address: string;
+    AddressCountry: string;
+    AddressRegion: string;
+    AddressLocality: string;
+    PostalCode: string;
+    StreetAddress: string;
+}
+
 export interface CustomerDetail {
     Id: number;
     Name: string;
@@ -45,6 +54,11 @@ export interface CustomerDetail {
     Phone: string | null;
     Email: string | null;
     Address: string | null;
+    AddressCountry: string | null;
+    AddressRegion: string | null;
+    AddressLocality: string | null;
+    PostalCode: string | null;
+    StreetAddress: string | null;
     InvoiceInfo: string | null;
     SalesOwner: string | null;
     CustomerType: CustomerTypeValue;
@@ -77,7 +91,7 @@ export interface CustomerContactForm {
     Email: string;
 }
 
-export interface CustomerForm {
+export interface CustomerForm extends CompanyAddressForm {
     Name: string;
     TaxId: string;
     Phone: string;

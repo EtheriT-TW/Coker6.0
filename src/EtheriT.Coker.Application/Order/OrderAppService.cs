@@ -2213,13 +2213,36 @@ namespace EtheriT.Coker.Application.Order
             }
             return response;
         }
-        public async Task<OrderHeaderGetOneDto> GetHeaderOne(long id)
+        private async Task<IQueryable<Order_Header>> GetFrontOwnedOrdersAsync()
+        {
+            var websiteId = configuration.GetValue<long>("WebConfig:SiteId");
+            var token = await tokenAppService.CheckToken(null);
+            if (websiteId <= 0 || token == null || !token.Success)
+                throw new Exception("查無訂單資訊");
+
+            var orders = db.Order_Headers.AsNoTracking()
+                .Where(e => e.FK_WebsiteId == websiteId && !e.IsDeleted);
+            if (token.IsLogin)
+            {
+                var uuid = await tokenAppService.GetUUID();
+                if (uuid == Guid.Empty) throw new Exception("查無訂單資訊");
+                return orders.Where(e => e.FK_UUID == uuid);
+            }
+
+            if (!token.RefreshToken.HasValue || token.RefreshToken.Value == Guid.Empty)
+                throw new Exception("查無訂單資訊");
+            return orders.Where(e => e.Fk_Tid == token.RefreshToken.Value);
+        }
+
+        public async Task<OrderHeaderGetOneDto> GetHeaderOne(long id, bool checkFrontOwnership = false)
         {
             try
             {
                 var WebsiteId = configuration.GetValue<long>("WebConfig:SiteId") != 0 ? configuration.GetValue<long>("WebConfig:SiteId") : await loginUserData.GetWebsiteId();
-                var result = await db.Order_Headers
-                    .AsNoTracking()
+                var orders = checkFrontOwnership
+                    ? await GetFrontOwnedOrdersAsync()
+                    : db.Order_Headers.AsNoTracking();
+                var result = await orders
                     .FirstOrDefaultAsync(e =>
                         e.Id == id &&
                         e.FK_WebsiteId == WebsiteId &&
@@ -2649,7 +2672,9 @@ namespace EtheriT.Coker.Application.Order
 
             try
             {
-                var order = await db.Order_Headers
+                // Verify ownership before exposing order state or building contact details.
+                var orders = await GetFrontOwnedOrdersAsync();
+                var order = await orders
                     .FirstOrDefaultAsync(e => e.Id == ohid && !e.IsTemp);
 
                 if (order == null)

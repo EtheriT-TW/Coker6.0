@@ -66,6 +66,11 @@ public sealed record CustomerDetailDto
     public string? Phone { get; init; }
     public string? Email { get; init; }
     public string? Address { get; init; }
+    public string? AddressCountry { get; init; }
+    public string? AddressRegion { get; init; }
+    public string? AddressLocality { get; init; }
+    public string? PostalCode { get; init; }
+    public string? StreetAddress { get; init; }
     public string? InvoiceInfo { get; init; }
     public string? SalesOwner { get; init; }
     public PlatformCustomerTypeEnum CustomerType { get; init; }
@@ -82,7 +87,7 @@ public sealed record CustomerDetailDto
 
 // ───────────────────────── 送出 ─────────────────────────
 
-public sealed class CustomerSaveRequest : IValidatableObject
+public sealed class CustomerSaveRequest : EtheriT.Coker.Application.Company.CompanyAddressInput, IValidatableObject
 {
     [Required(ErrorMessage = "請輸入公司名稱。")]
     [StringLength(200, ErrorMessage = "公司名稱不可超過 200 個字元。")]
@@ -98,8 +103,6 @@ public sealed class CustomerSaveRequest : IValidatableObject
     [OptionalEmail(ErrorMessage = "公司 Email 格式不正確。")]
     public string? Email { get; set; }
 
-    [StringLength(150, ErrorMessage = "公司地址不可超過 150 個字元。")]
-    public string? Address { get; set; }
     [StringLength(500)] 
     public string? InvoiceInfo { get; set; }
     [StringLength(50)] 

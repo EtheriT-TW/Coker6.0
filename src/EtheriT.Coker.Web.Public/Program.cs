@@ -197,6 +197,7 @@ builder.Services.Configure<VirtualDirectory>(builder.Configuration.GetSection("V
 builder.Services.AddScoped<IFileUploadAppService, FileUploadAppService>();
 builder.Services.AddScoped<IFileReferenceWriter, FileReferenceIndexingService>();
 builder.Services.AddScoped<IUploadPathResolver, UploadPathResolver>();
+builder.Services.AddScoped<IImageDownloadAppService, ImageDownloadAppService>();
 builder.Services.AddScoped<IAdvertiseAppService, AdvertiseAppService>();
 builder.Services.AddScoped<IArticleAppService, ArticleAppService>();
 builder.Services.AddScoped<ITechnicalCertificateAppService, TechnicalCertificateAppService>();
@@ -235,6 +236,7 @@ builder.Services.AddSingleton<JumpRedirectCache>();
 builder.Services.AddSingleton<NotFoundImageVerifier>();
 builder.Services.AddSingleton<RuntimeMetricsReporter>();
 builder.Services.AddHostedService<RuntimeMetricsReporter>(services => services.GetRequiredService<RuntimeMetricsReporter>());
+builder.Services.AddHostedService<ImageDownloadCacheCleaner>();
 
 if (!builder.Environment.IsDevelopment())
 {

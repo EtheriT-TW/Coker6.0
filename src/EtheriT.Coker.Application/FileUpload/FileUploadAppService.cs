@@ -3626,8 +3626,7 @@ namespace EtheriT.Coker.Application
                     foreach (var file in files)
                     {
                         Guid key = Guid.NewGuid();
-                        string[] sp = file.FileName.Split('.');
-                        string ext = sp[sp.Length - 1];
+                        string ext = GetSafeUploadExtension(file);
                         var rootPath = uploadPathResolver.GetRootPath(orgName);
                         var directoryPath = uploadPathResolver.GetDirectoryPath(orgName, directory);
                         var path = asotype == (int)FileBindTypeEnum.網站圖示 ? $"/favicon.ico" : $"/{directory}/{key}.{ext}";
@@ -3678,7 +3677,7 @@ namespace EtheriT.Coker.Application
                                 FileGuid = key,
                                 GuidKey = Guid.NewGuid(),
                                 DownloadFileName = $@"/upload{path}",
-                                OriginalFileName = file.FileName,
+                                OriginalFileName = SanitizeUploadedFileName(file.FileName),
                                 ContentType = ContentType,
                                 Size = fileLength
                             };

@@ -103,6 +103,50 @@ namespace EtheriT.Coker.Application
             return defaultData;
         }
 
+        // Only resolve an existing main-site menu. Never infer a missing separator or
+        // treat a child site's code as a main-site page with the same name.
+        public async Task<string?> ResolveMainWebsitePathAsync(long siteId, string escapedPath)
+        {
+            if (string.IsNullOrEmpty(escapedPath) || !escapedPath.StartsWith('/') ||
+                escapedPath.StartsWith("//") || escapedPath.IndexOfAny(['?', '#', '\\', '\r', '\n']) >= 0)
+                return null;
+
+            var path = Uri.UnescapeDataString(escapedPath);
+            var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length == 0 || path.Contains("//") ||
+                path.Any(char.IsControl) || path.Contains('\\') ||
+                segments.Any(segment => segment is "." or ".." || segment.Contains('%')))
+                return null;
+
+            var first = segments[0];
+            // These roots belong to infrastructure, not content-page aliases.
+            if (new[] { "api", "embed", ".well-known", "robots.txt", "sitemap", "sitemap.xml",
+                "upload", "css", "js", "images", "Shared", "lib", "Error" }
+                .Contains(first, StringComparer.OrdinalIgnoreCase))
+                return null;
+
+            var mainCode = await db.Websites.AsNoTracking()
+                .Where(site => site.Id == siteId && !site.IsDeleted)
+                .Select(site => site.OrgName).FirstOrDefaultAsync();
+            if (string.IsNullOrWhiteSpace(mainCode) ||
+                string.Equals(first, mainCode, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            var normalizedFirst = first.ToLowerInvariant();
+            var childIds = db.MappingWebsiteRelationship
+                .Where(link => link.FatherId == siteId && !link.IsDeleted)
+                .Select(link => link.WebsiteId);
+            if (await db.Websites.AsNoTracking().AnyAsync(site =>
+                !site.IsDeleted && childIds.Contains(site.Id) &&
+                site.OrgName != null && site.OrgName.ToLower() == normalizedFirst))
+                return null;
+
+            var exists = await db.WebMenus.AsNoTracking().AnyAsync(menu =>
+                menu.FK_WebsiteId == siteId && !menu.IsDeleted && !menu.RemovedFromShelves &&
+                menu.Visible && menu.RouterName != null && menu.RouterName.ToLower() == normalizedFirst);
+            return exists ? $"/{Uri.EscapeDataString(mainCode)}{escapedPath}" : null;
+        }
+
         private IDictionary<object, object?>? ReadOnlyRequestItems()
         {
             var context = httpContextAccessor.HttpContext;

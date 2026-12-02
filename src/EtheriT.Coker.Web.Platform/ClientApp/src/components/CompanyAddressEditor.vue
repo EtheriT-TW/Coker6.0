@@ -1,14 +1,28 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
+import type { DirectiveBinding } from "vue";
 import { api } from "@/core/coker";
 import type { CompanyAddressForm } from "@/types/customer";
 import "../../../../EtheriT.Coker.Application.Shared/Company/AddressEditorState.js";
 import "../../../../EtheriT.Coker.Application.Shared/Company/AddressSelect.js";
 
 const addressSelects = new WeakMap<HTMLSelectElement, ReturnType<typeof CokerAddressSelect>>();
+function syncAddressSelect(el: HTMLSelectElement, binding: DirectiveBinding<string>): void {
+    // v-model applies select values in its own mounted/updated hooks. Wait for
+    // those hooks and async option rendering before reading the selected label.
+    void nextTick(() => {
+        const editor = addressSelects.get(el);
+        if (!editor) return;
+        el.value = binding.value ?? "";
+        editor.refresh();
+    });
+}
 const vAddressSearch = {
-    mounted(el: HTMLSelectElement) { addressSelects.set(el, CokerAddressSelect(el)); },
-    updated(el: HTMLSelectElement) { addressSelects.get(el)?.refresh(); },
+    mounted(el: HTMLSelectElement, binding: DirectiveBinding<string>) {
+        addressSelects.set(el, CokerAddressSelect(el));
+        syncAddressSelect(el, binding);
+    },
+    updated: syncAddressSelect,
     beforeUnmount(el: HTMLSelectElement) { addressSelects.get(el)?.destroy(); addressSelects.delete(el); }
 };
 
@@ -74,7 +88,7 @@ onMounted(async () => {
         <div class="form-field form-field-wide" style="order:-1">
             <label>
                 <span>國家／地區（選填）</span>
-                <select v-address-search v-model="model.AddressCountry" @change="changeCountry">
+                <select v-address-search="model.AddressCountry" v-model="model.AddressCountry" @change="changeCountry">
                     <option value="">不指定，使用完整地址</option>
                     <option v-for="(name, code) in configuration.Countries" :key="code" :value="code">{{ countryLabel(code, name) }}</option>
                     <option v-if="country && !configuration.Countries[country]" :value="country">{{ countryLabel(country, country) }}</option>
@@ -85,7 +99,7 @@ onMounted(async () => {
             <div v-if="visible('AddressRegion')" class="form-field" :style="{ order: order('AddressRegion') }">
                 <label>
                     <span>{{ taiwan ? "縣市" : label('AddressRegion') }}</span>
-                    <select v-address-search v-if="useRegionSelect" v-model="model.AddressRegion" @change="changeRegion">
+                    <select v-address-search="model.AddressRegion" v-if="useRegionSelect" v-model="model.AddressRegion" @change="changeRegion">
                         <option value="">不選擇</option>
                         <option v-for="name in counties" :key="name" :value="name">{{ regionLabel(name) }}</option>
                         <option v-if="!taiwan" value="__address_manual__">自行輸入…</option>
@@ -96,7 +110,7 @@ onMounted(async () => {
             <div v-if="visible('AddressLocality')" class="form-field" :style="{ order: order('AddressLocality') }">
                 <label>
                     <span>{{ taiwan ? "鄉鎮" : label('AddressLocality') }}</span>
-                    <select v-address-search v-if="taiwan && !loadError" v-model="model.AddressLocality" @change="changeLocality">
+                    <select v-address-search="model.AddressLocality" v-if="taiwan && !loadError" v-model="model.AddressLocality" @change="changeLocality">
                         <option value="">不選擇</option>
                         <option v-for="name in towns" :key="name" :value="name">{{ townLabel(name) }}</option>
                     </select>

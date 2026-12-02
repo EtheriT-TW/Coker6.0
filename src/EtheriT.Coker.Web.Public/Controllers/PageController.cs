@@ -222,9 +222,12 @@ namespace EtheriT.Coker.Web.Public.Controllers
             }
             if (website != defaultData.OrgName) website = defaultData.OrgName;
             var siteId = defaultData.Id;
-            var freight = JsonConvert.DeserializeObject<List<FreightDisplayDto>>(JsonConvert.SerializeObject((await freightAppService.GetDisplay()).Value));
-            var payment = JsonConvert.DeserializeObject<List<PaymentTypeItemOutputDto>>(JsonConvert.SerializeObject((await thirdPartyAppService.GetDisplayPayment()).Value));
-            var enterAds = JsonConvert.DeserializeObject<List<AdvertiseDisplayDto>>(JsonConvert.SerializeObject((await advertiseAppService.GetDisplay(defaultData.Id, 1, 1)).Value));
+            // 服務已回傳當次查詢建立的 DTO 清單，直接重用，避免 JSON 字串與第二份物件配置。
+            var freight = (List<FreightDisplayDto>)(await freightAppService.GetDisplay()).Value!;
+            var payment = (List<PaymentTypeItemOutputDto>)(await thirdPartyAppService.GetDisplayPayment()).Value!;
+            var enterAds = (List<AdvertiseDisplayDto>)(await advertiseAppService.GetDisplay(defaultData.Id, 1, 1)).Value!;
+            // 原本 JSON 轉換會略過 EditorHtml；前台顯示不需要保留編輯器來源內容。
+            foreach (var ad in enterAds) ad.EditorHtml = null;
             var settings = await storeSetAppService.GetValuesByGroupsAsync(siteId, new long[] { 1, 2, 5, 7 }, new long[] { 7 });
             var SEO = settings[1];
             var SystemSet = settings[5];

@@ -78,8 +78,7 @@ using Microsoft.Extensions.FileProviders;
 using System.Net;
 
 var builder = WebApplication.CreateBuilder(args);
-var provider = builder.Services.BuildServiceProvider();
-var configuration = provider.GetRequiredService<IConfiguration>();
+var configuration = builder.Configuration;
 var env = builder.Environment;
 
 

@@ -1,5 +1,6 @@
 ﻿using EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore;
 using EtheriT.Coker.Application.Shared.Processor;
+using Microsoft.EntityFrameworkCore;
 
 namespace EtheriT.Coker.Web.Public.Middlewares
 {
@@ -49,18 +50,28 @@ namespace EtheriT.Coker.Web.Public.Middlewares
                 }
 
                 var dbContext = scope.ServiceProvider.GetRequiredService<CokerDbContext>();
-                var item = dbContext.StoreSetDetail.Where(e => e.FK_WebsiteId == siteId && e.FK_StoreSetId == 2).FirstOrDefault();
-                var otherPayElement = dbContext.ThirdPartyKeypairValues.Where(e => e.FK_WebsiteId == siteId && e.FK_ThirdPartyKeypairId == 11).FirstOrDefault();
+                // 只讀取 CSP 判斷需要的值，不載入／追蹤整筆設定或金流憑證。
+                var inlineSetting = await dbContext.StoreSetDetail
+                    .Where(e => e.FK_WebsiteId == siteId && e.FK_StoreSetId == 2)
+                    .Select(e => e.value)
+                    .FirstOrDefaultAsync(context.RequestAborted);
                 string selfInline = $"nonce-{nonce}";
                 string connectSrc = $"'self' *";
                 context.Items["CSPNonce"] = nonce;
-                bool allowsInlineContent = context.Request.Path.HasValue &&
+                bool isPaymentPage = context.Request.Path.HasValue &&
                     (context.Request.Path.Value.EndsWith("/ShoppingCar", StringComparison.OrdinalIgnoreCase) ||
-                     context.Request.Path.Value.EndsWith("/Member", StringComparison.OrdinalIgnoreCase)) &&
-                    otherPayElement != null &&
-                    !string.IsNullOrEmpty(otherPayElement.Value);
+                     context.Request.Path.Value.EndsWith("/Member", StringComparison.OrdinalIgnoreCase));
+                bool allowsInlineContent = false;
+                if (string.IsNullOrEmpty(inlineSetting) && isPaymentPage)
+                {
+                    var paymentSetting = await dbContext.ThirdPartyKeypairValues
+                        .Where(e => e.FK_WebsiteId == siteId && e.FK_ThirdPartyKeypairId == 11)
+                        .Select(e => e.Value)
+                        .FirstOrDefaultAsync(context.RequestAborted);
+                    allowsInlineContent = !string.IsNullOrEmpty(paymentSetting);
+                }
 
-                if ((item != null && !string.IsNullOrEmpty(item.value)) || allowsInlineContent)
+                if (!string.IsNullOrEmpty(inlineSetting) || allowsInlineContent)
                 {
                     selfInline = $"unsafe-inline";
                 }

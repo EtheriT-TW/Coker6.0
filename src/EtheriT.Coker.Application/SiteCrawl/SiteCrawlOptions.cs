@@ -7,6 +7,6 @@ public sealed class SiteCrawlOptions
     public int MaxArticles { get; set; }
     public int MaxQueryVariantsPerPath { get; set; }
     public int MaxSeconds { get; set; }
-    // msedge 用主機已安裝的 Edge；主機沒有 Edge 時改成 chromium，並安裝 Playwright 的瀏覽器。
-    public string BrowserChannel { get; set; } = "msedge";
+    // chromium 用 Playwright 自帶的瀏覽器（主機需設 PLAYWRIGHT_BROWSERS_PATH 指向瀏覽器資料夾）；設成 msedge 才改用主機已安裝的 Edge。
+    public string BrowserChannel { get; set; } = "chromium";
 }

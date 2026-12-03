@@ -11,7 +11,7 @@ public sealed class PublicBrowserSession : IAsyncDisposable
     {
         if (browser != null) return browser;
         playwright = await Playwright.CreateAsync();
-        var channel = configuration["Diagnostics:BrowserChannel"] ?? "msedge";
+        var channel = configuration["Diagnostics:BrowserChannel"] ?? "chromium";
         if (channel is not ("msedge" or "chrome" or "chromium")) throw new InvalidOperationException("Unsupported diagnostics browser channel.");
         browser = await playwright.Chromium.LaunchAsync(new()
         {

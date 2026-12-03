@@ -250,7 +250,7 @@
             const totalBonus = @Json.Serialize(ViewBag.UserBonus ?? 0);
             const parsedPageId = Number.parseInt(PageId, 10);
             const OrgName = "@ViewData["OrgName"]";
-            const PageKey = "@ViewBag.RouterName";
+            const PageKey = @Json.Serialize((string)(ViewBag.RouterName ?? ""));
             const priceCurrency = Object.freeze({
                 code: @Json.Serialize(ViewBag.PriceCurrencyCode ?? "TWD"),
                 symbol: @Json.Serialize(ViewBag.PriceCurrencySymbol ?? "NT$"),

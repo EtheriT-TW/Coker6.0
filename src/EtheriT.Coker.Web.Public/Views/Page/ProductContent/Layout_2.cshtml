@@ -33,6 +33,7 @@
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content position-relative">
             <button class="btn_close_prodisplaymodal btn-close rounded-circle position-absolute end-0 top-0 p-2 m-2" type="button" data-bs-dismiss="modal" aria-label="Close"></button>
+            <a href="#" class="btn_download_prodisplaymodal d-none" title="下載大圖" aria-label="下載大圖"><i class="fa-solid fa-download" aria-hidden="true"></i></a>
             <a href="#" class="material-symbols-outlined btn-tool prev-btn">arrow_back_ios</a>
 
             @* 媒體舞台：全站唯一一組（id 寫死）。
@@ -108,7 +109,6 @@
     <div class="swiper-slide mb-0 d-flex align-items-center justify-content-center" data-pid="">
         <img class="pro_display img-fluid" src="" alt="" data-display-protype="image" data-bs-target="#ProDisplayModal" data-bs-toggle="modal" />
         <div class="schematic_image position-absolute"><img src="~/images/product/icon_zoombig.png" alt="" /></div>
-        <a class="pro_image_download position-absolute d-none" href="#" download title="下載圖片" aria-label="下載圖片"><i class="fa-solid fa-download" aria-hidden="true"></i></a>
     </div>
 </template>
 
@@ -183,8 +183,8 @@
                             </div>
                         </div>
                     </div>
-                    <button class="btn_swiper_prev_product rounded-circle border-0 text-white position-absolute start-0 opacity-50"><i class="fa-solid fa-chevron-left fs-3"></i></button>
-                    <button class="btn_swiper_next_product rounded-circle border-0 text-white position-absolute end-0 opacity-50"><i class="fa-solid fa-chevron-right fs-3"></i></button>
+                    <button class="btn_swiper_prev_product rounded-circle border-0 text-white position-absolute start-0 opacity-50"><i class="fa-solid fa-chevron-left fs-5"></i></button>
+                    <button class="btn_swiper_next_product rounded-circle border-0 text-white position-absolute end-0 opacity-50"><i class="fa-solid fa-chevron-right fs-5"></i></button>
                     <div class="swiper-pagination ProductSwiperPagination"></div>
                 </div>
 
@@ -195,7 +195,10 @@
                 </div>
 
                 <ul class="pro_tag col m-0 d-flex my-2"></ul>
-                <span class="status d-none"></span>
+                <div class="image_badges">
+                    <span class="status d-none"></span>
+                    <a class="pro_image_download d-none" href="#" title="下載圖片" aria-label="下載圖片"><i class="fa-solid fa-download" aria-hidden="true"></i></a>
+                </div>
             </div>
 
             <div class="content col-md-6 col-sm-12">

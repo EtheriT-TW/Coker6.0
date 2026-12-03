@@ -65,6 +65,31 @@ i.fa-chevron-right {
         opacity: 0.75;
     }
 
+    #ProDisplayModal > .modal-dialog > .modal-content > .btn_download_prodisplaymodal {
+        position: absolute;
+        top: 0;
+        left: 0;
+        z-index: 2;
+        display: flex;
+        width: 2rem;
+        height: 2rem;
+        margin: .5rem;
+        align-items: center;
+        justify-content: center;
+        color: #000;
+        background-color: #fff;
+        border-radius: 50%;
+        opacity: .75;
+        text-decoration: none;
+        transition: opacity .2s ease;
+    }
+
+        #ProDisplayModal > .modal-dialog > .modal-content > .btn_download_prodisplaymodal:hover,
+        #ProDisplayModal > .modal-dialog > .modal-content > .btn_download_prodisplaymodal:focus-visible {
+            color: #000;
+            opacity: 1;
+        }
+
 #ProDisplayModal .btn-tool {
     position: fixed;
     top: calc(50% - 2.5rem);
@@ -407,42 +432,6 @@ i.fa-chevron-right {
         display: block;
     }
 
-    .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download {
-        top: .75rem;
-        right: .75rem;
-        z-index: 3;
-        display: flex;
-        width: 2.75rem;
-        height: 2.75rem;
-        align-items: center;
-        justify-content: center;
-        color: #fff;
-        background: rgba(0, 0, 0, .55);
-        border-radius: 50%;
-        font-size: 1.15rem;
-        text-decoration: none;
-        transition: opacity .2s ease, background-color .2s ease;
-    }
-
-        .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download.d-none {
-            display: none;
-        }
-
-        .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download:hover,
-        .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download:focus-visible {
-            color: #fff;
-            background: rgba(0, 0, 0, .8);
-        }
-
-        .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download:focus-visible {
-            outline: 2px solid #fff;
-            outline-offset: 2px;
-        }
-
-        .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download:active {
-            background: rgba(0, 0, 0, .9);
-        }
-
     .ProductSwiper > .swiper-wrapper > .swiper-slide > .schematic_video {
         font-size: 4.5rem;
         opacity: 0.8;
@@ -732,24 +721,35 @@ i.fa-chevron-right {
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download {
-        opacity: .6;
+    #Product > .image > .image_badges > .pro_image_download {
+        opacity: 0;
     }
 
-    .ProductSwiper > .swiper-wrapper > .swiper-slide:hover > .pro_image_download,
-    .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download:focus-visible {
+    #Product > .image:has(> .container-fluid:hover) > .image_badges > .pro_image_download,
+    #Product > .image > .image_badges:hover > .pro_image_download,
+    #Product > .image > .image_badges > .pro_image_download:focus-visible {
         opacity: 1;
     }
 }
 
-@media only screen and (max-width: 576px) {
-    .ProductSwiper > .swiper-wrapper > .swiper-slide > .pro_image_download {
-        top: .5rem;
-        right: .5rem;
-        width: 2.5rem;
-        height: 2.5rem;
-        font-size: 1rem;
-    }
+/* 伺服器轉檔中：一律顯示（不受 hover 才顯示影響），展開成「轉圈＋文字」膠囊 */
+#Product > .image > .image_badges > .pro_image_download.is-downloading,
+#ProDisplayModal > .modal-dialog > .modal-content > .btn_download_prodisplaymodal.is-downloading {
+    gap: .35rem;
+    cursor: progress;
+    opacity: 1;
+    white-space: nowrap;
+}
+
+#Product > .image > .image_badges > .pro_image_download.is-downloading {
+    background: rgba(140, 140, 140, .95);
+}
+
+#ProDisplayModal > .modal-dialog > .modal-content > .btn_download_prodisplaymodal.is-downloading {
+    width: auto;
+    padding: 0 .75rem;
+    border-radius: 1rem;
+    font-size: .875rem;
 }
 
 @media (hover: hover) {
@@ -768,6 +768,13 @@ i.fa-chevron-right {
     height: 50px;
     width: 50px;
     background-color: var(--black-text-trans);
+}
+
+#Product .btn_swiper_prev_product,
+#Product .btn_swiper_next_product {
+    top: calc(50% - 50px / 3);
+    width: calc(50px * 2 / 3);
+    height: calc(50px * 2 / 3);
 }
 
 /* Product - Content */
@@ -808,18 +815,55 @@ i.fa-chevron-right {
     position: relative;
 }
 
-    #Product > .image > .status {
+    #Product > .image > .image_badges {
         position: absolute;
         top: 3px;
         left: 3px;
-        background: rgba(196, 196, 196, .8);
-        font-size: .8rem;
-        padding: .2rem 1.2rem;
-        color: #fff;
-        font-weight: 600;
-        border-radius: 1.5rem;
-        z-index: 2;
+        z-index: 3;
+        display: flex;
+        align-items: stretch;
+        gap: .25rem;
     }
+
+        #Product > .image > .image_badges > .status {
+            background: rgba(196, 196, 196, .8);
+            font-size: .8rem;
+            padding: .2rem 1.2rem;
+            color: #fff;
+            font-weight: 600;
+            border-radius: 1.5rem;
+        }
+
+        #Product > .image > .image_badges > .pro_image_download {
+            display: flex;
+            min-width: 1.6rem;
+            min-height: 1.6rem;
+            padding: .2rem .6rem;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            background: rgba(196, 196, 196, .8);
+            border-radius: 1.5rem;
+            font-size: .8rem;
+            line-height: 1.5;
+            text-decoration: none;
+            transition: opacity .2s ease, background-color .2s ease;
+        }
+
+            #Product > .image > .image_badges > .pro_image_download:hover,
+            #Product > .image > .image_badges > .pro_image_download:focus-visible {
+                color: #fff;
+                background: rgba(160, 160, 160, .9);
+            }
+
+            #Product > .image > .image_badges > .pro_image_download:focus-visible {
+                outline: 2px solid #fff;
+                outline-offset: 2px;
+            }
+
+            #Product > .image > .image_badges > .pro_image_download:active {
+                background: rgba(140, 140, 140, .95);
+            }
 
     /* 電腦版：標籤全部顯示，放不下就換行；手機版左右滑動寫在 max-width: 768px 區段 */
     #Product > .image > .pro_tag {
@@ -1204,8 +1248,8 @@ i.fa-chevron-right {
         top: 50%;
         z-index: 5;
         display: none !important;
-        width: 2.25rem;
-        height: 2.25rem;
+        width: 1.5rem;
+        height: 1.5rem;
         background: rgba(0, 0, 0, .48);
         opacity: 0;
         pointer-events: none;
@@ -1253,6 +1297,12 @@ i.fa-chevron-right {
     [class*=btn_swiper_] {
         height: 35px !important;
         width: 35px !important;
+    }
+
+    #Product .btn_swiper_prev_product,
+    #Product .btn_swiper_next_product {
+        width: calc(35px * 2 / 3) !important;
+        height: calc(35px * 2 / 3) !important;
     }
 
     #btn_car_dropdown .material-symbols-outlined {

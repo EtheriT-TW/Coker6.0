@@ -14,6 +14,63 @@
         createCartPayload, runBuyGuard, submitCart, parseExternalVideo, ProductSelectionEngine
     } = I;
 
+    // 用 fetch 下載商品圖片；直接用 <a download> 時伺服器回 404，瀏覽器只會默默失敗
+    // avif/webp 第一次下載要在伺服器轉檔，可能要幾秒，期間按鈕顯示轉圈並擋住重複點擊
+    async function downloadProductImage(url, trigger) {
+        const $trigger = $(trigger);
+        if ($trigger.hasClass('is-downloading')) return;
+        setDownloadBusy($trigger, true);
+
+        try {
+            const response = await fetch(url, { credentials: 'same-origin' });
+            if (!response.ok) throw new Error(response.status === 404 ? 'not-found' : 'failed');
+
+            const blob = await response.blob();
+            const objectUrl = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = objectUrl;
+            link.download = getDownloadFileName(response.headers.get('Content-Disposition'));
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+        } catch (error) {
+            const message = error && error.message === 'not-found'
+                ? '找不到這張圖片'
+                : '圖片下載失敗，請稍後再試';
+            window.Coker?.sweet?.error?.('下載失敗', message, null, true);
+        } finally {
+            setDownloadBusy($trigger, false);
+        }
+    }
+
+    function setDownloadBusy($trigger, isBusy) {
+        if (!$trigger.length) return;
+
+        $trigger
+            .toggleClass('is-downloading', isBusy)
+            .attr('aria-busy', isBusy ? 'true' : 'false')
+            .find('i')
+            .toggleClass('fa-download', !isBusy)
+            .toggleClass('fa-spinner fa-spin', isBusy);
+
+        // 只有圖示在轉不夠明顯，處理中時按鈕展開並加上文字
+        $trigger.find('.download-busy-text').remove();
+        if (isBusy) {
+            $trigger.append($('<span/>', { class: 'download-busy-text', text: '圖片處理中…' }));
+        }
+    }
+
+    function getDownloadFileName(disposition) {
+        const value = String(disposition || '');
+        const encoded = /filename\*=UTF-8''([^;]+)/i.exec(value);
+        if (encoded) {
+            try { return decodeURIComponent(encoded[1]); } catch (_) { }
+        }
+        const plain = /filename="?([^";]+)"?/i.exec(value);
+        return plain ? plain[1] : 'download';
+    }
+
     class ProductMediaViewer {
         constructor(options) {
             this.options = options;
@@ -159,6 +216,14 @@
                 e.preventDefault();
                 this.navigate(1);
             });
+
+            this.$modal
+                .off('click.productMediaDownload', '.btn_download_prodisplaymodal')
+                .on('click.productMediaDownload', '.btn_download_prodisplaymodal', (e) => {
+                    e.preventDefault();
+                    const href = e.currentTarget.getAttribute('href');
+                    if (href && href !== '#') downloadProductImage(href, e.currentTarget);
+                });
 
             this.$modal
                 .off('click.productMediaDots', '.pro-display-dot')
@@ -491,6 +556,7 @@
             if (window.CI360) window.CI360.destroy();
 
             this.refreshMediaElements();
+            this.syncDownload(type === 'image' ? item.link?.[0] : '');
             window.clearTimeout(this.navigationHideTimer);
             this.navigationHideTimer = null;
             this.$modal
@@ -721,6 +787,16 @@
             });
         }
 
+        // 燈箱的 item 來自 img_Original，所以這顆按鈕下載的是大圖；影片／360 不提供下載
+        syncDownload(src) {
+            const url = src ? Coker.File.GetImageDownloadUrl(src) : '';
+
+            this.$modal
+                .find('.btn_download_prodisplaymodal')
+                .attr('href', url || '#')
+                .toggleClass('d-none', !url);
+        }
+
         resetModalSize() {
             this.$modal.removeClass('is-external-video');
             this.$modal.find('.modal-dialog').removeAttr('style').removeClass('ytshow');
@@ -830,4 +906,5 @@
     }
 
     I.ProductMediaViewer = ProductMediaViewer;
+    I.downloadProductImage = downloadProductImage;
 })(window, window.jQuery);

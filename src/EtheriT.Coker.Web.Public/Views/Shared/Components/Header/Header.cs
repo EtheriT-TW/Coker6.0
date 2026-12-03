@@ -241,6 +241,7 @@ namespace EtheriT.Coker.Web.Public.Views.Shared.Components.Header
                     headerViewModel.ShowMarquee = globalSettings.Visibility.ShowMarquee;
                     headerViewModel.MarqueeDelaySeconds = globalSettings.MarqueeDelaySeconds;
                     headerViewModel.ShowPagePath = globalSettings.Visibility.ShowPagePath;
+                    headerViewModel.ShowOffcanvasLogo = globalSettings.Visibility.ShowOffcanvasLogo;
 
                     if (marquee != null && marquee.Count > 0)
                     {

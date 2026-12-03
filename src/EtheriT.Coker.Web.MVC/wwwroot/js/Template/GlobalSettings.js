@@ -18,6 +18,7 @@ function PageReady() {
                 $('#showPagePath').prop('checked', visibility.showPagePath ?? true);
                 $('#showPopular').prop('checked', visibility.showPopular ?? false);
                 $('#showPublishDate').prop('checked', visibility.showPublishDate ?? true);
+                $('#showOffcanvasLogo').prop('checked', visibility.showOffcanvasLogo ?? false);
                 $('#marqueeDelaySeconds').val(result.object?.marqueeDelaySeconds ?? 3);
             })
             .catch(error => {
@@ -46,7 +47,8 @@ function PageReady() {
                 showMarquee: $('#showMarquee').prop('checked'),
                 showPagePath: $('#showPagePath').prop('checked'),
                 showPopular: $('#showPopular').prop('checked'),
-                showPublishDate: $('#showPublishDate').prop('checked')
+                showPublishDate: $('#showPublishDate').prop('checked'),
+                showOffcanvasLogo: $('#showOffcanvasLogo').prop('checked')
             }
         };
 

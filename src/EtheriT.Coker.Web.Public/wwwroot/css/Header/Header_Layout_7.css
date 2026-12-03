@@ -756,6 +756,24 @@ nav.navbar.fixed-top {
     width: auto !important;
     height: var(--logo-height) !important;
 }
+
+#offcanvasLabel > .offcanvas-logo-box {
+    position: relative;
+    display: block;
+}
+
+#offcanvasLabel .offcanvas-logo-placeholder {
+    visibility: hidden;
+}
+
+#offcanvasLabel .offcanvas-logo {
+    position: absolute;
+    inset: 0;
+    width: 80%;
+    height: 80%;
+    margin: auto;
+    object-fit: contain;
+}
 /*.fa-earth-americas {
     font-size: 20px;
     color: rgba(100,128,108,.9);

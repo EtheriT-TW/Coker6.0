@@ -139,7 +139,19 @@
 		<div id="Offcanvas_Mega_Menu" class="mega_menu_canvas offcanvas offcanvas-start  col-12 col w-100 visible d-flex justify-content-center align-items-center " tabindex="-1" aria-labelledby="offcanvasExampleLabel">
 			<!-- Menu Canvas Search Block -->
 			<div class="offcanvas-header pt-4 ps-5">
-				<h5 class="offcanvas-title fs-2 fw-bold" id="offcanvasLabel">@Model.Title</h5>
+				<h5 class="offcanvas-title fs-2 fw-bold" id="offcanvasLabel">
+					@if (Model.ShowOffcanvasLogo && !string.IsNullOrWhiteSpace(Model.LogoImageUrl))
+					{
+						<span class="offcanvas-logo-box">
+							<span class="offcanvas-logo-placeholder" aria-hidden="true">@Model.Title</span>
+							<img class="offcanvas-logo" src="@Model.LogoImageUrl" alt="@Model.Title" asp-append-version="true" />
+						</span>
+					}
+					else
+					{
+						@Model.Title
+					}
+				</h5>
 			</div>
 
 			<!-- Menu Canvas Menu -->

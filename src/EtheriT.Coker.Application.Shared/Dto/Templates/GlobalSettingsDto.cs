@@ -15,5 +15,6 @@ namespace EtheriT.Coker.Application.Shared.Dto.Templates
         public bool ShowPagePath { get; set; } = true;
         public bool ShowPopular { get; set; } = false;
         public bool ShowPublishDate { get; set; } = true;
+        public bool ShowOffcanvasLogo { get; set; } = false;
     }
 }

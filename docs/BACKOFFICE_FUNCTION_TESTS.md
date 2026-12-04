@@ -1,3 +1,59 @@
+## 2026-12-04 AI 連結與後續規劃證據取樣階段修正
+
+最新複測已跑過先前第三輪無依據澄清停止分支，新的 Errors 指向 AiCanvasPlannerChecks 的文字轉待設定連結斷言。該條件仍從 systems.Last() 查找 WITHOUT an href attribute，但最後訊息為精簡語系校正，刻意不含規劃規則；因此不論其他連結條件是否成功，此條件一定無法通過。本次新增與 LastPlanContext 使用相同訊息索引的 LastPlanSystem，只在連結規劃斷言讀相應提示；語系提示的斷言仍讀最後訊息，不放寬連結 HTML、原文、Id、內容複核及呼叫數要求。
+
+一併檢查後續單純使用 contexts.Last 的欄位：ConversationLocale 與 AvailableSettings 僅存在規劃請求，也改讀 LastPlanContext。UI 校正仍須維持精簡，不能把這些欄位重新塞回 UI 請求以迎合測試。連結斷言失敗的內部紀錄附狀態、HTML 相符布林、保留內容旗標與呼叫數，不含實際 HTML／提示／金鑰。保留原 provider-contracts ID 與 executor，人工對照預期補充文字轉連結保留原文與目的網址待設定；規格指紋會更新。
+
+僅來源、JSON 與 diff 靜態檢查，未編譯、執行 runner、真實模型呼叫、DB 或 IIS 操作。不能宣稱整組測試已通過；使用者可手動 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"，可能還原相依、寫 bin／obj，耗時依環境可能超過 30 秒，重啟後再複測。無前端 bundle／Migration。
+
+## 2026-12-04 AI 無依據澄清耗盡重試後不再加開複核
+
+最新 Local 結果 provider-contracts 不再是 JSON 欄位錯誤，而在「持續提出無依據澄清後，應停止而非當作必要問題」斷言失敗。此案例使用固定 HttpMessageHandler 回覆，不連真實模型；不能據此判定 AI 金鑰、網路或服務無法連線。靜態追蹤可見 CanvasAiPlanning 在第三輪只要 NeedsClarification 就設 finalReviewPending，連 HasGroundedClarification=false 也多呼叫一次，超過此失敗情境的三次規劃預算。
+
+修正只有有效修改提案或具有目前畫布依據的澄清，才可進最後專用複核；第三輪仍無依據的澄清直接回 422、不修改畫布、不把問題交給客戶，訊息與有效提案缺複核區分。有效內容提案仍保留必要複核，不放寬驗證或增加總預算。
+
+保留 provider-contracts ID，使用者名稱改為「AI 回覆處理與錯誤保護」，避免誤認是真實連線測試。加強原 executor 的 mock 呼叫數與 ModelCalls=3 斷言，內部失敗訊息只附狀態、澄清旗標與次數，不附客戶內容、金鑰或模型原文。既有「有效提案出現在第三輪」與真正必要澄清斷言保留；未執行，不宣稱通過。
+
+本次僅靜態、JSON 與 diff 檢查，沒有真實 AI 呼叫、build、test、bundle、DB 或 IIS 操作。使用者可手動 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"，可能還原相依並寫 bin／obj，耗時依環境可能超過 30 秒；重啟 Local 後複測 AI 項目。無 Migration 或前端 bundle 需求。
+
+## 2026-12-04 後台瀏覽器檢測第一批與業務結果呈現
+
+原後台 DiagnosticsPageRunner 只查 Action／Razor 是否存在，搭配服務／記憶體斷言，沒有使用已安裝的 Playwright。新增 BackofficeBrowserChecks、BackofficeBrowserHost，沿用每輪的 PublicBrowserSession；背景工作傳入瀏覽器工作階段，新增 browser executor 白名單與實際分派。第一批共六項：商品／文章／自訂頁面／自訂搜尋的真實頁面載入及 JS 初始化、商品列表搜尋／排序／換頁、瀏覽器錯誤偵測自我檢查。既有服務規則測試保留，不冒稱已做所有畫面操作。
+
+瀏覽器請求僅指向固定 backoffice-diagnostics.invalid；無監聽端點、不使用真人 Cookie、不連實際站台 URL，不改登入服務。每案例建立 BackofficeSandboxFactory 的獨立記憶體 DB 與暫存根目錄；只在該容器替換 AuthenticationService，以測試身分執行實際 MVC ActionInvoker（含 Razor、ViewComponent、模型繫結及篩選器）。靜態 JS／CSS 讀取實際部署的 wwwroot，包括既有 min.js，不改產物。請求由 Route.Fulfill 完整回覆，沿用瀏覽器不可用代理、停用 ServiceWorker，不呼叫 Continue／Fetch；API 只允許列名的業務 Controller 中 Get 開頭且不含 Create／Delete／Send／Export／Download／Execute／Update 的 GET，非 GET 拒絕。請求逐一處理以保護 fixture DbContext／HttpContextAccessor；每次建立獨立 scope、固定 fixture 網站／帳號，加入 DiagnosticsSandboxScope，原 HTTP／工作送出替身維持阻擋。這不是正式登入、HTTP middleware 或 SQL 相容性的端到端驗證。
+
+靜態檔限定 wwwroot 邊界及副檔名；父層／同前綴跳脫拒絕。外部字型以空樣式替代，外部圖片以離線佔位圖代替，不驗證字型／圖片外觀；其他外部可執行依賴標示失敗，不下載或送出。Browser pageerror、console error、必要文件／腳本／樣式／XHR／fetch 的 HTTP 失敗均收集，內部紀錄保留例外；畫面僅顯示易懂狀態，不展示 URL／例外／程式路徑。頁面不僅驗 HTTP 200：須有實際正文、對應功能容器、模組初始化函式及可見列表 DataSource 完成載入。browser 失敗不會變成系統規則通過；瀏覽器無法啟動列 Skipped，不計通過。
+
+商品 browser-list-operations 建立／使用 45 筆獨立商品，實際 Fill／Press 搜尋與清除、Click 商品名稱欄遞增／遞減、Click 第二頁；DataGrid API 僅讀取狀態及已呈現資料作斷言，不用 API 直接改排序或頁碼。核對搜尋單筆、恢復總數、欄位排序方向與列順序、兩頁識別值無重複。沒有新增／編輯／刪除／付款的 browser 操作，這些既有項目仍是系統規則檢查，不能稱為 browser 已驗證。
+
+browser/guards 使用同一收集器，在完全離線的頁面產生指定 JS 例外及必要腳本 404，斷言兩種事件確實收集；另檢查靜態路徑與讀取動作名稱的正反例。此 executor 需真實瀏覽器，不以文字案例或永遠成功替代。六項都有穩定 ID、步驟、可判斷結果、來源及 executor 綁定；依原站台版本／功能／父層篩選頁面，不把平台管理者身分當業務功能授權。尚未執行新 executor，不宣稱通過。
+
+結果頁逐項標示「瀏覽器操作檢查／資料查詢檢查／系統規則檢查」，原基本檢查改名「頁面設定檢查」。移除反覆出現的 SQL／瀏覽器工程免責文字，不要求業務逐項重做已通過項目；操作指引保留作需要時的功能對照。規則項目只稱規則通過，browser 項目只稱已完成其列出的頁面動作；總數是各種檢查數，不代表每個功能都有完整瀏覽器案例。現有紀錄與客戶資料未改寫。新增 catalog executor 會變更範圍指紋，使用者需重新完整檢測。
+
+本輪只做來源、白名單、JSON／ID／路徑／直接呼叫及 diff 靜態檢查；未 build、test、執行 Playwright、啟動臨時伺服器、連 DB、安裝套件／瀏覽器或操作 IIS。沒有新增套件，沒有前端來源／bundle 變更，不需 create-bundles。請使用者在根目錄手動 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"；可能還原相依、寫 bin／obj，耗時依環境且可能超過 30 秒。重啟 Local 後重新開始後台檢測，核對六個新項目、錯誤偵測自我檢查、篩選／停止／重啟及業務文案；瀏覽器或 fixture 失敗須讀內部紀錄處理，不能當成 SQL 或正式網站功能已通過。本批之後仍需逐頁建立其他業務操作 fixture／斷言，不能宣稱全後台新增保存皆已自動化。
+
+## 2026-12-04 AI 規劃斷言與使用者頁面操作指引
+
+最新 49-1.json 的唯一錯誤仍為 provider-contracts：AiCanvasPlannerChecks 的第 164 行讀最後一次模型訊息的 ValidationFeedback，但成功流程最後一次為精簡語系校正，該欄不存在。本次用 LastPlanContext 依沒有 UiMessageReview 標記選取最近規劃／複核請求，一併修正 TargetAliases、ValidationFeedback、PlanningAttempt、ValidationFailures、ReviewProposal、StyleContext、EditorStructure 與 ClarificationRejection 的同類讀取；語系校正本身仍讀最後一次訊息，原成功條件、呼叫數、版面及內容斷言不放寬。這是檢測程式修正，不改 AI 生成功能。未重跑，不能保證後續全部斷言通過。
+
+結果 Partial 每組提供普通功能頁連結，每案例可展開「去哪裡操作與如何確認」。不直接顯示內部 Steps／Expected，避免來源、API、案例 ID 或開發規格洩漏。新增獨立 Verification（PageId／Steps／Expected），只可由目前適用案例頁面清單解析目標，不接受任意 URL；無適用頁面不提供跨功能連結與操作。一般唯讀列表依分頁／排序／篩選／空結果／載入給頁面操作，隔離／模擬案例未寫專用指引時明示無法在單一頁面直接重現，不虛構手動重現方式。
+
+provider-contracts 提供 AI 設定與自訂頁面編輯器的人工對照：測試供應商／模型清單、專用頁選圖片區塊、AI 四欄操作、回覆／圖片連結／還原／失敗保留內容，明示實際模型服務使用與內部故障不等於頁面可直接重現。Verification 加入 scope 指紋，舊規格結果不冒用。新增到 sandbox/diagnostics-guards 的斷言：分頁指引、不展示內部規格、模擬案例標示、未啟用頁面無連結及操作。更新來源與保留既有案例 ID。
+
+人工瀏覽器驗收：重新檢測後展開失敗項，核對頁面連結另開分頁且不自動寫入／詢問 AI；AI 指引需可到相應編輯器，未啟用自訂頁面不提供跨範圍連結；唯讀分頁等指引與內部模擬說明清楚區分。確認全部／未通過篩選、背景更新、還原結果、窄螢幕及普通文字跳脫仍正常，不顯示 API／原始碼／完整例外。此為內部人工 UI 回歸，未執行，不列自動通過數。
+
+僅靜態來源、JSON、綁定與 diff 檢查；未 build、test、runner、bundle、Migration、DB 或瀏覽器驗收。修改 Razor 與 C#，無 JS／CSS bundle 來源變更，不需 create-bundles。使用者可手動 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"；可能還原套件、寫 bin／obj，耗時依環境且可能超過 30 秒，之後重啟 Local 重新檢測。未修改現有結果檔。
+
+## 2026-12-04 Local 七項檢測失敗與系統案例遺漏
+
+唯讀檢查 App_Data/BackofficeDiagnostics/49-1.json 的 Errors：匯入衝突 fixture 對全部 Websites 使用 SingleAsync，但記憶體建立時亦有 Seed 站台；改依 BackgroundOperationContext／LoginUserData 的站台 ID 選取。搜尋五項共用 Read 的正數 Id 驗證，誤拒內建文章 -1／商品 -2；新增實際解析器共用驗證，只讓搜尋列表的兩個固定保留值通過，其他列表負數／零／未知負數／非法文字仍拒絕，重複 ID 檢查保留。AI alias 斷言誤從最後的 UI 語系校正請求讀 TargetAliases，改讀上一個規劃請求，並斷言校正請求不攜帶 aliases；不變更 AI 生成功能或重新加入大上下文。
+
+該份 53 頁結果未包含 SystemDiagnostics.Backoffice 或排程恢復案例。此頁沒有一般網站功能開關，原 catalog 只加入 Account／Welcome 共用路由，造成自身案例被篩除。本次加入 Backoffice 共用基礎路由；維持入口／工作提交的平台管理者檢查、站台／方案／父層及 requiredFeatures 篩選，不放寬其他業務功能。新增到既有 sandbox/diagnostics-guards 的實際斷言：空業務範圍仍有排程恢復案例、但不出現搜尋及商品；另驗證搜尋保留 ID 的正反例。
+
+保留既有案例 ID，更新 model-and-query-guards、site-crawl-conflicts-isolated、automatic-search-load 規格及來源；AI provider-contracts 的 alias 斷言同步修正。修改規格後舊 scope 指紋結果不沿用；使用者需重新編譯啟動並開始完整檢測，才能包含原先漏掉的系統案例。不修改 App_Data 結果或把任何失敗改成通過。七項的這次錯誤皆出於檢測程式，不能當成原 SQL 逾時或 deadlock 再現，也不能保證後續全部斷言通過。
+
+只讀取現有結果，完成靜態來源、JSON、executor 與 diff 檢查；未執行 runner、build、test、bundle、Migration、DB 或 IIS 操作。使用者可於根目錄手動 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"，可能還原套件、寫 bin／obj，耗時依環境且可能超過 30 秒。重新啟動 Local 後執行完整檢測，核對新增排程恢復與這次修正案例的實際結果；未執行不宣稱通過。
+
 ## 2026-12-04 本機未架設站台的回收桶自動清理
 
 使用者在 Local 還原完整 DB，但未架設全部站台。PurgeExpiredRecycleBinAsync 原本逐站清理時，缺少 Upload 目錄會從 GetRootPath 拋 DirectoryNotFoundException，阻斷後續站台。本次在 PurgeWebsiteAsync 查到站台後、引用掃描與回收資料載入前，先以原 IUploadPathResolver.GetRootPath 檢查；僅此檢查的 DirectoryNotFoundException 記 Warning 並略過，保留回收紀錄、關聯及實體檔案，不建立目錄，也不改成已清理。按站台 ID 固定順序處理，下一個站台繼續；目錄恢復後下輪重試保留資料。其他 IO／權限／資料錯誤、清理期間目錄消失仍回報失敗，不吞掉錯誤或改變手動永久刪除規則。Directory.Exists 本身無法區分目錄不存在與部分不可存取情況，因此此處明示目錄不可用，不宣稱辨識出共享服務或權限故障原因。

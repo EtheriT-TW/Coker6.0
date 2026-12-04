@@ -16,7 +16,7 @@ public sealed class DiagnosticsPageRunner(IServiceProvider services, LoginUserDa
     ILogger<DiagnosticsPageRunner> logger)
 {
     public async Task<BackofficePageExecution> BackofficeAsync(long websiteId,
-        BackofficeTestPage selected, CancellationToken token)
+        BackofficeTestPage selected, CancellationToken token, PublicBrowserSession browserSession)
     {
         var level = await loginUserData.GetWebsiteLevel();
         var actions = actionDescriptors.ActionDescriptors.Items.OfType<ControllerActionDescriptor>()
@@ -47,7 +47,10 @@ public sealed class DiagnosticsPageRunner(IServiceProvider services, LoginUserDa
                 var message = "尚未實作此項自動檢測，需另行驗證。";
                 try
                 {
-                    var check = await BackofficeReadOnlyChecks.ExecuteAsync(page.Id, test.Executor,
+                    var check = await BackofficeBrowserChecks.ExecuteAsync(page, test.Executor,
+                        sandboxFactory, mapper, level, services.GetRequiredService<IConfiguration>(),
+                        services.GetRequiredService<IWebHostEnvironment>(), logger, browserSession, token);
+                    check ??= await BackofficeReadOnlyChecks.ExecuteAsync(page.Id, test.Executor,
                         services, token, samples);
                     check ??= await BackofficeObjectChecks.ExecuteAsync(page.Id, test.Executor,
                         services, token);
@@ -83,7 +86,7 @@ public sealed class DiagnosticsPageRunner(IServiceProvider services, LoginUserDa
             pages.Add(page with
             {
                 BasicStatus = passed ? BackofficeTestStatus.Passed : BackofficeTestStatus.Failed,
-                BasicMessage = passed ? "頁面基本檢查通過；完整操作尚未驗證。" : "頁面基本檢查未通過，請聯絡系統維護人員。",
+                BasicMessage = passed ? "頁面設定檢查通過。" : "頁面設定檢查未通過，請聯絡系統維護人員。",
                 Cases = cases
             });
         }

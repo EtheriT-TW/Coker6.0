@@ -7,13 +7,18 @@ namespace EtheriT.Coker.Web.MVC.Diagnostics;
 
 public enum BackofficeTestStatus { NotRun, Passed, Failed, Skipped }
 
+public sealed record BackofficeUserVerification(string PageId, string Steps, string Expected);
+
 public sealed record BackofficeTestCase(
     string Id, string Title, string Steps, string Expected, string Mode)
 {
     public BackofficeTestStatus Status { get; init; } = BackofficeTestStatus.NotRun;
     public List<string> RequiredFeatures { get; init; } = new();
     public string? Executor { get; init; }
+    public BackofficeUserVerification? Verification { get; init; }
     public string? ResultMessage { get; init; }
+    public string CheckMethod => Executor?.StartsWith("browser/", StringComparison.Ordinal) == true
+        ? "瀏覽器操作檢查" : Mode == "review" ? "資料查詢檢查" : "系統規則檢查";
     public string StatusLabel => Status switch
     {
         BackofficeTestStatus.Passed => "通過",
@@ -58,7 +63,7 @@ public sealed record BackofficeTestListModel(
         System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(Pages.Select(page => new
         {
             page.Id, page.Sources,
-            Cases = page.Cases.Select(test => new { test.Id, test.Executor, test.Steps, test.Expected, test.RequiredFeatures })
+            Cases = page.Cases.Select(test => new { test.Id, test.Executor, test.Steps, test.Expected, test.RequiredFeatures, test.Verification })
         })))));
 }
 
@@ -74,10 +79,11 @@ public static class BackofficeTestCatalog
         var enabledRoutes = new HashSet<BackofficeCoverageGap>();
         var enabledFeatures = new HashSet<string>(StringComparer.Ordinal);
         CollectEnabled(scope, enabledRoutes, enabledFeatures);
-        // Login and session pages have no website feature switch.
+        // Login, session and the diagnostics infrastructure have no website feature switch.
         foreach (var route in new[] { new BackofficeCoverageGap("Account", "Index"),
             new BackofficeCoverageGap("Account", "Forget"), new BackofficeCoverageGap("Account", "NewPassword"),
-            new BackofficeCoverageGap("Welcome", "Index") }) enabledRoutes.Add(route);
+            new BackofficeCoverageGap("Welcome", "Index"),
+            new BackofficeCoverageGap("SystemDiagnostics", "Backoffice") }) enabledRoutes.Add(route);
 
         var scoped = data.Pages
             .Where(page => enabledRoutes.Contains(new BackofficeCoverageGap(page.Controller, page.Action)))
@@ -170,7 +176,8 @@ public static class BackofficeTestCatalog
                 if (test.Executor != null &&
                     !BackofficeReadOnlyChecks.Supports(page.Id, test.Executor) &&
                     !BackofficeObjectChecks.Supports(page.Id, test.Executor) &&
-                    !BackofficeSandboxChecks.Supports(page.Id, test.Executor))
+                    !BackofficeSandboxChecks.Supports(page.Id, test.Executor) &&
+                    !BackofficeBrowserChecks.Supports(page.Id, test.Executor))
                     throw new InvalidOperationException($"Unknown diagnostics executor: {test.Id}");
             }
         }

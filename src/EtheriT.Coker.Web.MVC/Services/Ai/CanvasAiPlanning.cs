@@ -291,14 +291,16 @@ public sealed partial class CanvasAiService
             }
             if (attempt >= 2)
             {
-                if (attempt == 2 && (result.Status == 200 || result.NeedsClarification))
+                var groundedQuestion = result.NeedsClarification && HasGroundedClarification(input, content);
+                if (attempt == 2 && (result.Status == 200 || groundedQuestion))
                 {
                     finalReviewPending = true;
                     await input.ReportAsync("review-required", "規劃已完成，進入最後一次專用複核", "最後規劃輪已產生有效提案；複核完成前不套用，不沿用先前已修正的錯誤。", token);
                 }
                 else
                 {
-                    if (result.Status == 200 || result.NeedsClarification) lastFailure = "review-incomplete";
+                    if (result.NeedsClarification && !groundedQuestion) lastFailure = "clarification-unresolved";
+                    else if (result.Status == 200 || result.NeedsClarification) lastFailure = "review-incomplete";
                     break;
                 }
             }
@@ -336,6 +338,7 @@ public sealed partial class CanvasAiService
             "runtime-verification" => "AI 未提供有效的輪播執行驗證條件，未採用修改；原內容已保留。",
             "class-structure" => "AI 在調整元件配置時改動了其他結構或使用無來源的 class，未採用提案；原內容已保留。請查看流程中的具體差異。",
             "review-incomplete" => "提案尚未完成必要複核，未套用修改；原內容已保留。",
+            "clarification-unresolved" => "AI 未能依目前畫布完成有效規劃，原內容已保留。請稍後重試。",
             "link-text" => "連結修改未保留原有文字，已保留原內容；請重新送出。",
             "knowledge" => "目前還沒有足夠的功能分析依據，已保留原內容；請確認畫布資源已載入後重試。",
             "knowledge-changed" => "分析來源在處理期間持續更新，已保留原內容；請稍後重試。",

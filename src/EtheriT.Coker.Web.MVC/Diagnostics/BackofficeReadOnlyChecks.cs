@@ -178,13 +178,19 @@ public static class BackofficeReadOnlyChecks
             if (row is not JObject record || record[definition.Key] == null || record[definition.Key]!.Type == JTokenType.Null ||
                 definition.Fields.Any(field => record.Property(field, StringComparison.Ordinal) == null))
                 throw new InvalidOperationException("Required fields missing from query response.");
-            if (definition.Key == "Id" && (!long.TryParse(record["Id"]!.ToString(), out var id) || id <= 0))
+            if (definition.Key == "Id" && !IsValidRecordId(definition.Page, record["Id"]!.ToString()))
                 throw new InvalidOperationException("Invalid record ID in query response.");
         }
         if (definition.Key == "Id" && rows.Select(row => row["Id"]!.ToString()).Distinct().Count() != rows.Count)
             throw new InvalidOperationException("Duplicate record IDs in query response.");
         return rows;
     }
+
+    internal static bool IsValidRecordId(string page, string value) =>
+        long.TryParse(value, out var id) && (id > 0 ||
+            (page == "SearchManagement.CustSearch" &&
+                (id == EtheriT.Coker.Application.Shared.Dto.Search.SearchTargetIds.Article ||
+                 id == EtheriT.Coker.Application.Shared.Dto.Search.SearchTargetIds.Product)));
 
     private static bool IsOrdered(JArray rows, string key, bool descending)
     {

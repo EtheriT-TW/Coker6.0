@@ -77,7 +77,7 @@ public sealed class DiagnosticsBackgroundJob(IServiceScopeFactory scopes, Diagno
                     if (plan.ScopeStamp != work.Stamp || index < 0 || index >= plan.Pages.Count)
                         throw new InvalidOperationException("Diagnostics scope changed.");
                     backofficeResult = await services.GetRequiredService<DiagnosticsPageRunner>()
-                        .BackofficeAsync(websiteId, plan.Pages[index], token);
+                        .BackofficeAsync(websiteId, plan.Pages[index], token, browserSession);
                 }
                 // Serialize result commits with enqueue/reset/stop. A deleted or stale
                 // worker must never overwrite the next run's freshly reset results.

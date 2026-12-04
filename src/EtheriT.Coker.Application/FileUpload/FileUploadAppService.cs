@@ -2940,7 +2940,10 @@ namespace EtheriT.Coker.Application
                 .Where(item => item.FK_WebsiteId == websiteId)
                 .Select(item => new { item.Id, item.GuidKey })
                 .ToListAsync();
-            var uploadByGuid = uploads.ToDictionary(item => item.GuidKey, item => item.Id);
+            // 外站匯入的 GuidKey 是依來源網址算出的，重新匯入會留下同 key 的多筆，不能假設唯一。
+            var uploadsByGuid = uploads
+                .GroupBy(item => item.GuidKey)
+                .ToDictionary(group => group.Key, group => group.Select(item => item.Id).ToList());
             var uploadIds = uploads.Select(item => item.Id).ToHashSet();
             var relations = await db.FileBindMores.IgnoreQueryFilters().AsNoTracking()
                 .Where(item => !item.IsDeleted && item.FK_FileUploadId.HasValue)
@@ -2949,11 +2952,14 @@ namespace EtheriT.Coker.Application
             var graph = new Dictionary<long, HashSet<long>>();
             foreach (var relation in relations)
             {
-                if (!uploadByGuid.TryGetValue(relation.FK_FileBindGuid, out var parentId)
+                if (!uploadsByGuid.TryGetValue(relation.FK_FileBindGuid, out var parentIds)
                     || !uploadIds.Contains(relation.FileId))
                     continue;
-                AddRecycleFamilyEdge(graph, parentId, relation.FileId);
-                AddRecycleFamilyEdge(graph, relation.FileId, parentId);
+                foreach (var parentId in parentIds)
+                {
+                    AddRecycleFamilyEdge(graph, parentId, relation.FileId);
+                    AddRecycleFamilyEdge(graph, relation.FileId, parentId);
+                }
             }
             return graph;
         }

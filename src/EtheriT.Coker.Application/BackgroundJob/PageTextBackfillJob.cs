@@ -41,12 +41,22 @@ namespace EtheriT.Coker.Application.BackgroundJob
 
         [AutomaticRetry(Attempts = 1)]
         [DisableConcurrentExecution(7200)]
-        public async Task Run()
+        public Task Run() => RunCoreAsync(null);
+
+        [AutomaticRetry(Attempts = 1)]
+        [DisableConcurrentExecution(7200)]
+        public Task RunForWebsite(long websiteId) => RunCoreAsync(websiteId);
+
+        private async Task RunCoreAsync(long? targetWebsiteId)
         {
+            // 舊的全站工作與新的單站工作使用相同鎖，避免同批狀態重複處理。
+            using var connection = JobStorage.Current.GetConnection();
+            using var operationLock = connection.AcquireDistributedLock("PageTextBackfill:processing", TimeSpan.FromSeconds(30));
             var deadline = DateTime.UtcNow.Add(RunBudget);
             var websiteIds = await db.Websites
                 .AsNoTracking()
                 .Where(x => !x.IsDeleted)
+                .Where(x => !targetWebsiteId.HasValue || x.Id == targetWebsiteId.Value)
                 .OrderBy(x => x.Id)
                 .Select(x => x.Id)
                 .ToListAsync();
@@ -58,6 +68,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
             {
                 var states = await db.PageTextBackfillStates
                     .Where(x => x.Status != "Completed" && x.Status != "CompletedWithErrors")
+                    .Where(x => websiteIds.Contains(x.FK_WebsiteId))
                     .OrderBy(x => x.LastModificationTime)
                     .ThenBy(x => x.FK_WebsiteId)
                     .ThenBy(x => x.ContentType)

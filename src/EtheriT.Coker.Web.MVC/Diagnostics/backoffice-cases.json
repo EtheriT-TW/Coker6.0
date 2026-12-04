@@ -155,6 +155,14 @@
         "Diagnostics/DiagnosticsPageRunner.cs",
         "Diagnostics/DiagnosticsPlanBuilder.cs",
         "Diagnostics/DiagnosticsBackgroundSandboxChecks.cs",
+        "Startup/RecurringJobInitializationService.cs",
+        "Diagnostics/RecurringJobInitializationSandboxChecks.cs",
+        "Diagnostics/HistoricalMaintenanceSandboxChecks.cs",
+        "Controllers/api/PageTextMaintenanceController.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/PageTextBackfillJob.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/HtmlLegacyAttributeNormalizationJob.cs",
+        "Program.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/BackgroundJobService.cs",
         "Controllers/SystemDiagnosticsJobs.cs"
       ],
       "cases": [
@@ -165,6 +173,36 @@
           "expected": "進度及停止要求可由新實例還原；舊工作與其他站台／帳號不能修改目前工作；結束工作不再啟動，失敗或遺失工作標為中斷；只清除重測頁，保留其他頁。不連線 SQL、不提交真實 Hangfire 工作、不啟動瀏覽器，不能代替實際背景執行驗收。",
           "mode": "isolated",
           "executor": "sandbox/diagnostics-background"
+        },
+        {
+          "id": "SystemDiagnostics.Backoffice.recurring-job-initialization",
+          "title": "排程註冊失敗後恢復與停止",
+          "steps": "在獨立記憶體環境呼叫實際排程初始化重試流程，以替身模擬網站啟動訊號、註冊成功、相依服務持續失敗與延後恢復；攔截等待及記錄訊息，再模擬啟動前與延後重試期間關站。",
+          "expected": "網站啟動訊號前不註冊；成功只執行一次且不再重試。失敗依 5 秒、30 秒與 5 分鐘間隔安排下一次嘗試，第三次失敗記錄錯誤，延後恢復成功後停止；關站取消不再嘗試也不向外拋出取消例外。僅驗證記憶體中的實際控制流程，不連 SQL、不提交 Hangfire 工作、不實際等待，不代表 IIS 或資料庫故障恢復已驗證。",
+          "mode": "isolated",
+          "executor": "sandbox/recurring-job-initialization"
+        },
+        {
+          "id": "SystemDiagnostics.Backoffice.historical-maintenance",
+          "title": "歷史補修排程與人工重試",
+          "steps": "使用獨立記憶體資料及 Hangfire 替身呼叫實際排程註冊與回填重試 API；檢查 PageText 每日排程移除、HTML 補修保留，排入失敗後再試、失敗進度重設與其他站台／已完成狀態保留。以未編碼及一至三層編碼的影片草稿呼叫實際舊屬性轉換流程，核對連結、標題、按鈕、跳脫文字、重跑與空內容。",
+          "expected": "不再註冊 PageText 每日回填，HTML 補修及流量統計保留；佇列失敗回報 503，恢復後可從保留的待處理狀態排入目前站台工作，不重設既有待處理游標、已完成或其他站台狀態。舊影片屬性轉成 data-link／data-yt-title，連結與編輯結構保留，正文跳脫文字不變成元素，重跑與空內容不產生修改。這是記憶體與工作替身驗證，不代表真實 SQL 更新、IIS、權限管線或瀏覽器驗收通過。",
+          "mode": "isolated",
+          "executor": "sandbox/historical-maintenance"
+        },
+        {
+          "id": "SystemDiagnostics.Backoffice.historical-maintenance-sql",
+          "title": "歷史草稿修復與單站回填驗收",
+          "steps": "在獨立 SQL 測試資料庫保留四種舊影片草稿、多層編碼、正常／空草稿、已發布 HTML／CSS／PageText，執行 HTML 補修後比對草稿影片、標題與按鈕，重跑及模擬編輯並行。重新查唯讀候選明細確認剩餘原因。啟動 MVC 後檢查 PageText 每日註冊已移除且其他排程存在；以兩站及不同登入權限經 HTTP 呼叫人工重試，測未登入、無防偽、偽造站台參數、排入失敗後再試、已完成無工作、單站處理及舊全站工作競爭。",
+          "expected": "只含舊屬性的草稿被修復，已發布三欄與其他草稿原樣保留，編輯並行不被舊批次覆蓋；每輪候選為零才可評估移除 HTML 每日排程，失敗不可當完成。PageText 每日排程移除不代表已排隊工作取消；人工請求只排入登入站台，未登入／防偽失敗拒絕，其他站台游標不變，舊全站與單站工作由共同鎖避免並行。90 分鐘預算後未完成進度可由人工重試續跑；此為內部人工 SQL／HTTP 驗收，不列自動通過數。",
+          "mode": "isolated"
+        },
+        {
+          "id": "SystemDiagnostics.Backoffice.recurring-job-startup-recovery",
+          "title": "啟動時排程服務暫時無法連線",
+          "steps": "僅於獨立測試環境，在啟動 MVC 前暫時阻擋 AP 對測試 SQL 的連線；確認網站程序啟動及註冊失敗日誌，不將需要 DB 的頁面成功列為預期。維持失敗超過一輪，再恢復連線且不重啟 IIS；檢查所有固定 ID 的排程及原停用排程。另測一部分排程註冊後中斷，以及等待期間停止網站。",
+          "expected": "排程註冊失敗不再由 Program.Main 拋出未處理例外；失敗不被記錄成註冊成功，三次失敗後延後補註冊。SQL 恢復後排程自行補齊、固定 ID 不重複且停用規則維持；關站停止等待。這不保證 SQL 中斷時其他資料功能正常，也不能替代真實 IIS／Hangfire 驗收；此為內部人工規格，不列自動通過數。",
+          "mode": "isolated"
         },
         {
           "id": "SystemDiagnostics.Backoffice.model-and-query-guards",
@@ -3488,7 +3526,10 @@
       "sources": [
         "Controllers/FileManagementController.cs",
         "Views/FileManagement/Index.cshtml",
-        "Controllers/api/FileManagementController.cs"
+        "Controllers/api/FileManagementController.cs",
+        "Diagnostics/BackofficeSandboxFileChecks.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/FileCleanupWorking.cs",
+        "../EtheriT.Coker.Application/FileUpload/UploadPathResolver.cs"
       ],
       "cases": [
         {
@@ -3506,6 +3547,14 @@
           "expected": "檔案操作符合服務規則，所有實體檔案都在獨立暫存目錄；目錄界線以外的路徑必須被拒絕。",
           "mode": "isolated",
           "executor": "sandbox/file-recycle"
+        },
+        {
+          "id": "FileManagement.Index.sandbox-file-purge-missing-root",
+          "title": "未架設站台略過與其他站台清理",
+          "steps": "使用獨立記憶體資料庫與暫存根目錄，先放一個未架設站台、再放一個有過期回收檔案的站台，呼叫實際自動清理工作；檢查略過站台的紀錄及目錄、後續站台的實體檔案及回收紀錄。補齊原缺失站台的測試目錄後重跑，最後注入非目錄的引用掃描錯誤。",
+          "expected": "缺少 Upload 目錄的站台不進行引用掃描、不建立目錄、不將回收紀錄標成已清理，仍繼續清理後續站台。目錄恢復後，下輪正常處理保留紀錄；其他 IO 錯誤仍拋出，不能當作成功略過。所有寫入僅限獨立記憶體與暫存目錄，不連 SQL、不提交 Hangfire 工作，不能代表真實共享目錄或瀏覽器已驗證。",
+          "mode": "isolated",
+          "executor": "sandbox/file-purge-missing-root"
         },
         {
           "id": "FileManagement.Index.browse",
@@ -4199,7 +4248,9 @@
       "sources": [
         "Controllers/RemoteController.cs",
         "Views/Remote/Index.cshtml",
-        "Diagnostics/BackofficeReadOnlyChecks.cs"
+        "Diagnostics/BackofficeReadOnlyChecks.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/UserHabitsWorking.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/RemoteDailyStatisticsWorking.cs"
       ],
       "cases": [
         {
@@ -4247,6 +4298,13 @@
           "title": "頁面人數、人次與停留時間",
           "steps": "切換類別與日期，核對已知測試流量。",
           "expected": "頁面、人數、人次及停留時間符合統計定義。",
+          "mode": "isolated"
+        },
+        {
+          "id": "Remote.Index.background-contention",
+          "title": "流量整理與統計同時執行",
+          "steps": "僅於獨立 SQL Server 測試資料庫準備兩站、超過 1000 筆零停留且未標記不完整的紀錄，以及已不完整、正停留、舊版與新版追蹤資料。由管理員同時排入行為整理、流量彙總及既有保留清理工作，持續送入心跳並再排入一份行為整理。記錄每批實際更新筆數、執行計畫及 Extended Events deadlock graph。完成後重跑並以固定來源核對兩站的時、日、頁面統計及熱門度；另於隔離環境製造彙總寫入錯誤後恢復重跑。",
+          "expected": "零停留狀態更新每批最多 500 筆，已不完整列不重複更新，批次選取後已變成正停留的列不被改為不完整；本輪新增且超過起始最大識別值的資料留待下一輪。Hangfire 的兩份行為整理不重疊執行；固定來源的各種統計一致且不混站，重跑不累加重複結果。彙總寫入交易不再讀取 Remotes，寫入錯誤應整筆回滾並回報失敗，恢復後可重跑。測試期間應無新增 1205；若仍發生，保留 graph 分析實際競爭資源，不可宣稱死結已排除。此為內部 SQL 並行人工驗收，未綁自動執行器，不列入自動通過數。",
           "mode": "isolated"
         }
       ]

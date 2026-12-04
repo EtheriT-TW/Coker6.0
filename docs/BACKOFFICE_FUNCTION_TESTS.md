@@ -1,3 +1,53 @@
+## 2026-12-04 本機未架設站台的回收桶自動清理
+
+使用者在 Local 還原完整 DB，但未架設全部站台。PurgeExpiredRecycleBinAsync 原本逐站清理時，缺少 Upload 目錄會從 GetRootPath 拋 DirectoryNotFoundException，阻斷後續站台。本次在 PurgeWebsiteAsync 查到站台後、引用掃描與回收資料載入前，先以原 IUploadPathResolver.GetRootPath 檢查；僅此檢查的 DirectoryNotFoundException 記 Warning 並略過，保留回收紀錄、關聯及實體檔案，不建立目錄，也不改成已清理。按站台 ID 固定順序處理，下一個站台繼續；目錄恢復後下輪重試保留資料。其他 IO／權限／資料錯誤、清理期間目錄消失仍回報失敗，不吞掉錯誤或改變手動永久刪除規則。Directory.Exists 本身無法區分目錄不存在與部分不可存取情況，因此此處明示目錄不可用，不宣稱辨識出共享服務或權限故障原因。
+
+新增 FileManagement.Index.sandbox-file-purge-missing-root，綁定 sandbox/file-purge-missing-root 及白名單／分派；使用真實 UploadPathResolver、FileRecycleStorage 與清理工作，獨立記憶體 DB／暫存根目錄及引用掃描替身，驗證缺失站台先出現、無引用掃描／無建目錄／保留回收紀錄、後續正常站台清檔、目錄恢復後重跑、其他 IO 例外不被吞掉。補充清單來源路徑。未執行 runner，不宣稱 SQL／共享目錄／瀏覽器通過。
+
+人工驗收需在 Local 還原 DB 的測試副本，由使用者執行新清理工作：缺目錄只記略過、不新增 Hangfire 失敗，其他已架設站台繼續；確認缺失站台回收紀錄不被關閉。Hangfire 舊失敗紀錄不會因來源修正自動消失，舊紀錄不能當作新版本仍失敗的證據。此回歸不授權 Codex 執行工作、刪檔或改客戶 DB。
+
+僅靜態來源／JSON／綁定與 diff 檢查；未 build、test、bundle、Migration、連 DB 或操作 IIS。無 schema／前端變更。使用者可於根目錄手動 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"；可能還原套件、寫 bin／obj，耗時依環境且可能超過 30 秒。編譯重啟後執行新增記憶體案例，真實清理另由使用者在測試環境驗證。
+
+## 2026-12-04 歷史回填退出每日排程與多層草稿補修
+
+依使用者唯讀結果，74 站共 222 筆 PageText 歷史回填皆 Completed，失敗／剩餘零；現有 24 筆選單與 1 筆文章的 PageText NULL 對應 HTML 均 NULL，不視為舊批次回填失敗。BackgroundJobService 改 RemoveIfExists("PageTextBackfill")，讓下次初始化移除已儲存的每日註冊；不刪除業務資料／回填狀態，也不取消已排隊或執行中工作。HTML 舊屬性補修仍保留每日註冊，等使用者確認剩餘四筆草稿修好後再另行退出。
+
+PageTextMaintenance.RetryFailed 保留登入站台來源並加入防偽；沒有新增站台輸入參數。失敗類型重設後立即排入 RunForWebsite；Pending／Running 也可重排續跑，但不清除游標。已完成類型不重設、其他站台不修改，無待處理時不排工作。工作入列失敗記錄例外並回 503，已保存的 Pending 進度可再次排入，不顯示假成功。Run 舊入口保留，與單站入口共用分散式鎖；單站只初始化及處理有效目標站台。每輪原有 90 分鐘預算不變，超過預算的剩餘進度可由人工重試續跑，不再承諾隔日自動回填。防偽與真實排入／共用鎖僅人工環境驗收，尚未執行。
+
+四筆 WebMenu 候選都在 Draft，包含 &amp;quot; 等整份文件的多層編碼。舊 StringHandler 解碼可能在仍為 &lt;div 的階段停止。HTML 補修新增共同 NormalizeStoredAttributes，最多解五層、看到實際元素即停止，然後只轉換 YTmodal_frame 舊屬性；沒有屬性變更不重存。草稿及元件以單層 HtmlEncode 保存，不再透過會先額外解碼的 StringHandler.HtmlEncode。僅草稿變更時保留已發布 HTML／CSS／PageText，原條件更新仍以原 Html／SaveHtml 防止覆蓋編輯。不全域更改 StringHandler 或其他內容流程。
+
+新增 historical-maintenance 記憶體 executor 並綁 Supports／分派及清單：實際註冊的歷史排程退出與其他排程保留、0–3 層草稿解碼與屬性改名、影片網址／標題／按鈕／跳脫文字保留、重跑冪等、空內容、API 入列失敗／恢復、單站 Job 參數、其他站台／已完成／待處理游標保留。新 fixture 不連 SQL、不提交真實工作、不執行資料回填；本次未執行，不能宣稱 SQL 更新或權限管線通過。新增 historical-maintenance-sql 內部人工規格涵蓋四筆草稿、已發布內容保留、樂觀並行、HTTP 登入／防偽／站台隔離、分散鎖及預算後續跑；不綁假 executor、不計自動通過數。
+
+僅完成靜態來源、JSON、引用與 diff 檢查。未 build、test、bundle、Migration、連 DB、執行排程或操作 IIS。無 schema 或前端產物變更。使用者可在根目錄手動 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"，可能還原相依、寫 bin／obj，耗時依環境且可能超過 30 秒；啟動後才會套用排程註冊調整。先在隔離 SQL 環境驗收，再由使用者依原部署流程套用，重新跑唯讀 HTML 候選查詢；尚未確認四筆資料修復，不自動取消 HTML 補修。
+
+## 2026-12-04 啟動後排程註冊與 SQL 暫時失敗恢復
+
+移除 Program.cs 在 app.Run 前直接解析 BackgroundJobService 並呼叫 InitializeJobs 的流程，改註冊 RecurringJobInitializationService。背景服務等待 ApplicationStarted，回呼只發出訊號，不執行 SQL；網站啟動後才在受保護的委派內建立 scope、解析服務與註冊排程，解析或註冊失敗均記錄完整例外而不向 Host 傳遞。既有 BackgroundService 例外政策維持不變。
+
+每輪最多三次：第一次立即執行，失敗後隔 5 秒、30 秒重試；第三次失敗記錄 Error，等待 5 分鐘再開始下一輪。成功記錄 Information 並結束初始化服務，不持續重註冊。InitializeJobs 保留原固定 ID、排程、停用移除規則及金流開關，部分成功後可重新 AddOrUpdate／RemoveIfExists，不直接執行業務工作。註冊未完成時不宣稱排程全部正常；既有已保存排程仍由 Hangfire 管理。
+
+停止網站會取消啟動訊號與重試間隔的等待，不再發起下一次註冊。已進行中的同步 Hangfire／SQL 呼叫仍受原連線與命令逾時控制，不能宣稱可即刻中斷。此變更只隔離排程註冊例外，不保證 SQL 中斷時其他啟動相依、Hangfire 本身或需要 DB 的頁面正常。
+
+新增 SystemDiagnostics.Backoffice.recurring-job-initialization，綁定 sandbox/recurring-job-initialization 並加入 Supports 白名單及分派，實作真實重試控制流程的記憶體斷言：啟動前不執行、成功一次即停止、前四次失敗後第五次成功、5 秒／30 秒／5 分鐘間隔與下一輪、Warning／Error／成功日誌、延後等待與啟動前取消。替身不連 SQL、不提交排程、不實際等待，不等於 IIS／SQL 故障恢復通過。執行器已實作但本次未執行。
+
+新增 recurring-job-startup-recovery 內部人工規格，要求獨立 AP／SQL 測試環境阻擋及恢復測試連線，檢查程序啟動、失敗日誌、無須 IIS 重啟即可補註冊、固定 ID、部分成功重試、停用規則與關站；不將需要 DB 的頁面可用性當作本修改承諾。未綁 executor、不計自動通過數；真實 SQL 及 IIS 驗收未執行。
+
+僅做靜態來源、JSON、executor 綁定與 diff 檢查；未執行 build、test、bundle、Migration、DB 或 IIS 操作。無 schema／前端資產變更，不需 Migration／bundle。使用者可於根目錄手動 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"，確認新 hosted service 與診斷執行器編譯；可能還原相依、寫入 bin／obj，耗時依環境且可能超過 30 秒。編譯啟動後可於後台功能測試執行新增記憶體案例，真實恢復驗收另在隔離環境完成。
+
+## 2026-12-04 背景流量工作死結風險修正
+
+依 stdout 的 SQL 1205 確認 UserHabitsWorking.HabitCollection 與 RemoteDailyStatisticsWorking.AggregateDate 各自成為死結犧牲者；沒有 deadlock graph，不能斷言兩者互鎖或將登入逾時歸因於死結。
+
+行為整理原先一次更新所有 TimeOnPage=0 的列，改為以起始最大 Id 固定範圍、按 Id 每批最多 500 筆更新，略過已不完整列，實際寫入時重驗停留時間及狀態。保持原本零停留列（含未處理及已完成）標記不完整的結果，避免重複寫入與較大單筆更新交易；加入 Hangfire 同方法不並行執行限制。這個限制不會讓其他方法或前台心跳停止，也不是全資料庫互斥鎖。
+
+流量彙總改在寫入交易前，單次讀取當天必要欄位至連線專用暫存表；來源筆數、時／日／頁面彙總使用同一份資料。保留原統計規則、版本與統計／熱門度寫入原子性，失敗回滾、清理暫存表並重新拋出。暫存資料不是 SQL SNAPSHOT 隔離，也不能保證來源讀取完全不等待或不發生死結；不使用 NOLOCK／READPAST 隱藏來源。tempdb 用量與讀取耗時須在隔離 SQL 環境確認。
+
+新增 Remote.Index.background-contention 內部人工規格並補背景工作來源路徑：涵蓋跨 500 筆邊界、跳過已不完整、選取後收到心跳、起始範圍後新增流量、重複排程、與彙總／保留清理並行、兩站隔離、固定來源統計、失敗回滾及恢復重跑。此回歸必須驗證 SQL Server 真實鎖定、交易與執行計畫，記憶體替身無法判斷 deadlock；不綁虛假 executor、不納入使用者自動檢測或通過數。未執行上述案例。
+
+僅檢查來源、JSON、直接引用及 diff，未 build、test、Migration 或連 DB。本次無 schema 變更，不需新 Migration 或前端 bundle。使用者可在專案根目錄手動執行 dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"；會編譯、可能還原相依並寫入 bin／obj，耗時依本機與還原狀態，可能超過 30 秒。實際並行驗收會更新測試資料，只能由使用者在獨立測試資料庫執行，不應對客戶資料庫製造死結。
+
+為確認原始死結，請於 DB 伺服器 SSMS 的 Management → Extended Events → Sessions → system_health → package0.event_file 查看已保存的 xml_deadlock_report，依事件時間與應用程式識別核對並匯出 XML／XDL；只讀取既有紀錄，不新增 session、不重跑寫入 SQL。須核對事件顯示時區，既有檔案可能已輪替，沒有事件不等於未發生。
+
 ## 2026-12-03 MVC bundle 增量處理與設定集中
 
 scriptMappings 的有效契約為原檔複製，與 scripts 的合併／壓縮流程分開。保留來源的 BOM、換行及全部位元組，不編譯、不合併、不壓縮、不做文字轉換；完整來源與輸出內容相同才略過。本節取代先前移除 BOM 的處理建議，避免以修改套件格式消除 Git 差異。已有產物若曾被壓縮或移除 BOM，使用者下一次執行資產流程時會恢復成套件原檔；相依未更新、輸出未變時後續執行不重寫。一般 JavaScript bundle 快取包含來源內容、設定、套件 manifest／lock file、開發／正式模式及生成的全域資料，並核對輸出內容。快取僅於使用者建置時寫入 obj/gulp-script-cache.json。非 mappings 的 CSS／LESS bundle 維持重建以保留圖片與字型處理。

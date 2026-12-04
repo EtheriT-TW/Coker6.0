@@ -42,6 +42,8 @@ public static partial class BackofficeSandboxChecks
         ["sandbox/public-commerce/bonus"] = "SystemDiagnostics.Functions",
         ["sandbox/public-commerce/payment"] = "SystemDiagnostics.Functions",
         ["sandbox/diagnostics-background"] = "SystemDiagnostics.Backoffice",
+        ["sandbox/recurring-job-initialization"] = "SystemDiagnostics.Backoffice",
+        ["sandbox/historical-maintenance"] = "SystemDiagnostics.Backoffice",
         ["sandbox/product-core"] = "ProductManagement.ProductList",
         ["sandbox/product-stock"] = "ProductManagement.ProductList",
         ["sandbox/product-prices"] = "ProductManagement.ProductList",
@@ -82,6 +84,7 @@ public static partial class BackofficeSandboxChecks
         , ["sandbox/mail-envelope"] = "StoreSettings.SMTPSettings"
         , ["sandbox/file-recycle"] = "FileManagement.Index"
         , ["sandbox/file-path"] = "FileManagement.Index"
+        , ["sandbox/file-purge-missing-root"] = "FileManagement.Index"
         , ["sandbox/site-crawl-state"] = "Page.Index"
         , ["sandbox/site-crawl-reimport"] = "Page.Index"
         , ["sandbox/site-crawl-conflicts"] = "Page.Index"
@@ -116,6 +119,8 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/public-diagnostics": await PublicDiagnosticsRegression(sandbox); break;
             case "sandbox/public-functions": await PublicFunctionsRegression(sandbox); break;
             case "sandbox/diagnostics-background": await DiagnosticsBackgroundRegression(sandbox); break;
+            case "sandbox/recurring-job-initialization": await RecurringJobInitializationRegression(token); break;
+            case "sandbox/historical-maintenance": await HistoricalMaintenance(sandbox); break;
             case "sandbox/product-core": await ProductCore(sandbox); break;
             case "sandbox/product-stock": await ProductStock(sandbox); break;
             case "sandbox/product-prices": await ProductPrices(sandbox); break;
@@ -156,6 +161,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/mail-envelope": await MailEnvelope(sandbox); break;
             case "sandbox/file-recycle": await FileRecycle(sandbox); break;
             case "sandbox/file-path": FilePathBoundary(sandbox); break;
+            case "sandbox/file-purge-missing-root": await FilePurgeMissingRoot(sandbox); break;
             case "sandbox/site-crawl-state": await SiteCrawlState(sandbox, token); break;
             case "sandbox/site-crawl-reimport": SiteCrawlReimportRules(); break;
             case "sandbox/site-crawl-conflicts": await SiteCrawlConflicts(sandbox, token); break;

@@ -960,6 +960,7 @@ namespace EtheriT.Coker.Application.Article
                     {
                         var sanitized = await EnsureArticleDisplayContentSanitizedAsync(articl);
                         result.Id = (int)articl.Id;
+                        result.NoIndex = !articl.Visible;
                         result.Title = articl.Title;
                         result.Description = articl.Description;
                         result.Html = stringHandler.HtmlEncode(sanitized.Html);

@@ -62,6 +62,7 @@ namespace EtheriT.Coker.Application.StoreSet
             var result = from g in db.StoreSetGroup.Where(e => !e.IsDeleted && StoreSetGroupId.Contains(e.Id))
                          select new StoreSetGroupOutputDto
                          {
+                             Id = g.Id,
                              Image = g.Image,
                              Description = g.Description!,
                              Title = g.Title,
@@ -88,7 +89,8 @@ namespace EtheriT.Coker.Application.StoreSet
                          };
             if (result != null)
             {
-                output.storeGroups = mapper.Map<List<StoreSetGroupOutputDto>>(result);
+                var groups = await result.ToListAsync();
+                output.storeGroups = groups.OrderBy(group => StoreSetGroupId.IndexOf(group.Id)).ToList();
                 output.Success = true;
             }
             else output.Message = "資料為空";

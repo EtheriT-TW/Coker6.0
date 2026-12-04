@@ -102,6 +102,17 @@
                     </div>
                 </div>
             </div>
+            <div class="menu-editor-form__link-settings mb-3">
+                <div class="menu-editor-toggle menu-editor-toggle--group mb-2" data-menu-toggle data-icon-on="search_off" data-icon-off="search">
+                    <span id="NoIndexLabel" class="menu-editor-toggle__label">禁止此頁搜尋收錄</span>
+                    <input type="hidden" name="noIndex" id="noIndex" class="item-menu" value="false">
+                    <button type="button" class="menu-editor-toggle__button" aria-labelledby="NoIndexLabel NoIndexState">
+                        <i class="material-symbols-outlined" data-menu-toggle-icon aria-hidden="true">search</i>
+                        <span id="NoIndexState" data-menu-toggle-state>否</span>
+                    </button>
+                </div>
+                <div class="memo mb-3">訪客仍可透過網址瀏覽。全站禁止收錄時，此頁也會禁止收錄；此設定不連動文章、商品或子頁，也不影響外部連結的目的網站。</div>
+            </div>
             <div id="LinkSettingsBlock" class="menu-editor-form__link-settings mb-3">
                 <div class="menu-editor-form__link-settings-header">
                     <div class="menu-editor-form__link-settings-title">

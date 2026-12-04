@@ -419,6 +419,7 @@
       "action": "ProductList",
       "title": "商品列表",
       "sources": [
+        "Diagnostics/BackofficeSandboxSearchIndexChecks.cs",
         "Controllers/ProductManagementController.cs",
         "Views/ProductManagement/ProductList.cshtml",
         "Controllers/api/ProductController.cs",
@@ -429,6 +430,14 @@
         "bundles.json"
       ],
       "cases": [
+        {
+          "id": "ProductManagement.ProductList.search-indexing",
+          "title": "商品顯示狀態與搜尋收錄",
+          "steps": "在獨立記憶體站台建立商品，以實際前台服務依序驗證不顯示、顯示、下架與跨站讀取，同步比對 sitemap；全程使用私有暫存目錄，不連客戶資料庫。 將實際前台服務回傳的 NoIndex 送入 Public 共用頁面規則，驗證隱藏、恢復顯示及全站禁止覆蓋顯示狀態。",
+          "expected": "不顯示時保留直接網址內容並回傳 NoIndex，不列 sitemap；顯示後取消內容 NoIndex 並列入 sitemap；下架不回傳內容且移出 sitemap，跨站不取得內容。全站開關仍可覆蓋允許收錄狀態。不代表 SQL 或瀏覽器通過，尚未執行。 隱藏時產生 noindex, follow；恢復顯示且全站開放時不產生禁止收錄指示，全站禁止時仍產生 noindex。個別文章與商品不逐筆加入 robots.txt。僅服務與共用規則斷言，不代表 HTML／HTTP 已驗證。",
+          "mode": "isolated",
+          "executor": "sandbox/product-indexing"
+        },
         {
           "id": "ProductManagement.ProductList.sandbox-product-scope",
           "title": "跨站商品修改與刪除保護",
@@ -1042,8 +1051,8 @@
         {
           "id": "Page.Index.menu",
           "title": "選單新增、修改與類型",
-          "steps": "新增測試選單，調整名稱、頁面類型及連結後重開。",
-          "expected": "各類型欄位與連結保存正確。",
+          "steps": "環境：隔離測試站、具選單編輯權限的帳號及可丟棄的測試資料。更新 MVC 資產後停用瀏覽器快取並重新載入，新增測試選單，調整名稱、頁面類型及連結後儲存重開；確認側欄開關與對應欄位顯示，再取消一次編輯。前端快取命中重建後重複操作，另以無編輯權限帳號確認不可儲存。 新增及編輯時切換「禁止此頁搜尋收錄」，取消編輯再重開，保存後核對一般頁與首頁的 HTML robots／X-Robots-Tag 及 sitemap；全站禁止時再取消單頁禁止。",
+          "expected": "各類型欄位與連結保存正確，取消不改資料，無權限不能寫入。CokerCore 共用功能與獨立的 MenuEditorForm.min.js 均可初始化，沒有重複事件或未定義錯誤；Network 沒有相關腳本 404，Console 沒有新增 JavaScript 錯誤。此為人工瀏覽器驗收，未綁 executor，不列自動通過數。 選單收錄開關預設關閉，取消不保存，保存重開值一致；禁止頁不在 sitemap 且公開回應 noindex；全站禁止優先，不因單頁取消而恢復收錄，導覽顯示與子頁設定不連動。",
           "mode": "isolated"
         },
         {
@@ -1515,6 +1524,7 @@
       "action": "Article",
       "title": "文章管理",
       "sources": [
+        "Diagnostics/BackofficeSandboxSearchIndexChecks.cs",
         "Controllers/ContentManagementController.cs",
         "Views/ContentManagement/Directory.cshtml",
         "Views/ContentManagement/_ArticleContent.cshtml",
@@ -1532,6 +1542,14 @@
         "Diagnostics/BackofficeReadOnlyChecks.cs"
       ],
       "cases": [
+        {
+          "id": "ContentManagement.Article.search-indexing",
+          "title": "文章顯示狀態與搜尋收錄",
+          "steps": "在獨立記憶體站台建立文章，以實際前台服務依序驗證不顯示、顯示、下架與跨站讀取，同步比對 sitemap；全程使用私有暫存目錄，不連客戶資料庫。 將實際前台服務回傳的 NoIndex 送入 Public 共用頁面規則，驗證隱藏、恢復顯示及全站禁止覆蓋顯示狀態。",
+          "expected": "不顯示時保留直接網址內容並回傳 NoIndex，不列 sitemap；顯示後取消內容 NoIndex 並列入 sitemap；下架不回傳內容且移出 sitemap，跨站不取得內容。全站開關仍可覆蓋允許收錄狀態。不代表 SQL 或瀏覽器通過，尚未執行。 隱藏時產生 noindex, follow；恢復顯示且全站開放時不產生禁止收錄指示，全站禁止時仍產生 noindex。個別文章與商品不逐筆加入 robots.txt。僅服務與共用規則斷言，不代表 HTML／HTTP 已驗證。",
+          "mode": "isolated",
+          "executor": "sandbox/article-indexing"
+        },
         {
           "id": "ContentManagement.Article.responsive-list-browser",
           "title": "文章列表窄版排版與列操作",
@@ -3644,7 +3662,7 @@
           "id": "SystemManagement.Index.address-display-language",
           "title": "國家與行政區名稱顯示",
           "steps": "在測試環境取得新相依並更新 MVC／Platform 資產，開啟國家選單核對德國、比利時等名稱；選中國，檢查 Hainan／Chongqing 選項顯示海南省／重慶市，再測日本、美國及台灣。選擇並保存重開，對照送出值與原資料；另測自訂／缺譯名名稱與國家草稿切換。 回歸確認黑龍江省正確顯示；產生資產時須明確合併 zh 與 zh_Hant，中文行政區資料不完整應失敗，不可產生全英文的空翻譯表。",
-          "expected": "兩端國家及行政區優先使用同一份繁體中文顯示名稱，台灣維持原中文。翻譯只改顯示文字、不改 option value，保存仍使用原 canonical 值；缺譯名或未知原文保留，不猜測、不清空舊資料。需實際 bundle／瀏覽器驗收，未綁 executor，不列自動清單或通過數。",
+          "expected": "兩端國家及行政區優先使用同一份繁體中文顯示名稱，台灣維持原中文。翻譯只改顯示文字、不改 option value，保存仍使用原 canonical 值；缺譯名或未知原文保留，不猜測、不清空舊資料。MVC 首次建置、未變更快取命中及開發／正式模式切換後，CokerAddressDisplayNames 均先於地址模組就緒，國家與行政區選項及搜尋正常，沒有未定義或重複初始化錯誤。需實際 bundle／瀏覽器驗收，未綁 executor，不列自動清單或通過數。",
           "mode": "review"
         }
       ]
@@ -3766,11 +3784,27 @@
       "action": "SEO",
       "title": "SEO 設定",
       "sources": [
+        "Diagnostics/BackofficeSandboxSearchIndexChecks.cs",
         "Controllers/SystemManagementController.cs",
         "Views/SystemManagement/SEO.cshtml",
         "Diagnostics/BackofficeObjectChecks.cs"
       ],
       "cases": [
+        {
+          "id": "SystemManagement.SEO.search-indexing-browser",
+          "title": "搜尋收錄開關與前台回應驗收",
+          "steps": "於隔離測試站，以可編輯及唯讀帳號操作全站勾選、取消、保存、重開；切換主站與語系子站。設定一般頁與首頁禁止收錄，測試子頁、別名及外部跳轉；切換文章／商品顯示及下架。逐一比對公開網址的 HTML robots、X-Robots-Tag 與 sitemap，另測會員限制、404 及嵌入文章。 核對獨立「搜尋引擎收錄」區塊、Google 區沒有重複開關；在獨立區勾選及取消後保存重開。 套用重新產生的單一 Migration 後，核對群組為搜尋引擎收錄、Google、CDN，開關勾選／取消保存後比對 Public noindex 與 sitemap。 確認設定的站台為 Public WebConfig:SiteId 主站；保存後停用瀏覽器快取，以 GET／HEAD 請求 /robots.txt，核對 no-store／no-cache 與 Allow／Disallow 切換。另模擬設定讀取失敗及開放狀態 DefaultUrl 無效時回傳 503。",
+          "expected": "授權編輯可保存，唯讀與跨站寫入不得改值；全站禁止涵蓋本站首頁、頁面、文章與商品，各子站獨立。文章／商品不顯示仍可直接瀏覽且 noindex，下架不提供內容。選單設定不連動子頁、文章、商品或外部目的網址；僅單頁禁止收錄或內容不公開時從 sitemap 排除；全站開關不改變 sitemap。robots.txt 依 Public 主站全站開關回傳 Allow／Disallow，工具頁既有規則保持；既有搜尋結果不宣稱立即移除。人工規格無 executor，不列自動通過數，尚未執行。 分區調整沿用原設定鍵與值，保存不影響其他設定，沒有重複欄位或讀值／送出事件。 比對全站開關啟用／關閉前後 sitemap 網址相同，且頁面收錄指示依開關改變。 主站啟用時 robots.txt 回傳 Disallow: /，涵蓋該網域所有路徑；關閉後恢復 Allow: / 與 Sitemap 宣告。sitemap 本身不因全站開關改變；子站個別 noindex 保留，主站 Disallow: / 的範圍包含子站路徑。設定讀取失敗回傳 503，未使用失敗結果放行；開放時仍驗證 DefaultUrl。既有爬蟲自己的快取不宣稱可立即清除。",
+          "mode": "external"
+        },
+        {
+          "id": "SystemManagement.SEO.search-indexing",
+          "title": "全站與頁面搜尋收錄一致性",
+          "steps": "在獨立記憶體站台驗證 SEO 群組歸屬／順序、預設允許收錄與開關保存重開；設定單頁禁止收錄並保留舊選單快取，確認單頁仍從 sitemap 排除。記錄全站開關啟用前的 sitemap，再依序啟用主站、主子站全部啟用、關閉主站，逐次比對所有網址與最後修改時間。確認新群組批次讀值、跨站選單拒絕讀取及工具頁規則。 以已保存的主站開關值呼叫與 Public 共用的 robots 內容產生器，驗證啟用與關閉兩種完整文字。 使用實際選單服務的 NoIndex 驗證公開頁面指示為 noindex, follow。",
+          "expected": "全站開關只改變頁面的收錄指示，不改變 sitemap 的網址或最後修改時間；主站與子站全部禁止收錄時，原本可列出的網址仍保留。單頁禁止收錄、隱藏、下架等內容自身的篩選規則保持。開關保存值及新群組讀值一致、站台隔離正確。僅使用獨立 InMemory／暫存目錄；不代表 SQL、HTTP 或瀏覽器通過，尚未執行。 啟用回傳 User-agent: * 與 Disallow: / 並省略 Sitemap 宣告；關閉恢復 Allow: / 與原 Sitemap URL。此為共用產生器的記憶體斷言，不代表實際 HTTP 已通過。",
+          "mode": "isolated",
+          "executor": "sandbox/search-indexing"
+        },
         {
           "id": "SystemManagement.SEO.object-seo",
           "title": "SEO設定欄位查詢",
@@ -3782,8 +3816,8 @@
         {
           "id": "SystemManagement.SEO.load",
           "title": "SEO 欄位載入",
-          "steps": "開啟設定並比對測試站既有欄位。",
-          "expected": "欄位與設定值完整載入。",
+          "steps": "開啟設定並比對測試站既有欄位。 確認「搜尋引擎收錄」為獨立卡片，位於 Google 與 CDN 設定之前。",
+          "expected": "欄位與設定值完整載入。 「禁止全站搜尋收錄」只出現一次，位於獨立的搜尋引擎收錄區，不混入 Google 設定；既有 Google 與 CDN 欄位完整。",
           "mode": "review"
         },
         {

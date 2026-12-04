@@ -927,6 +927,7 @@ namespace EtheriT.Coker.Application
                     {
                         var sanitized = await EnsureMenuDisplayContentSanitizedAsync(menu);
                         mapper.Map(menu, result);
+                        result.NoIndex = menu.NoIndex || !menu.Visible;
                         result.Html = stringHandler.HtmlEncode(sanitized.Html);
                         result.Css = sanitized.Css;
                         result.LastModificationTime = null;

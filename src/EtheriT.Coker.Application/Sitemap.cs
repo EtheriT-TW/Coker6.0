@@ -1,5 +1,6 @@
 ﻿using EtheriT.Coker.Application.Dto;
 using EtheriT.Coker.Application.Shared;
+using EtheriT.Coker.Application.Shared.Common;
 using EtheriT.Coker.Application.Shared.Dto.enumType;
 using EtheriT.Coker.Application.Shared.Dto.enumType.WebsiteCache;
 using EtheriT.Coker.Application.Shared.Dto.Webs;
@@ -19,16 +20,6 @@ namespace EtheriT.Coker.Application
 {
     public class Sitemap : ISitemap
     {
-        private static readonly HashSet<string> NoIndexMenuRoutes = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "search",
-            "demosearch",
-            "columnarsearch",
-            "shoppingcar",
-            "member",
-            "favorites",
-            "productdemo"
-        };
         private readonly CokerDbContext db;
         private readonly LoginUserData loginUserData;
         private readonly long siteId;
@@ -45,6 +36,7 @@ namespace EtheriT.Coker.Application
                 .Select(e => new WebSiteOrgNameDto { Id = e.Id, OrgName = e.OrgName, Level = e.Level }).ToList();
         }
         public async Task<Urlset> GetUrlsetAsync() {
+            // 全站收錄開關不改變網站地圖；僅依內容本身的公開／單頁收錄狀態篩選。
             SiteMapDto Sitemap = new SiteMapDto();
             foreach (var site in webSites) {
                 var header = await db.JsonObjects.Where(e => e.CacheKey == WebsiteCacheKeys.Menu).Where(e => e.FK_WebsiteId == site.Id).FirstOrDefaultAsync();
@@ -58,14 +50,29 @@ namespace EtheriT.Coker.Application
         }
         private async Task<Urlset> GetUrlsetAsync(SiteMapDto Maps) {
             Urlset urlset = new Urlset();
+            // 快取提供樹狀結構及內容資訊；收錄資格讀取目前設定，避免舊快取重新列出禁止收錄頁。
+            var siteIds = webSites.Select(site => site.Id).ToList();
+            var menuStates = await db.WebMenus.AsNoTracking()
+                .Where(menu => siteIds.Contains(menu.FK_WebsiteId))
+                .Select(menu => new { menu.Id, menu.FK_WebsiteId, menu.PageType, menu.RouterName,
+                    menu.Visible, menu.RemovedFromShelves, menu.IsDeleted, menu.NoIndex })
+                .ToListAsync();
+            var indexableMenus = menuStates.Where(menu =>
+                SearchIndexRules.CanIndex(menu.Visible, menu.RemovedFromShelves, menu.IsDeleted, menu.NoIndex)
+                && SearchIndexRules.UtilityDirective(menu.RouterName) == null).Select(menu => menu.Id).ToHashSet();
             foreach (var site in webSites)
             {
+                var home = menuStates.Where(menu => menu.FK_WebsiteId == site.Id
+                    && menu.PageType == EtheriT.Coker.Application.Shared.Dto.enumType.WebMenu.PageTypeEnum.首頁
+                    && menu.Visible && !menu.IsDeleted && !menu.RemovedFromShelves)
+                    .OrderBy(menu => menu.Id).FirstOrDefault();
+                if (home != null && !indexableMenus.Contains(home.Id)) continue;
                 urlset.Urls.Add(new UrlDto
                 {
                     loc = BuildHomeUrl(site)
                 });
             }
-            setWebMenuUrl(Maps.Maps, urlset.Urls);
+            setWebMenuUrl(Maps.Maps, urlset.Urls, indexableMenus);
             await setArticleUrl(urlset.Urls);
             await setProductUrl(urlset.Urls);
             await setTechnicalCertificateUrl(urlset.Urls);
@@ -78,7 +85,7 @@ namespace EtheriT.Coker.Application
                 ? $"{normalizedSiteUrl}/"
                 : $"{normalizedSiteUrl}/{(site.OrgName ?? string.Empty).Trim('/')}";
         }
-        private void setWebMenuUrl(List<MenuItemDto> Maps, List<UrlDto> Urls) {
+        private void setWebMenuUrl(List<MenuItemDto> Maps, List<UrlDto> Urls, HashSet<long> indexableMenus) {
             if (Maps == null || !Maps.Any()) return;
             string orgName;
             Maps.ForEach(map =>
@@ -87,7 +94,8 @@ namespace EtheriT.Coker.Application
                 {
                     if (map.hasContan &&
                         !string.Equals(map.RouterName, "home", StringComparison.OrdinalIgnoreCase) &&
-                        !NoIndexMenuRoutes.Contains(map.RouterName))
+                        indexableMenus.Contains(map.Id) &&
+                        SearchIndexRules.UtilityDirective(map.RouterName) == null)
                     {
                         orgName = webSites.Find(e => e.Id == map.FK_WebsiteId)?.OrgName??"";
                         Urls.Add(new UrlDto
@@ -96,7 +104,7 @@ namespace EtheriT.Coker.Application
                             lastmod = FormatLastModified(map.LastModificationTime ?? map.CreationTime)
                         });
                     }
-                    if (map.Children!=null && map.Children.Any()) setWebMenuUrl(map.Children, Urls);
+                    if (map.Children!=null && map.Children.Any()) setWebMenuUrl(map.Children, Urls, indexableMenus);
                 }
             });
             return;

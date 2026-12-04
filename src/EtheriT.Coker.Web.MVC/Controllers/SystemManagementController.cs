@@ -1,5 +1,6 @@
 ﻿using EtheriT.Coker.Application;
 using EtheriT.Coker.Application.StoreSet;
+using EtheriT.Coker.Application.Shared.Common;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using EtheriT.Coker.Web.MVC.Extensions;
@@ -38,7 +39,7 @@ namespace EtheriT.Coker.Web.MVC.Controllers
 
         public async Task<IActionResult> SEO()
         {
-            var response = await _storeSetAppService.getAll(new List<long> { 1, 8 });
+            var response = await _storeSetAppService.getAll(new List<long> { SearchIndexRules.SiteSettingGroupId, 1, 8 });
             response.StoreSetGroupId = 1;
             ViewData["Title"] = "SEO";
             ViewData["PageHeading"] = "SEO設定";

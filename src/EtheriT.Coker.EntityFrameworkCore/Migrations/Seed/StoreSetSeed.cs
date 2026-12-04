@@ -12,6 +12,11 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations.Seed
             modelBuilder.Entity<StoreSetGroup>().HasData(
                 new StoreSetGroup
                 {
+                    Id = 10, Title = "搜尋引擎收錄", Image = "", Description = "管理本站頁面的搜尋引擎收錄設定",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSetGroup
+                {
                     Id = 9, Title = "AI 設定", Image = "", Description = "設定本站 AI 輔助功能與服務供應商",
                     CreatorUserId = 1, CreationTime = new DateTime(2026, 11, 17, 0, 0, 0, DateTimeKind.Local)
                 },
@@ -90,6 +95,13 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations.Seed
                 }
             );
             modelBuilder.Entity<StoreSet>().HasData(
+                new StoreSet
+                {
+                    Id = 41, key = "SiteNoIndex", name = "禁止全站搜尋收錄", FK_StoreSetGroupId = 10,
+                    type = SeoSetDataTypeEnum.checkBox, DefaultValue = "false", maxlength = 5, pattern = "", jobID = "S000",
+                    memo = "啟用後，本站公開頁面將禁止搜尋引擎收錄；網站地圖仍依內容本身的顯示與單頁收錄設定產生。訪客仍可透過網址瀏覽，既有搜尋結果不會立即消失。各語系子站需分別設定。",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Local)
+                },
                 new StoreSet
                 {
                     Id = 36, key = "AiEnabled", name = "啟用 AI 輔助", FK_StoreSetGroupId = 9,
@@ -647,6 +659,11 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations.Seed
                 }
             );
             modelBuilder.Entity<storeSetItem>().HasData(
+                new storeSetItem
+                {
+                    Id = 37, Key = "true", Value = "禁止全站搜尋收錄", FK_StoreSetId = 41,
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Local)
+                },
                 new storeSetItem
                 {
                     Id = 33, Key = "self", Value = "系統預設 AI", FK_StoreSetId = 37, IsDefault = true,

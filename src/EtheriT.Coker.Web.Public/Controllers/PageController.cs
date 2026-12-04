@@ -7,6 +7,7 @@ using EtheriT.Coker.Application.Dto;
 using EtheriT.Coker.Application.Permissions;
 using EtheriT.Coker.Application.Search;
 using EtheriT.Coker.Application.Shared.Advertise;
+using EtheriT.Coker.Application.Shared.Common;
 using EtheriT.Coker.Application.Shared.Article;
 using EtheriT.Coker.Application.Shared.BonusManagement;
 using EtheriT.Coker.Application.Shared.Currency;
@@ -228,8 +229,11 @@ namespace EtheriT.Coker.Web.Public.Controllers
             var enterAds = (List<AdvertiseDisplayDto>)(await advertiseAppService.GetDisplay(defaultData.Id, 1, 1)).Value!;
             // 原本 JSON 轉換會略過 EditorHtml；前台顯示不需要保留編輯器來源內容。
             foreach (var ad in enterAds) ad.EditorHtml = null;
-            var settings = await storeSetAppService.GetValuesByGroupsAsync(siteId, new long[] { 1, 2, 5, 7 }, new long[] { 7 });
+            var settings = await storeSetAppService.GetValuesByGroupsAsync(siteId,
+                new long[] { 1, 2, 5, 7, SearchIndexRules.SiteSettingGroupId }, new long[] { 7 });
             var SEO = settings[1];
+            var siteNoIndex = SearchIndexRules.SiteNoIndex(settings[SearchIndexRules.SiteSettingGroupId].storeSetDetails?
+                .Find(e => e.key == SearchIndexRules.SiteSettingKey)?.value);
             var SystemSet = settings[5];
             var MemberSet = settings[7];
             var GA4 = SEO.storeSetDetails?.Find(e => e.key == "GA4");
@@ -981,7 +985,10 @@ namespace EtheriT.Coker.Web.Public.Controllers
             ViewData["Locale"] = model.locale;
             ViewData["HtmlLocale"] = NormalizeStructuredDataLocale(model.locale);
             ViewData["PageView"] = model.PageData.PageView;
-            ViewData["Robots"] = ResolveRobotsDirective(model.PageData.PageView, view);
+            ViewData["Robots"] = SearchIndexRules.PageDirective(
+                siteNoIndex, model.PageData.NoIndex, model.PageData.PageView, view);
+            if (ViewData["Robots"] is string robotsDirective)
+                Response.Headers["X-Robots-Tag"] = robotsDirective;
             ViewData["Id"] = model.PageData.Id;
             ViewData["bodyClass"] = model.option?.ToLower() == "home" ? model.option.ToLower() : "page";
             var nonce = HttpContext.Items["CSPNonce"] as string;
@@ -1017,25 +1024,6 @@ namespace EtheriT.Coker.Web.Public.Controllers
                 default:
                     return View(view, model);
             }
-        }
-
-        private static string? ResolveRobotsDirective(string? pageView, string? view)
-        {
-            if (string.Equals(pageView, "Search", StringComparison.OrdinalIgnoreCase))
-            {
-                return "noindex, follow";
-            }
-
-            var normalizedView = (view ?? string.Empty)
-                .Replace('\\', '/')
-                .Split('/', StringSplitOptions.RemoveEmptyEntries)
-                .LastOrDefault();
-            return normalizedView?.ToLowerInvariant() switch
-            {
-                "search" or "custsearch" or "columnarsearch" => "noindex, follow",
-                "shoppingcar" or "member" or "favorites" or "productdemo" => "noindex, nofollow",
-                _ => null
-            };
         }
 
         private static Dictionary<string, object?> BuildProductStructuredData(

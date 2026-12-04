@@ -1,5 +1,6 @@
 using EtheriT.Coker.Application;
 using EtheriT.Coker.Application.Shared.Dashboard;
+using EtheriT.Coker.Application.Shared.Common;
 using EtheriT.Coker.Application.Shared.Dto.Order;
 using EtheriT.Coker.Application.Shared.Dto.enumType.ThirdParty;
 using EtheriT.Coker.Application.Shared.Order;
@@ -73,7 +74,7 @@ public static class BackofficeObjectChecks
         {
             var groups = executor switch
             {
-                "object/seo" => new List<long> { 1, 8 }, "object/shop-settings" => new List<long> { 2 },
+                "object/seo" => new List<long> { SearchIndexRules.SiteSettingGroupId, 1, 8 }, "object/shop-settings" => new List<long> { 2 },
                 "object/smtp-settings" => new List<long> { 3 }, _ => new List<long> { 7 }
             };
             var value = await services.GetRequiredService<IStoreSetAppService>().getAll(groups);

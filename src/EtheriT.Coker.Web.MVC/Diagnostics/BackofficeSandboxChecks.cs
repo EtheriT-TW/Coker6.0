@@ -27,6 +27,9 @@ public static partial class BackofficeSandboxChecks
     private static readonly IReadOnlyDictionary<string, string> Pages = new Dictionary<string, string>
     {
         ["sandbox/diagnostics-history"] = "SystemDiagnostics.Backoffice",
+        ["sandbox/search-indexing"] = "SystemManagement.SEO",
+        ["sandbox/article-indexing"] = "ContentManagement.Article",
+        ["sandbox/product-indexing"] = "ProductManagement.ProductList",
         ["sandbox/ai-settings"] = "SystemManagement.AiSettings",
         ["sandbox/company-address"] = "SystemManagement.Index",
         ["sandbox/ai-provider-contracts"] = "SystemManagement.AiSettings",
@@ -103,6 +106,9 @@ public static partial class BackofficeSandboxChecks
         switch (executor)
         {
             case "sandbox/company-address": CompanyAddressContracts(mapper); break;
+            case "sandbox/search-indexing": await SearchIndexing(sandbox); break;
+            case "sandbox/article-indexing": await ArticleIndexing(sandbox); break;
+            case "sandbox/product-indexing": await ProductIndexing(sandbox); break;
             case "sandbox/ai-settings": await AiSettingsIsolation(sandbox); break;
             case "sandbox/ai-provider-contracts": await AiProviderContracts(sandbox); break;
             case "sandbox/diagnostics-history": await DiagnosticsHistory(sandbox); break;

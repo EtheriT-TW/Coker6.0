@@ -12,11 +12,13 @@ namespace EtheriT.Coker.Application
 {
     /// <summary>
     /// 前台「下載圖片」：jpg/png/gif 直接給；avif/webp/heic/bmp 轉成 JPG（有透明度轉 PNG）。
-    /// 轉好的檔案放快取資料夾，命中時更新修改時間，由前台 ImageDownloadCacheCleaner 清掉久未下載的檔案。
+    /// 轉好的檔案放該站 upload 目錄下的 temp/ImageDownloadCache（temp 會被未追蹤檔案登記略過，不會寫進 FileUploads），
+    /// 命中時更新修改時間，由前台 ImageDownloadCacheCleaner 清掉久未下載的檔案。
     /// </summary>
     public class ImageDownloadAppService : IImageDownloadAppService
     {
-        public const string DefaultCacheFolderName = "Coker-ImageDownloadCache";
+        public const string CacheFolderName = "ImageDownloadCache";
+        private const string UploadTempFolderName = "temp";
         private const int JpegQuality = 90;
         private const int MaxConcurrentConversions = 2;
 
@@ -43,12 +45,9 @@ namespace EtheriT.Coker.Application
             this.logger = logger;
         }
 
-        public static string GetCacheDirectory(IConfiguration configuration, long siteId)
+        public static string GetCacheDirectory(string siteUploadRoot)
         {
-            var root = configuration.GetValue<string>("ImageDownload:CachePath");
-            if (string.IsNullOrWhiteSpace(root))
-                root = Path.Combine(Path.GetTempPath(), DefaultCacheFolderName);
-            return Path.Combine(root, siteId.ToString());
+            return Path.Combine(siteUploadRoot, UploadTempFolderName, CacheFolderName);
         }
 
         public async Task<ImageDownloadResultDto> PrepareAsync(string? imagePath, CancellationToken token)
@@ -77,7 +76,7 @@ namespace EtheriT.Coker.Application
                 if (PassThroughExtensions.Contains(sourceExtension))
                     return Ok(sourcePath, GetContentType(sourceExtension), baseName + sourceExtension);
 
-                var convertedPath = await GetOrConvertAsync(siteId, sourcePath, token);
+                var convertedPath = await GetOrConvertAsync(orgName, sourcePath, token);
                 var convertedExtension = Path.GetExtension(convertedPath);
                 return Ok(convertedPath, GetContentType(convertedExtension), baseName + convertedExtension);
             }
@@ -146,9 +145,9 @@ namespace EtheriT.Coker.Application
             return value.Trim();
         }
 
-        private async Task<string> GetOrConvertAsync(long siteId, string sourcePath, CancellationToken token)
+        private async Task<string> GetOrConvertAsync(string orgName, string sourcePath, CancellationToken token)
         {
-            var cacheDirectory = GetCacheDirectory(configuration, siteId);
+            var cacheDirectory = GetCacheDirectory(uploadPathResolver.GetRootPath(orgName));
             var cacheKey = CreateCacheKey(new FileInfo(sourcePath));
 
             var cached = FindCached(cacheDirectory, cacheKey);

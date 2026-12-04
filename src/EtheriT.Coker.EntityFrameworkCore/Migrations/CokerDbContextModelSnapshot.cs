@@ -7947,6 +7947,22 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                     b.HasData(
                         new
                         {
+                            Id = 41L,
+                            CreationTime = new DateTime(2026, 12, 3, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "false",
+                            FK_StoreSetGroupId = 10L,
+                            IsDeleted = false,
+                            jobID = "S000",
+                            key = "SiteNoIndex",
+                            maxlength = 5,
+                            memo = "啟用後，本站公開頁面將禁止搜尋引擎收錄，並從網站地圖移除；訪客仍可透過網址瀏覽，既有搜尋結果不會立即消失。各語系子站需分別設定。",
+                            name = "禁止全站搜尋收錄",
+                            pattern = "",
+                            type = 4
+                        },
+                        new
+                        {
                             Id = 36L,
                             CreationTime = new DateTime(2026, 11, 17, 0, 0, 0, 0, DateTimeKind.Local),
                             CreatorUserId = 1L,
@@ -8662,6 +8678,16 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                     b.ToTable("StoreSetGroup");
 
                     b.HasData(
+                        new
+                        {
+                            Id = 10L,
+                            CreationTime = new DateTime(2026, 12, 3, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            Description = "管理本站頁面的搜尋引擎收錄設定",
+                            Image = "",
+                            IsDeleted = false,
+                            Title = "搜尋引擎收錄"
+                        },
                         new
                         {
                             Id = 9L,
@@ -10019,6 +10045,9 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
 
+                    b.Property<bool>("NoIndex")
+                        .HasColumnType("bit");
+
                     b.Property<long?>("OverImgId")
                         .HasColumnType("bigint");
 
@@ -10499,6 +10528,17 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                     b.ToTable("StoreSetItems");
 
                     b.HasData(
+                        new
+                        {
+                            Id = 37L,
+                            CreationTime = new DateTime(2026, 12, 3, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            FK_StoreSetId = 41L,
+                            IsDefault = false,
+                            IsDeleted = false,
+                            Key = "true",
+                            Value = "禁止全站搜尋收錄"
+                        },
                         new
                         {
                             Id = 33L,

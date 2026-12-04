@@ -23,6 +23,7 @@ namespace EtheriT.Coker.Application.Shared.Dto.WebMenu
         public int? Popular { get; set; }
         public bool PopularVisible { get; set; }
         public bool RemovedFromShelves { get; set; }
+        public bool NoIndex { get; set; }
         public bool VisibleHeader { get; set; }
         public bool VisibleFooter { get; set; }
         public bool VisibleTitle { get; set; }

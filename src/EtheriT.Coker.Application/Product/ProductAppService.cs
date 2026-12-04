@@ -2582,6 +2582,7 @@ namespace EtheriT.Coker.Application.Product
                     {
                         var sanitized = await EnsureProductDisplayContentSanitizedAsync(prod);
                         result.Id = (int)prod.Id;
+                        result.NoIndex = !prod.Visible;
                         result.Title = prod.Title;
                         result.Description = BuildProductSeoDescription(prod);
                         var images = await fileUploadAppService.getImgFiles(new FileGetImgInputDto { Sid = prod.Id, Type = (int)FileBindTypeEnum.產品, Size = 1 });

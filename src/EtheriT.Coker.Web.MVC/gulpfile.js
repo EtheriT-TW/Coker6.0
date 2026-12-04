@@ -1,6 +1,8 @@
 ﻿var gulp = require('gulp');
 var path = require('path');
 var fs = require('fs');
+var crypto = require('node:crypto');
+var { Readable } = require('node:stream');
 var merge = require("merge-stream");
 var globby = require('globby');
 
@@ -15,11 +17,33 @@ var url = require("postcss-url");
 var bundleConfig = require(path.resolve(__dirname, 'bundles.json')); var production = false;
 const { watch } = require('gulp');
 const { Transform } = require('node:stream');
-const { createDisplayNames } = require('../EtheriT.Coker.Application.Shared/Company/AddressDisplayNames.cjs');
-let addressDisplayNames;
 
 var styleEntries = {};
 var scriptEntries = {};
+var scriptBundleOptions = {};
+var scriptMappingEntries = {};
+var scriptCachePath = path.join(__dirname, 'obj/gulp-script-cache.json');
+var scriptCache = {};
+try {
+	scriptCache = JSON.parse(fs.readFileSync(scriptCachePath, 'utf8'));
+	if (!scriptCache || Array.isArray(scriptCache) || typeof scriptCache !== 'object') scriptCache = {};
+} catch (error) {
+	if (error.code !== 'ENOENT') console.warn('Gulp script cache will be rebuilt:', error.message);
+}
+
+function fileDigest(file) {
+	return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+
+function completedStream() {
+	return Readable.from([], { objectMode: true });
+}
+
+// Build configuration is fixed for the lifetime of this gulp process.
+var scriptCacheConfig = [__filename, path.join(__dirname, 'bundles.json')]
+	.concat(['package.json', 'yarn.lock', 'package-lock.json'].map(function (name) {
+		return path.join(__dirname, name);
+	})).map(function (file) { return fs.existsSync(file) ? fileDigest(file) : null; });
 
 var viewScripts = globby.sync([
 	'./wwwroot/lib/Coker*/**/*.js',
@@ -57,15 +81,21 @@ function processInputDefinition(input) {
 }
 
 function fillScriptBundles() {
+	var bundledInputs = new Set();
 	// User defined bundles
 	for (var k = 0; k < bundleConfig.scripts.length; k++) {
 		var scriptBundle = bundleConfig.scripts[k];
 		checkBundleItem(scriptBundle);
 		scriptEntries[scriptBundle.output] = globby.sync(processInputDefinition(scriptBundle.input), { noext: true });
+		scriptBundleOptions[scriptBundle.output] = scriptBundle;
+		for (var input of scriptEntries[scriptBundle.output]) bundledInputs.add(path.resolve(input));
 	}
 
 	// View scripts
 	for (var i = 0; i < viewScripts.length; i++) {
+		// Explicit bundles own their inputs; only unbundled page scripts get
+		// individual outputs (including standalone files in a bundled folder).
+		if (bundledInputs.has(path.resolve(__dirname, viewScripts[i]))) continue;
 		var viewScriptName = viewScripts[i].replace('./wwwroot/', '');
 		scriptEntries[viewScriptName.replace('.js', '.min.js')] = [path.resolve(__dirname, viewScripts[i])];
 	}
@@ -106,7 +136,7 @@ function fillScriptMappings() {
 		var inputFilesToBeCopied = globby.sync(processInputDefinition(scriptBundle.input), { noext: true });
 		for (var j = 0; j < inputFilesToBeCopied.length; j++) {
 			var outputFileName = path.join(scriptBundle.outputFolder, getFileNameFromPath(inputFilesToBeCopied[j]));
-			scriptEntries[outputFileName] = [inputFilesToBeCopied[j]];
+			scriptMappingEntries[outputFileName] = inputFilesToBeCopied[j];
 		}
 	}
 }
@@ -122,14 +152,34 @@ function createScriptBundles() {
 	return tasks;
 }
 
+function createScriptPrefix(script) {
+	var globals = scriptBundleOptions[script]?.globals || {};
+	return Object.keys(globals).map(function (name) {
+		var definition = globals[name];
+		var generator = require(path.resolve(__dirname, definition.module))[definition.export];
+		return 'globalThis[' + JSON.stringify(name) + '] = ' + JSON.stringify(generator(__dirname)) + ';\n';
+	}).join('');
+}
+
 function createScriptBundle(script) {
 	var bundleName = getFileNameFromPath(script);
 	var bundlePath = getPathWithoutFileNameFromPath(script);
+	var outputPath = path.join(__dirname, 'wwwroot', script);
+	// Generated values participate in the same cache key as ordinary inputs.
+	var prefix = createScriptPrefix(script);
+	var cacheKey = JSON.stringify({
+		production: production,
+		config: scriptCacheConfig,
+		prefix: crypto.createHash('sha256').update(prefix).digest('hex'),
+		inputs: scriptEntries[script].map(function (file) { return [file, fileDigest(file)]; })
+	});
+	var cached = scriptCache[script];
+	if (cached && cached.key === cacheKey && fs.existsSync(outputPath) && cached.output === fileDigest(outputPath)) {
+		return completedStream();
+	}
 
 	var stream = gulp.src(scriptEntries[script]);
-	if (bundleName === 'CokerCore.min.js') {
-		addressDisplayNames ||= createDisplayNames(__dirname);
-		const prefix = 'globalThis.CokerAddressDisplayNames = ' + JSON.stringify(addressDisplayNames) + ';\n';
+	if (prefix) {
 		let first = true;
 		stream = stream.pipe(new Transform({ objectMode: true, transform(file, encoding, callback) {
 			if (first && file.isBuffer()) {
@@ -144,8 +194,29 @@ function createScriptBundle(script) {
 			.pipe(uglify());
 	}
 
-	return stream.pipe(concat(bundleName))
+	var result = stream.pipe(concat(bundleName))
 		.pipe(gulp.dest('wwwroot/' + bundlePath));
+	result.on('end', function () {
+		scriptCache[script] = { key: cacheKey, output: fileDigest(outputPath) };
+		fs.mkdirSync(path.dirname(scriptCachePath), { recursive: true });
+		fs.writeFileSync(scriptCachePath, JSON.stringify(scriptCache));
+	});
+	return result;
+}
+
+function createScriptMappings() {
+	return Object.keys(scriptMappingEntries).map(createScriptMapping);
+}
+
+function createScriptMapping(output) {
+	var source = scriptMappingEntries[output];
+	var destination = path.join(__dirname, 'wwwroot', output);
+	// Mappings copy the original bytes, including BOMs and line endings.
+	// They never enter the bundle, minification or text conversion pipelines.
+	if (fs.existsSync(destination) && fileDigest(source) === fileDigest(destination)) {
+		return completedStream();
+	}
+	return gulp.src(source, { removeBOM: false }).pipe(gulp.dest(path.dirname(destination)));
 }
 
 function createStyleBundles() {
@@ -222,6 +293,11 @@ function findMatchingElements(path, array) {
 
 
 function watchScriptEntries() {
+	for (const output of Object.keys(scriptMappingEntries)) {
+		watch(scriptMappingEntries[output]).on('change', function () {
+			createScriptMapping(output).resume();
+		});
+	}
 	for (var script in scriptEntries) {
 		var watcher = watch(scriptEntries[script]);
 
@@ -265,24 +341,27 @@ function build() {
 
 	var scriptTasks = createScriptBundles();
 	var styleTasks = createStyleBundles();
+	var mappingTasks = createScriptMappings();
 
-	return merge(scriptTasks.concat(styleTasks));
+	return merge(scriptTasks.concat(styleTasks, mappingTasks));
 }
 
 function buildDev() {
+	production = false;
 	fillScriptBundles();
 	fillStyleBundles();
 	fillScriptMappings();
 
 	var scriptTasks = createScriptBundles();
 	var styleTasks = createStyleBundles();
+	var mappingTasks = createScriptMappings();
 
 	watchScriptEntries();
 	watchStyleEntries();
 
 	console.log('Bundles are being created, please wait...');
 
-	return merge(scriptTasks.concat(styleTasks));
+	return merge(scriptTasks.concat(styleTasks, mappingTasks));
 }
 
 function checkBundleItem(bundleItem) {

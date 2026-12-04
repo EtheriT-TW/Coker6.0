@@ -20,6 +20,7 @@ namespace EtheriT.Coker.Core.Models
         [StringLength(50)]
         public string? icon { get; set; }
         public bool Visible { get; set; }
+        public bool NoIndex { get; set; }
         public int SerNO { get; set; } = 500;
         public int Popular { get; set; } = 0;
         public bool PopularVisible { get; set; } = true;

@@ -22,6 +22,7 @@ namespace EtheriT.Coker.Application.Dto
         public string? IconUrl { get; set; }
         public string? IconImage { get; set; }
         public bool Visible { get; set; }
+        public bool NoIndex { get; set; }
         public int SerNO { get; set; }
         public int Popular { get; set; }
         public bool PopularVisible { get; set; }

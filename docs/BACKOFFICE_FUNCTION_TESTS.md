@@ -1,3 +1,19 @@
+## 2026-12-03 MVC bundle 增量處理與設定集中
+
+scriptMappings 的有效契約為原檔複製，與 scripts 的合併／壓縮流程分開。保留來源的 BOM、換行及全部位元組，不編譯、不合併、不壓縮、不做文字轉換；完整來源與輸出內容相同才略過。本節取代先前移除 BOM 的處理建議，避免以修改套件格式消除 Git 差異。已有產物若曾被壓縮或移除 BOM，使用者下一次執行資產流程時會恢復成套件原檔；相依未更新、輸出未變時後續執行不重寫。一般 JavaScript bundle 快取包含來源內容、設定、套件 manifest／lock file、開發／正式模式及生成的全域資料，並核對輸出內容。快取僅於使用者建置時寫入 obj/gulp-script-cache.json。非 mappings 的 CSS／LESS bundle 維持重建以保留圖片與字型處理。
+
+內部人工驗收：於開發副本選取有 BOM 的 CSS、原始／壓縮 JS 及其他 mapping 資產，執行既有資產流程後逐一核對輸出與對應套件來源位元組相同；未改來源再次執行，mapping 輸出內容及最後寫入時間保持不變。來源內容更新或輸出遺失時才複製。此為建置流程驗收，沒有新增後台業務案例或自動 executor，未執行、不計通過數；發布 Git 舊基準的差異不能代替兩次產物內容／寫入時間比較。
+
+bundles.json 的 globals 宣告資料產生器；Gulp 不再依 CokerCore.min.js 檔名分支或排除其快取。生成的地址字典參與快取判斷；已列入明確 bundle 的來源不再另產生個別 min.js，但 MenuEditorForm.js 等未被 bundle 收錄的獨立頁面腳本仍正常產生。不刪除既有產物。
+
+更新既有 Page.Index.menu 與 SystemManagement.Index.address-display-language 人工驗收規格，保留 ID、不綁 executor、不列使用者自動檢測或通過數。驗收需隔離測試站與權限帳號，涵蓋獨立選單表單初始化、編輯／取消／保存重開、無權限拒絕，以及首次建置／快取命中／模式切換後的地址字典、中文選項與搜尋。
+
+使用者可在 MVC 目錄手動執行 npm run build，連續兩次核對耗時、未變更 JavaScript 產物不重寫；再於開發副本修改一支來源確認相應 bundle 更新，移除一個測試輸出確認重建。npm run create-bundles 可驗證開發監看及修改後更新，再停止監看並執行 npm run build 核對正式模式重建。這些命令會執行 Yarn，可能連網還原相依、修改 lock file、產生多個資產與 obj 快取；create-bundles 持續監看，耗時依環境。本次不執行這些流程，也不刪除產物。
+
+瀏覽器須停用快取並重新載入，實際操作網站地圖編輯、列表搜尋／排序／分頁、公司地址搜尋、報表檢視器／設計器（有啟用才測）、彈窗、圖示及輪播；不可只看 HTTP 200。核對 Console 無新增錯誤、Network 無缺檔、報表工具列／參數／換頁及版面樣式正常。資料寫入僅由使用者在隔離測試站手動驗收，外部寄送／金流／物流不屬本次測試。
+
+僅完成來源、JSON 與 JavaScript 語法及 diff 靜態檢查；未執行功能案例、build、bundle 或瀏覽器驗收。使用者提供的 50 秒／5.57 秒僅為前一版建置計時，不能作為本輪功能通過證據。
+
 ## 2026-12-02 Platform 地址搜尋選取同步修正
 
 CompanyAddressEditor.vue 的搜尋 directive 原先在 v-model mounted／updated 寫入 select 選取值之前刷新，可能顯示預設不指定／不選擇，與台灣地址欄位不一致。改為明確傳入各欄模型值，於 nextTick 等待 Vue 完成選項與選取更新後同步顯示；元件卸載後不刷新，不觸發 change 或清除地址。三個搜尋選單共用此流程。
@@ -1208,3 +1224,105 @@ ArticleManager 在保存成功後，有候選才顯示「文章已儲存／已�
 修正 BackofficeSandboxArticleCleanupChecks 與 BackofficeSandboxInlineImageChecks 的 15 處 long → int 隱含指派。Article Entity.Id 為 long，但既有 ArticleSaveContenDto.Id 與 SearchIDDto.Id 為 int；呼叫 SaveConten／ImportConten／GetConten 時改用 checked((int)entity.Id)，沿用現有目錄隔離案例的做法，避免靜默截斷。不變更正式 DTO、Entity 或資料庫欄位；RecycleUnusedImages 的 long Id 維持原樣。
 
 同步註記既有 inline-images 與 unused-image-cleanup 案例的 fixture 型別要求，保留原 ID、executor 及業務斷言，不新增自動通過數。僅靜態型別／直接引用、JSON 與 diff 檢查，未執行編譯或隔離案例，不能宣稱已編譯通過。本次不涉及前端資產，不需重新 bundle。請使用者在 Visual Studio 重新編譯 MVC；會寫入 bin/obj 並可能還原相依，耗時依環境而定。
+
+## 2026-12-03 全站、選單、文章與商品搜尋收錄
+
+StoreSetSeed 新增 SEO 群組的 SiteNoIndex 與勾選選項，預設 false；StoreSetDetail 沿用站台隔離保存。WebMenu／MenuItemDto 新增 NoIndex，選單表單提供禁止此頁搜尋收錄，沿用既有 toggle 與保存流程。這是搜尋收錄設定，公開網址仍可瀏覽；選單設定不連動子頁、文章、商品或外部跳轉目的網址，各語系子站各自設定。文章、商品前台服務依 !Visible 回傳 NoIndex，沿用既有下架／刪除拒絕讀取規則，不改列表或發布行為。
+
+SearchIndexRules 集中全站值解析、工具頁及最終 noindex 規則；PageController 同步輸出 HTML robots 與 X-Robots-Tag。Sitemap 依各站全站開關篩選首頁與全部內容，選單收錄以目前資料庫狀態覆核舊快取；文章、商品維持顯示且未下架／刪除才收錄，技術證書亦受全站開關限制。RobotsController 保持 Allow，讓搜尋引擎讀到 noindex；禁止收錄不等於存取保護或立即移除既有搜尋結果。
+
+新增 SystemManagement.SEO.search-indexing、ContentManagement.Article.search-indexing、ProductManagement.ProductList.search-indexing，分別綁 sandbox/search-indexing、sandbox/article-indexing、sandbox/product-indexing，實作 BackofficeSandboxSearchIndexChecks。使用既有獨立 InMemory／暫存目錄，驗證設定預設／保存／取消、選單保存重開／站台隔離、舊快取排除、主子站 sitemap 隔離、工具頁與全站優先，以及文章／商品顯示、隱藏、下架、跨站與 sitemap 同步。另新增 search-indexing-browser 人工規格，涵蓋唯讀／權限、首頁、子頁、別名／跳轉、實際 HTML／HTTP 標頭與 sitemap；未綁 executor 的人工規格不列使用者自動檢測或通過數。
+
+僅完成靜態閱讀、JSON 唯一 ID／executor 綁定與 Git diff 檢查；尚未編譯、執行隔離案例、瀏覽器或 SQL 驗證。未執行 Migration、build、test 或 bundle。保留既有文件、功能清單、bundles.json 與 gulpfile.js 修改。本次只新增 Razor 控制項，沿用現有通用 JavaScript，沒有修改 JavaScript 來源或生成資產，不需為本次變更重建 bundle。
+
+請於 Repository 根目錄手動執行（確認連線指向預期測試資料庫）：
+
+```powershell
+dotnet ef migrations add AddSearchIndexControls --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+dotnet ef database update AddSearchIndexControls --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+```
+
+第一條編譯／可能還原相依，產生 Migration、Designer、Snapshot；請先檢查生成差異只包含預期變更，再執行第二條更新資料庫 schema 與 SEO 設定種子資料。WebMenu.NoIndex 為非 nullable bool，既有資料應以 false 相容，原 Visible 不改寫；StoreSet／storeSetItem 新增 ID 41／37，須核對資料庫沒有自行使用這些 ID。未套用前不要啟用依賴新欄位的版本。兩條指令都可能較久，耗時依相依、編譯及資料庫環境而定，本次未產生或套用。
+
+建議在 Visual Studio 分別編譯 MVC 與 Public，可能還原相依並產生 bin/obj、耗時依環境；再由後台執行上述隔離檢測，並依人工規格在隔離測試站驗收。
+
+本次來源檔案對照：
+
+| 檔案 | 修改與目的 |
+| --- | --- |
+| src/EtheriT.Coker.EntityFrameworkCore/Migrations/Seed/StoreSetSeed.cs | 新增全站禁止收錄設定與勾選選項，供 MVC SEO 動態表單使用。 |
+| src/EtheriT.Coker.Core/Models/WebMenu.cs | 新增預設 false 的 NoIndex 持久欄位，保存單頁收錄選擇。 |
+| src/EtheriT.Coker.Application.Shared/Dto/WebMenu/MenuItemDto.cs | 傳遞選單 NoIndex，沿用 AutoMapper 雙向保存與讀取。 |
+| src/EtheriT.Coker.Web.MVC/Views/Shared/MenuEditor/_MenuEditorForm.cshtml | 新增單頁禁止收錄開關與範圍說明，沿用既有 toggle。 |
+| src/EtheriT.Coker.Application.Shared/Dto/WebMenu/GetFrontContenOutputDto.cs | 新增前台 NoIndex，供頁面統一輸出收錄指示。 |
+| src/EtheriT.Coker.Application/Article/ArticleAppService.cs | 不顯示文章回傳 NoIndex，保留直接網址瀏覽。 |
+| src/EtheriT.Coker.Application/Product/ProductAppService.cs | 不顯示商品回傳 NoIndex，保留直接網址瀏覽。 |
+| src/EtheriT.Coker.Application/WebMenu/WebMenuApplication.cs | 選單禁止收錄或不顯示時回傳 NoIndex。 |
+| src/EtheriT.Coker.Application.Shared/Common/SearchIndexRules.cs | 集中設定解析、公開資格與工具頁／最終 noindex 規則。 |
+| src/EtheriT.Coker.Web.Public/Controllers/PageController.cs | 讀取本站全站設定，結合內容狀態輸出 HTML robots 與 HTTP 標頭。 |
+| src/EtheriT.Coker.Application/Sitemap.cs | 篩選各站全站設定、首頁與最新選單狀態，避免與前台指示矛盾。 |
+| src/EtheriT.Coker.Web.Public/Controllers/RobotsController.cs | 補註保持爬取的原因，不以 Disallow 阻止讀到 noindex。 |
+| src/EtheriT.Coker.Web.MVC/Diagnostics/BackofficeSandboxSearchIndexChecks.cs | 新增全站／選單、文章、商品的隔離斷言與 sitemap 比對，尚未執行。 |
+| src/EtheriT.Coker.Web.MVC/Diagnostics/BackofficeSandboxChecks.cs | 綁定三個新執行器與頁面，沿用既有站台適用範圍篩選。 |
+| src/EtheriT.Coker.Web.MVC/Diagnostics/backoffice-cases.json | 登錄三個隔離案例、一個人工整合驗收，擴充既有選單人工案例並保留 ID。 |
+| docs/BACKOFFICE_FUNCTION_TESTS.md | 記錄規則、檔案範圍、Migration 指令、相容性與未執行的驗證。 |
+
+## 2026-12-03 搜尋引擎收錄獨立分區
+
+Views/SystemManagement/SEO.cshtml 將 SiteNoIndex 顯示為頁首獨立「搜尋引擎收錄」卡片，並從原 Google 群組的呈現中排除，避免暗示只對 Google 有效及重複欄位。沿用既有 StoreSet 定義、設定鍵、checkbox 選項、同一表單及 SEOSetting.min.js 載入／保存，保留已存值；不變更資料庫群組或使用者已產生的 Migration／Snapshot，不需要新 Migration 或 bundle。
+
+更新既有 SystemManagement.SEO.load 與 search-indexing-browser 人工規格：獨立卡片順序、Google 區無重複開關、既有 Google／CDN 欄位完整、開關勾選／取消保存重開與其他設定不受影響。保留 ID 與 executor；此為呈現調整，未新增自動案例或宣稱通過。僅靜態閱讀、JSON 與 diff 檢查；未編譯、執行檢測或瀏覽器驗收。請在隔離測試站重新載入 SEO 設定，核對分區與既有值，再手動驗證保存與取消。
+
+## 2026-12-03 由 Seed 群組管理搜尋引擎收錄（取代前節 View 特殊分區）
+
+修正分區來源：StoreSetSeed 新增 StoreSetGroup 10「搜尋引擎收錄」，SiteNoIndex（StoreSet ID 41、原 key 及選項不變）改隸該群組。SEO.cshtml 移除指定 key 的額外卡片與排除分支，恢復通用群組呈現。SystemManagementController.SEO 明確查詢群組 10、1、8；StoreSetGroupOutputDto 新增 Id，StoreSetAppService.getAll 依呼叫者的群組順序輸出，讓顯示順序與資料查詢一致，不在 View 特判設定項目。SearchIndexRules 宣告群組常數，Public PageController 的批次讀取包含新群組，從新群組解析 SiteNoIndex；sitemap 仍依相同 key 讀取，保存流程與 StoreSetDetail 不變。
+
+BackofficeObjectChecks 同步 SEO 群組範圍；BackofficeSandboxSearchIndexChecks 加入群組歸屬／順序、Google 群組不含此項及新群組批次讀值斷言。backoffice-cases.json 更新原 search-indexing 及 search-indexing-browser 的步驟與預期結果，保留 ID／executor，不新增通過數。上述隔離斷言及瀏覽器驗收尚未執行；僅檢查來源、直接引用、JSON 與 Git diff。沒有修改 JavaScript 或生成資產，不需 bundle。
+
+使用者已表示刪除原 Migration，因此本輪不新增第二支搬移 Migration；由使用者依目前完整原始碼重新產生單一 AddSearchIndexControls。Codex 不修改 Migration／Designer／Snapshot，也不執行建立或套用命令。
+
+```powershell
+dotnet ef migrations add AddSearchIndexControls --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+dotnet ef database update AddSearchIndexControls --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+```
+
+請先檢查生成結果涵蓋 WebMenu.NoIndex、搜尋引擎收錄群組 10、SiteNoIndex 歸屬群組 10 與勾選選項；依目前 Snapshot／資料庫基準決定新增或更新資料，既有設定項目 ID／key 及站台值保持。新增群組 ID 10 須與既有自訂群組不衝突。建立命令可能編譯／還原相依並產生 Migration／Designer／Snapshot，套用命令修改資料庫 schema／種子資料，可能耗時較長且依環境而定；本輪均未執行。重新產生前，Migration 檔案與 Snapshot 基準須一致。驗收請在測試環境保存開關、重開 SEO、比對 Public HTML robots／HTTP 標頭與 sitemap，並確認 Google／CDN 既有設定保持。
+
+## 2026-12-03 全站收錄開關與 sitemap 解耦（取代先前全站排除規則）
+
+Sitemap.cs 移除 IStoreSetAppService 相依與 SiteNoIndex 讀取，固定依已配置的主站／子站產生網站地圖，不因全站禁止收錄排除站台或清空 sitemap。保留原有內容層級篩選：單頁 NoIndex／Visible／上下架、文章商品顯示及下架／刪除、技術證書有效期間，以及工具頁排除。Public 的全站 noindex 與 robots.txt 回應不在本次變更中改寫；RobotsController 僅修正註解，避免暗示全站開關會影響 sitemap。
+
+BackofficeSandboxSearchIndexChecks 移除 sitemap 建構時的設定服務參數，將原本主站消失／全站清空的斷言改為比較全站啟用前、主站啟用、主子站全部啟用、主站關閉時的完整網址與 lastmod，相同內容狀態下必須完全一致。既有單頁、文章與商品自身狀態篩選的斷言仍保留。backoffice-cases.json 更新原 SystemManagement.SEO.search-indexing 與 search-indexing-browser 的步驟／預期，保留 ID 及 executor，不新增通過數。尚未執行上述隔離案例。
+
+StoreSetSeed.cs 修正 SiteNoIndex.memo，移除「並從網站地圖移除」，明確說明 sitemap 依內容自身設定產生；不改開關 ID、key、群組或站台保存值。本次行為修正不涉及 schema 變更，無須為程式行為本身新增欄位；已套用種子資料的資料庫，說明文字不會因修改 Seed 原始碼自行更新。Codex 未修改既有 Migration／Designer／Snapshot，也未執行任何資料庫命令。
+
+若要更新已套用種子的站台說明，建議由使用者於根目錄產生並檢查僅更新 memo 的 Migration（尚未套用的開發版本可依原流程重新產生單一 AddSearchIndexControls，須與 Snapshot 基準一致）：
+
+```powershell
+dotnet ef migrations add UpdateSearchIndexDescription --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+dotnet ef database update UpdateSearchIndexDescription --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+```
+
+建立命令可能編譯／還原相依並產生 Migration／Designer／Snapshot；套用命令更新目標資料庫種子說明，預期不改 schema 或站台值。若生成其他變更，先檢查來源與目前基準，不直接套用。耗時依編譯、套件及資料庫環境，可能較久。本次均未執行。
+
+修改檔案：Application/Sitemap.cs（解除全站設定相依）、Web.Public/Controllers/RobotsController.cs（註解）、EntityFrameworkCore/Migrations/Seed/StoreSetSeed.cs（設定說明）、MVC/Diagnostics/BackofficeSandboxSearchIndexChecks.cs（回歸斷言）、MVC/Diagnostics/backoffice-cases.json（案例規格）及本文件。僅靜態閱讀、直接引用、JSON／案例 ID／executor 綁定與 Git diff 檢查；未編譯、執行測試、bundle、Migration 或實際 HTTP／瀏覽器驗收。沒有 JavaScript 來源變更，不需要重新 bundle。
+
+人工驗收：在隔離測試站記錄 sitemap 的 loc／lastmod，勾選並保存全站禁止收錄後重新讀取，確認內容未變、首頁及已公開文章／商品仍列出；關閉開關再比對。另切換單頁禁止收錄、文章／商品不顯示／下架，確認仍依原內容規則排除；檢查頁面的 noindex 仍依全站或內容設定輸出。清單登錄與靜態檢查不代表上述驗收通過。
+
+## 2026-12-03 全站開關正式連動 robots.txt（取代先前固定 Allow 行為）
+
+Web.Public/Controllers/RobotsController.cs 注入既有 IStoreSetAppService，依 Public WebConfig:SiteId 主站讀取 SiteNoIndex。啟用時回傳 User-agent: * 與 Disallow: /，省略 Sitemap 宣告；關閉時維持 Allow: / 與原 DefaultUrl 建立的 Sitemap 宣告。讀取設定失敗或開放時 DefaultUrl 無效回傳 503。將原 3600 秒公開快取改為 NoStore／None，避免新回應繼續快取舊開關；先前瀏覽器／代理及搜尋引擎既有快取不保證立即清除，人工驗收需強制重新整理或停用快取。
+
+Application.Shared/Common/SearchIndexRules.cs 新增共用 RobotsContent，MVC/Diagnostics/BackofficeSandboxSearchIndexChecks.cs 在既有 sandbox/search-indexing 中依實際保存／讀回的開關值斷言完整 Allow／Disallow 文字與 Sitemap 宣告的有無。MVC/Diagnostics/backoffice-cases.json 更新同一隔離案例與人工 search-indexing-browser：GET／HEAD 回應、快取標頭、主站身分、讀取失敗／無效 URL，以及 sitemap 內容不因開關改變。保留原案例 ID／executor，未新增自動通過數。這些斷言僅共用文字產生器，不冒充實際 Controller／HTTP 驗證；尚未執行。
+
+robots.txt 位於網域根目錄，主站 Disallow: / 涵蓋該網域所有路徑（含語系子站），不能將它描述為只影響主站路徑。子站個別的頁面 noindex 仍由既有站台設定處理。Sitemap.cs 不讀取全站開關，其內容自身篩選保持；不因停止宣告 Sitemap 而關閉 /sitemap.xml。禁止爬取不保證已收錄網址立即消失，也可能使爬蟲無法再讀到頁面 noindex。
+
+本輪只修改上述四個原始碼／清單檔及本文件，不變更 Entity、Seed、Migration、Designer、Snapshot 或 generated assets；不需新的 Migration 或 bundle。僅來源／直接引用、JSON 唯一 ID、快取／分支與 diff 靜態檢查；未編譯、執行檢測、存取實際 HTTP 或操作資料庫。請使用者在 Visual Studio 編譯並重新啟動 Public，可能還原相依並產生 bin/obj，耗時依環境；確認已勾選並保存 Public 主站設定後，以 Ctrl+F5 重讀 /robots.txt，預期 Disallow: /。再手動取消保存，應恢復 Allow: / 與 Sitemap 宣告，同時比較 /sitemap.xml 內容不變。
+
+## 2026-12-03 文章、商品與選單單頁收錄規則確認
+
+本輪確認 ArticleAppService.GetFrontConten 與 ProductAppService.GetFrontConten 已依 !Visible 回傳 NoIndex，WebMenuApplication.GetFrontConten 已依 NoIndex／!Visible 回傳，PageController 透過 SearchIndexRules.PageDirective 同時指定 HTML robots 與 X-Robots-Tag，Shared/_Layout.cshtml 輸出 meta。未發現文章漏接，不另行修改已完成的正式功能。
+
+修改 MVC/Diagnostics/BackofficeSandboxSearchIndexChecks.cs，補強實際文章、商品、選單服務回傳值到共用頁面收錄規則的斷言：隱藏／單頁禁止為 noindex, follow；文章商品恢復顯示且全站開放時取消單頁禁止；全站禁止仍覆蓋已顯示內容。保留原隱藏／上架／下架／跨站及 sitemap 斷言。MVC/Diagnostics/backoffice-cases.json 同步更新原文章、商品與 SEO 收錄案例的步驟／預期，保留 ID／executor，不新增通過數。個別內容不逐筆加入 robots.txt，robots 僅維持全站開關控制；sitemap 與全站開關保持獨立。
+
+本輪只修改上述隔離執行器、功能清單及本文件。僅靜態閱讀、JSON／唯一 ID、直接引用及 diff 檢查，尚未執行隔離案例、編譯、HTTP 或瀏覽器驗收，不宣稱文章實際頁面已通過。沒有正式功能、資料庫或前端來源變更，不需 Migration／bundle。使用者請於測試站分別將文章與商品不顯示，確認直接網址的 meta robots 及 X-Robots-Tag 為 noindex, follow，sitemap 不列該網址；恢復顯示且全站開放後確認取消禁止、網址回到 sitemap。選單禁止收錄另做同樣確認；robots.txt 不增加個別文章／商品規則。若要執行新增隔離斷言，需由使用者在 Visual Studio 重新編譯 MVC（可能還原相依與產生 bin/obj，耗時依環境），再於對應站台適用的後台功能檢測執行。

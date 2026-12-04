@@ -11,6 +11,12 @@
     },
     {
       "output": "/js/CokerCore.min.js",
+      "globals": {
+        "CokerAddressDisplayNames": {
+          "module": "../EtheriT.Coker.Application.Shared/Company/AddressDisplayNames.cjs",
+          "export": "createDisplayNames"
+        }
+      },
       "input": [
         "wwwroot/js/CokerCore/Initialize.js",
         "wwwroot/js/CokerCore/Default.js",

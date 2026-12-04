@@ -777,6 +777,29 @@ i.fa-chevron-right {
     height: calc(50px * 2 / 3);
 }
 
+/* 有滑鼠的寬螢幕：左右箭頭平常隱藏，滑到主圖才出現；觸控裝置與 768 以下維持原行為 */
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+    #Product .btn_swiper_prev_product,
+    #Product .btn_swiper_next_product {
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity .2s ease;
+    }
+
+    #Product > .image > .container-fluid:hover > .btn_swiper_prev_product,
+    #Product > .image > .container-fluid:hover > .btn_swiper_next_product,
+    #Product .btn_swiper_prev_product:focus-visible,
+    #Product .btn_swiper_next_product:focus-visible {
+        opacity: .5;
+        pointer-events: auto;
+    }
+
+        #Product > .image > .container-fluid:hover > .btn_swiper_prev_product:hover,
+        #Product > .image > .container-fluid:hover > .btn_swiper_next_product:hover {
+            opacity: .8;
+        }
+}
+
 /* Product - Content */
 #Product > .content > .describe {
     color: var(--gray-text);

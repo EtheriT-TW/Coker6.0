@@ -52,7 +52,8 @@ public sealed class DbAiMemoryStore(IServiceScopeFactory scopes) : IAiMemoryStor
         current.SourceHash = Fingerprint("SourceHash");
         current.RuntimeHash = Fingerprint("RuntimeHash");
         current.SchemaVersion = root.TryGetProperty("Schema", out var schema) && schema.ValueKind == JsonValueKind.Number && schema.TryGetInt32(out var version) ? version : 1;
-        current.State = scope.Category == "reply-locale" ? "preference" : "source-analysis";
+        current.State = scope.Category is "reply-locale" or "conversation-style" or "personal-style" or "system-style" ? "preference" :
+            scope.Category == "execution-log" ? "observation" : "source-analysis";
         current.Version = checked(current.Version + 1);
         current.ConcurrencyToken = Guid.NewGuid();
         current.UpdatedAtUtc = now;

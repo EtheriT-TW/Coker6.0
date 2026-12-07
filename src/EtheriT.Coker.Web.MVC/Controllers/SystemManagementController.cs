@@ -32,7 +32,7 @@ namespace EtheriT.Coker.Web.MVC.Controllers
         {
             if (!HttpContext.GetPermission().CanVisble) return Forbid();
             Response.Headers.CacheControl = "no-store";
-            ViewData["Title"] = "AI 設定";
+            ViewData["Title"] = "AiSettings";
             ViewData["CanEditAiSettings"] = HttpContext.GetPermission().CanUpdate;
             return View();
         }

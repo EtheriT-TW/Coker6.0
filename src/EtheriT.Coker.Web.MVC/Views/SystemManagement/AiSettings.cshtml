@@ -28,10 +28,11 @@
                         <input id="AiEnabled" class="form-check-input" type="checkbox" role="switch" disabled aria-describedby="AiEnabledHelp">
                         <label class="form-check-label fw-bold" for="AiEnabled">啟用 AI 輔助</label>
                     </div>
-                    <p id="AiEnabledHelp" class="text-secondary mb-0">預設關閉。開放後，使用者仍需具備 AI 輔助權限與目前頁面的編輯權限。</p>
+                    <p id="AiEnabledHelp" class="text-secondary mb-0">後台聊天室使用下方獨立的「啟用後台 AI 助理」，不受此開關影響。</p>
                 </div>
             </section>
 
+            @await Html.PartialAsync("_AssistantStyle")
             <section class="card border-0 shadow-sm" aria-labelledby="AiServiceTitle">
                 <div class="card-body p-4">
                     <h2 id="AiServiceTitle" class="h5 fw-bold mb-1">AI 服務</h2>

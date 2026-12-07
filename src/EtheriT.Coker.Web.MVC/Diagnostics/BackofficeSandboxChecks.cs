@@ -31,6 +31,12 @@ public static partial class BackofficeSandboxChecks
         ["sandbox/article-indexing"] = "ContentManagement.Article",
         ["sandbox/product-indexing"] = "ProductManagement.ProductList",
         ["sandbox/ai-settings"] = "SystemManagement.AiSettings",
+        ["sandbox/ai-observation"] = "AiManagement.Memory",
+        ["sandbox/ai-activity"] = "AiManagement.Activity",
+        ["sandbox/ai-system-context"] = "AiManagement.Knowledge",
+        ["sandbox/ai-personal-preferences"] = "AiManagement.Personal",
+        ["sandbox/assistant-attachments"] = "SystemManagement.AiSettings",
+        ["sandbox/assistant-history"] = "SystemManagement.AiSettings",
         ["sandbox/company-address"] = "SystemManagement.Index",
         ["sandbox/ai-provider-contracts"] = "SystemManagement.AiSettings",
         ["sandbox/diagnostics-guards"] = "SystemDiagnostics.Backoffice",
@@ -113,6 +119,12 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/article-indexing": await ArticleIndexing(sandbox); break;
             case "sandbox/product-indexing": await ProductIndexing(sandbox); break;
             case "sandbox/ai-settings": await AiSettingsIsolation(sandbox); break;
+            case "sandbox/ai-observation": await AiObservationContracts(sandbox); break;
+            case "sandbox/ai-activity": await AiActivityContracts(sandbox); break;
+            case "sandbox/ai-system-context": AssistantSystemContextContracts(); break;
+            case "sandbox/ai-personal-preferences": await AssistantPreferenceContracts(sandbox); break;
+            case "sandbox/assistant-attachments": AssistantAttachmentContracts(); break;
+            case "sandbox/assistant-history": await AssistantHistoryContracts(sandbox); break;
             case "sandbox/ai-provider-contracts": await AiProviderContracts(sandbox); break;
             case "sandbox/diagnostics-history": await DiagnosticsHistory(sandbox); break;
             case "sandbox/diagnostics-guards": await DiagnosticsGuards(sandbox); break;

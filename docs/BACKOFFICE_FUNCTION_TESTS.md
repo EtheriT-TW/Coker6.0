@@ -1,3 +1,139 @@
+## 2026-12-07 歷史左側欄與關鍵字搜尋
+
+歷史不再覆蓋整個聊天視窗：760px以上展開260px左側欄，聊天維持440px，選取後列表保留並以aria-current／底色標示目前對話；新對話也保留桌面側欄。窄螢幕使用左側抽屜與遮罩，選取後收合；抽屜開啟時背景聊天inert、Tab循環、Escape／關閉返回焦點，變更尺寸亦更新焦點。無結果且只有一頁時隱藏分頁，刪掉末頁最後項目回前頁。
+
+新增搜尋欄：300ms延遲、Enter立即搜尋、IME選字保護、清空還原、查詢狀態及錯誤限於歷史欄。AbortController加序號保護，輸入新關鍵字、關閉、換頁均不採過期回應，不因晚到結果重開側欄。搜尋不清除聊天草稿，篩選分頁及刪除保留字詞。
+
+Conversations API新增keyword，最多100字、trim、拒絕控制字元，沿用CanChat／獨立助理開關／本站本人與到期檢查。Store在SQL Server以參數化CHARINDEX及OPENJSON比對標題、displayText與reply，再排序分頁；%_[]引號均為一般文字，不是SQL萬用符號。不比對附件Base64、檔名、文件擷取內容或JSON欄位名稱，回應只投影中繼資料。ASCII大小寫不敏感，依保存原文片段比對，目前沒有繁簡、同義詞、語意搜尋或全文索引；JSON內容搜尋仍有伺服器掃描成本，SQL效能與定序須實機驗證。InMemory分支只供隔離檢測，不以全量載入方式替代正式SQL搜尋。沒有新增Entity欄位或更改schema，不需要為本次搜尋再產生Migration；使用者已產生的AddAssistantChatHistory、Designer及Snapshot均未修改。
+
+修改檔案（相對src/EtheriT.Coker.Web.MVC）：Views/Shared/_AssistantChat.cshtml（搜尋表單、側欄、遮罩）；wwwroot/css/assistant-chat.css（桌面grid、手機抽屜、選取與查詢狀態）；wwwroot/js/AssistantChat.js（搜尋、取消過期查詢、保留左側與焦點）；Controllers/api/AssistantChatController.cs（keyword及驗證錯誤）；Services/Ai/AssistantConversationStore.cs（參數化標題／訊息搜尋）；Diagnostics/BackofficeSandboxAssistantHistoryChecks.cs（實際Store搜尋斷言）；Diagnostics/backoffice-cases.json（原assistant-history／assistant-chat-window規格）。本文件同步維護。
+
+沿原sandbox/assistant-history增加標題／使用者訊息／AI回覆、僅附件命中排除、跨站／他人／到期排除、前後空白、ASCII大小寫、引號／JSON跳脫、%_[]字面、100字及控制字元、結果不含本文／附件、22筆篩選後20＋2分頁且不重複、清空還原斷言。人工規格補左右版面、選取／新對話、空列表、慢查詢／快速輸入／關閉／中文選字、遮罩鍵盤焦點、刪除保留篩選，以及真實SQL查詢／權限／到期。保留兩項案例ID與executor；沒有增加空案例或人工通過數。尚未執行隔離案例、SQL或瀏覽器驗收，不宣稱通過。
+
+僅來源、JS語法解析、JSON／唯一ID／來源路徑與executor綁定、Git diff靜態檢查；未build、test、bundle、Migration或DB操作。
+
+使用者請在src/EtheriT.Coker.Web.MVC手動npm run create-bundles。現有precreate-bundles檢查DevExtreme授權，再執行yarn && gulp buildDev，可能下載套件、更新lock、重建大量資產並啟動監看，耗時依環境可能較長；本次不產生min檔。於Repository根目錄可手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"確認C#／Razor編譯（可能還原相依及寫bin/obj，耗時依環境）。重新啟動後驗收桌面／手機側欄及實際SQL搜尋；原AddAssistantChatHistory仍須已套用才能使用歷史功能。
+
+## 2026-12-07 AI 歷史對話、附件保存與到期清理
+
+本節取代先前「sessionStorage保存完整回合／換頁需重附圖片／沒有到期清理」規格。共用聊天新增標頭歷史圖示、最近更新排序與20筆分頁、恢復及確認刪除。新對話只切換工作中的對話，不刪除既有歷史；待送草稿另外確認。瀏覽器僅保存依本站／本人區隔的對話指標及小窗開關，不保存訊息本文／二進位附件。舊分頁資料不匯入DB，已清除歷史無法回補。恢復聊天不等於回復商品／文章／頁面資料。
+
+新增AssistantChatConversations：擁有者／站台索引、到期索引、Guid並行Token、六分鐘執行租約，以及完整回合／待完成草稿／原始附件的有界JSON aggregate。原始附件與聊天同一資料列原子保存／刪除，不存媒體庫，沒有孤立磁碟檔案。所有回合附件Base64總長最多24MiB（原始約18MiB）；既有每次檔案格式／數量／解碼及對話四圖8MiB／21則請求／64000文字限制維持。此儲存會增加DB與備份大小，不做無上限附件累積；備份副本依原備份政策保存，不宣稱立即抹除。
+
+列表、恢復、附件下載、建立、刪除及Chat均須目前站台有效AiAssistant權限及獨立後台助理開關；不以AiSettings編輯權開放聊天。寫入／刪除保留防偽與站台核對，擁有者由登入身分取得。附件下載no-store／nosniff、文件強制下載；列表不載入附件本文。Chat只接受最新一則使用者輸入，前文／圖片由後端重建，不信任瀏覽器指定的助理前文。格式、完整圖片解碼與額度通過後才保存待完成訊息；模型成功且DB完成保存才回成功。失敗保留草稿，重試取代待完成回合；已完成RequestId返回保存結果而不再次推論。多分頁舊版本／進行中租約409；刪除後的延遲完成不重建對話。未知服務故障與DB故障仍可能失敗，不宣稱分散式模型呼叫恰好一次。
+
+AssistantChatRetention預設ConversationDays=90、ExecutionDays=30、BatchSize=25、MaxBatches=20，可由伺服器同名設定區段覆寫，啟動驗證範圍。對話最後送出或完成回覆更新ExpiresAtUtc；讀取不延長，變更保留天數在下一次送出／回覆生效。到期先由查詢及附件端點排除，每日伺服器當地時間02:40由既有Hangfire穩定ID AssistantChatRetention分批刪除；使用中租約先略過，下次清理再處理。各類最多500筆／次，積壓由後續排程處理。執行metadata查詢同步排除30天前紀錄，清理只選ScopeKind=2、assistant/execution-log及其revision；站台／個人偏好、系統偏好與來源知識不納入。
+
+檔案與用途：
+
+| 檔案（相對src） | 變更 |
+| --- | --- |
+| EtheriT.Coker.Core/Models/AssistantChatConversation.cs | 獨立聊天Entity與原子附件單位。 |
+| EtheriT.Coker.EntityFrameworkCore/Configurations/AssistantChatConversationConfiguration.cs | 欄位、索引、FK Restrict與並行設定。 |
+| EtheriT.Coker.EntityFrameworkCore/EntityFrameworkCore/CokerDbContext.cs | DbSet與Mapping註冊。 |
+| EtheriT.Coker.Application.Shared/Ai/AssistantChatRetentionOptions.cs | 保留期限與分批預設。 |
+| EtheriT.Coker.Application/BackgroundJob/AssistantChatRetentionWorking.cs | 到期聊天、metadata與revision分批刪除。 |
+| EtheriT.Coker.Application/BackgroundJob/BackgroundJobService.cs | 每日排程註冊。 |
+| EtheriT.Coker.Web.MVC/Program.cs | Store／工作DI與設定驗證。 |
+| EtheriT.Coker.Web.MVC/Services/Ai/AssistantConversationStore.cs | 本站本人歷史、附件、伺服器前文、並行及重送控制。 |
+| EtheriT.Coker.Web.MVC/Services/Ai/AiObservationService.cs | 執行metadata讀取時排除到期。 |
+| EtheriT.Coker.Web.MVC/Controllers/api/AssistantChatController.cs | 歷史／附件／刪除端點及聊天保存串接。 |
+| EtheriT.Coker.Web.MVC/Views/Shared/_AssistantChat.cshtml | 歷史圖示與乾淨的浮層，期限說明放問號內。 |
+| EtheriT.Coker.Web.MVC/wwwroot/js/AssistantChat.js | 歷史分頁／恢復／刪除、伺服器指標與失敗恢復，保留IME與Enter習慣。 |
+| EtheriT.Coker.Web.MVC/wwwroot/css/assistant-chat.css | 歷史浮層與可讀列表。 |
+| EtheriT.Coker.Web.MVC/Diagnostics/BackofficeSandboxAssistantHistoryChecks.cs | 真實服務的獨立InMemory斷言，未執行。 |
+| EtheriT.Coker.Web.MVC/Diagnostics/BackofficeSandboxChecks.cs | 新executor分派。 |
+| EtheriT.Coker.Web.MVC/Diagnostics/backoffice-cases.json | 新增assistant-history與更新原assistant-chat-window人工規格。 |
+
+新增sandbox/assistant-history實際斷言：新Store實例重讀文字與原始PNG／TXT、續問取保存前文、跨站／他人讀取列表刪除拒絕、執行租約／舊版本衝突、完成請求重放與不同內容拒絕、失敗草稿重試不重複、生成中刪除不復活、到期立即隱藏、兩筆分批上限、使用中／近期保留、metadata revision清理及四類偏好／知識保留。原assistant-chat-window保留ID並更新歷史、防偽、授權／停用、跨頁、雙分頁、下載、刪除、網路中斷與UI人工規格。人工review無executor，不列自動通過數。隔離執行器未執行，不代表SQL交易／HTTP防偽／真實Hangfire／瀏覽器／模型驗證通過。
+
+僅來源閱讀、JS語法解析、清單JSON／唯一ID／來源／executor與Git diff靜態檢查；未build、test、bundle、Migration、連模型或操作資料庫，沒有清除現有資料。
+
+在Repository根目錄由使用者手動執行：
+
+```powershell
+dotnet ef migrations add AddAssistantChatHistory --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+dotnet ef database update AddAssistantChatHistory --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+```
+
+建立命令可能編譯／還原套件並產生Migration／Designer／Snapshot；先檢查生成內容以目前Snapshot為準，只包含預期新增聊天表／索引／FK（及已確認但尚未產生的其他來源差異），不要直接套用不明變更。第二條修改目前連線DB schema並可能套用前置Migration；確認測試DB與Migration基準後再執行。既有記憶不搬移、不清空；新增FK使用Restrict，刪除網站／帳號前須處理其聊天資料。兩條可能超過30秒，時間依編譯與DB環境；本次未建立／套用。
+
+於src/EtheriT.Coker.Web.MVC手動npm run create-bundles，套用AssistantChat.min.js／assistant-chat.min.css；現有流程先檢查DevExtreme授權，再yarn && gulp buildDev，可能下載套件、修改lock、大量資產並啟動監看，耗時可能較長，本次未產生min檔。完成Migration、資產與Visual Studio編譯後重啟MVC，再驗收兩段歷史／附件／續問／切站換帳號／刪除及隔離檢測。自動清理由執行中的Hangfire主機處理；停止應用期間不會清理，重啟後由排程補處理到期資料。
+
+## 2026-12-07 統一Parallel預設模型
+
+Parallel appsettings.json的DefaultModel與新增的CanvasPlannerModel均設qwen3.5:4b；OllamaOptions兩個程式預設同步。Development與launchSettings無模型覆寫，外部環境／User Secrets未改動。HTTP請求不需硬填model，使用伺服器預設；離線AssistantChatChecks補兩種預設一致斷言，未執行。保留assistant-chat-window ID並補模型回應與畫布設定人工回歸。只做來源與JSON靜態檢查，未build、test、推論、DB或Migration；需使用者重新啟動Parallel並核對回應model。
+
+## 2026-12-07 本機一般聊天思考延遲
+
+Parallel一般聊天新增GeneralThink（預設false），Ollama請求明確傳think:false，避免將推理文字生成時間誤判為模型載入。canvas-edit省略think欄位，保持原流程。離線AssistantChatChecks新增一般聊天false與畫布省略斷言，尚未執行，不計MVC通過數。原20秒錯誤來自Visual Studio HTTP用戶端，Gateway仍為5分鐘；CLI以4096 context測得成功不能證明Gateway的16384 context與不同模型耗時相同。需由使用者將測試端逾時改300秒、確認生效模型一致，再以think=false及verbose比較首次／後續呼叫的載入與生成耗時。未執行推論、build、test、bundle或資料庫操作，無Migration。Parallel需使用者手動編譯並重啟後驗收。
+
+## 2026-12-07 簡潔聊天小窗與按需說明
+
+_AssistantChat.cshtml移除常駐能力與附件限制文字，移入標頭問號的說明浮層；附件改迴紋針、新對話與送出改圖示，保留aria-label及title。CSS改圓角整合輸入區、緊湊工具列及空狀態不佔位的狀態文字；JS補說明開關、外部點擊／Escape與焦點返回、真實按鈕觸發選檔、輸入高度隨文字調整。原後端限制、資料處理與送出規則不變。保留assistant-chat-window ID並補內部人工驗收，未增加自動通過數。已靜態解析JS、JSON與檢查修改內容，未build、test、bundle、DB、模型或瀏覽器驗收；無Migration。使用者仍需在MVC目錄手動npm run create-bundles（含yarn與gulp，可能還原套件及修改大量產物與lock，耗時可能較久），更新後驗收。
+
+## 2026-12-07 聊天附件互動收尾
+
+續查12月4日的左右泡泡、繁體顯示、即時送出與附件串接，補齊前端同一對話前後回合圖片合計數量／位元組上限，避免只驗證本次選取卻在後端才拒絕；中文IME選字時Escape不關閉聊天室。更新既有assistant-chat-window內部人工規格，不新增通過數。完成JS語法解析、catalog JSON／ID／executor及OpenCC來源靜態檢查；未build、test、bundle、模型或瀏覽器驗收，未操作DB。原12月4日附件讀取與離線Gateway案例仍未執行；無schema或Migration變更。
+
+## 2026-12-04 聊天左右泡泡、送出習慣與附件
+
+AssistantChat.js／CSS／Partial改為使用者靠右、助理靠左的內容寬度泡泡；送出立刻顯示訊息及等待，失敗標示並恢復原文字／附件，完整成功回合才保存，連點與新對話執行中阻擋。Enter送出、Shift+Enter換行、composition／229及compositionend短窗口保護中文選字。模型提示強化zh-TW，前端使用專案已存在opencc-js的cn2t UMD正規化繁體（網址與程式區段保留），由bundles.json新增獨立輸出，不安裝套件、不產生min檔。
+
+AssistantAttachments在記憶體處理PNG／JPEG／WebP（對話最多四張、每張4MiB、合計8MiB、1600萬像素，檔頭檢查後完整解碼）及每次兩份UTF-8 TXT／MD／CSV（每份256KiB）、DOCX（每份2MiB，只讀word/document.xml本文）。文件合計12000字，ZIP展開／XML字元與DTD／外部實體受限制；PDF／DOC／掃描文件明示不支援，不使用磁碟暫存或網站媒體庫，不跟隨外部連結。訊息角色／圖片總數／文長沿用共用驗證，對話每則24000、總64000字，過長拒絕而不截斷。權限、站台及助理開關先檢查再做附件解碼；防偽維持。圖片只保留本頁記憶體，sessionStorage不保存Base64，換頁標記先前圖片不可再讀；文件擷取文字會留在本分頁對話。DB執行metadata不保存附件／訊息內容。
+
+Parallel同步新增AiMessage.Images與Ollama raw base64映射，HTTP圖片驗證、canvas圖片拒絕、預先api/show確認vision，純文字模型422 ImagesUnsupported且不推論。圖片成功回應附X-Assistant-Images-Contract=1，MVC缺標頭明示服務未更新，不把被忽略的圖片當成功。一般模型預設num_ctx=16384、num_predict=2048，皆為伺服器控制及啟動驗證；實際速度與容量未驗證。未修改現有DefaultModel，版控設定目前qwen2.5-coder:7b；使用者測圖需在實際生效設定選擇已下載的qwen3.5:4b等視覺模型，再重新啟動Gateway。不變更畫布的獨立模型與額度。
+
+新增sandbox/assistant-attachments實際記憶體附件fixture與斷言並綁定catalog／分派；更新舊輸入長度回歸及assistant-chat-window內部UI規格。Parallel scripts/AssistantChatChecks使用假HTTP檢查能力拒絕、圖片JSON及一般額度，不連真實模型，不計MVC通過數。新增執行器均未執行。僅JS語法、JSON／來源／綁定與diff靜態檢查；未build、test、bundle、模型、DB或瀏覽器驗收，不宣稱完整功能通過。沒有schema變更或Migration。
+
+手動更新：MVC目錄npm run create-bundles（含yarn與gulp，可能還原套件、修改lock及大量產物，可能較久）；根目錄dotnet build src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj；Parallel根目錄dotnet build src/Parallel.Gateway/Parallel.Gateway.csproj。編譯可能還原相依並寫bin/obj，耗時依環境可能超過30秒。重啟兩個Local程序後，依上述人工操作驗收，不自動執行任何命令。
+
+## 2026-12-04 系統認知頁移除重複語氣表單
+
+Knowledge.cshtml 與 NavigationProvider 的顯示名稱縮短為「系統認知」，保留AiSystemKnowledge權限鍵、Knowledge路由及平台身分檢查。移除Knowledge的跨站語氣編輯區及Controller對應ViewData，頁面只呈現系統用途與功能認識；本站語氣仍在AI設定，本人偏好仍在個人頁。此次不變更偏好儲存或解析、不刪除資料，既有SystemPreference API相容與安全檢查保留。更新platform-access-and-context內部人工規格：短名、選單定位、無重複表單、站台設定保存及平台存取。僅JSON、來源與diff靜態檢查；未build、test、bundle、DB或瀏覽器驗收。無JS／schema變更，不需新bundle或Migration。
+
+## 2026-12-04 共用助理系統認識與三層記憶
+
+新增 SystemAiKnowledge：以維護的系統用途、八個功能對象／資料關係及能力限制建立新的共用助理知識，不讀取舊 canvas source 快取。它是人工維護的功能概述，不是自動完成全部功能分析、訓練模型或檢測通過。完整功能入口依當次 NavigationProvider 的站台版本、父層開關、功能開放與使用者檢視權篩選，知識卡僅提供可用功能的說明；沒有詳細規則的入口不猜測欄位。瀏覽器只提交當前Controller／Action，後端比對授權選單，未確認者不當成目前對象，更不推測商品／文章ID。本站名稱／店家名稱／語系／介紹由後端固定本站查詢，介紹轉純文字、最多2000字。JSON為不可信參考，不可覆蓋授權規則。未加入任何業務查詢（指定紀錄）、導頁或寫入工具。
+
+選單分為平台專用系統AI知識與規則、本站AI記憶、我的AI偏好、AI設定及執行紀錄。Knowledge與SystemPreference API皆檢查IsPlatformAdministrator，不因網站同名授權而開放；系統對話預設以ScopeKind=0、assistant/system-style保存，跨站共用。個人頁及PersonalPreference API依AiPersonal檢視／編輯權保存Kind=2的本站本人assistant/personal-style；站台既有助理開關與語氣仍在Kind=1的conversation-style。偏好採本次要求、個人、本站、系統順序；站台新增inherit，個人不能開啟站台助理或擴權。兩種新保存皆防偽、站台核對、伺服器固定擁有者及Token並行保護，分類preference。
+
+Memory頁保留舊URL與AiMemory權限鍵，改名本站AI記憶，不再顯示可誤認為設定入口的店家基本資料，不納入舊來源與個人資料；Personal只列新個人偏好，不把舊畫布語系當新助手偏好。舊資料不清除，但不參與新知識。新聊天Session回傳知識版本，前端使用v2+版本+站台+本人命名空間，不沿用舊畫布時期的聊天歷史，不刪除舊瀏覽器資料。本站基本背景會送至所選模型，提示已更新；維護原始碼路徑不傳給模型。執行metadata補KnowledgeVersion／CurrentFeature，頁面區分舊紀錄與本次知識版本及操作背景。
+
+新增sandbox/ai-system-context、sandbox/ai-personal-preferences，實作並綁定授權父層／功能／檢視篩選、假頁面拒絕、背景純文字、無工具限制、穩定對象、三層偏好優先序與開關不擴權、範圍隔離、並行保護及舊資料不混入斷言。保留既有ID並更新分組及metadata白名單；平台／一般帳號與防偽、跨站、真實模型、多頁操作另列內部review，未列自動通過數。所有executor尚未執行，不宣稱SQL、HTTP、瀏覽器或模型效果通過。
+
+本輪未執行build、test、bundle、Migration、資料庫或模型呼叫。沒有schema／Entity／Seed變更，不需新Migration。使用者需於MVC目錄手動npm run create-bundles（實際包含yarn套件還原與gulp buildDev，可能下載套件、修改lock file及大量資產，耗時可能超過30秒），並於根目錄手動dotnet build src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj（可能還原相依及寫bin/obj，耗時依環境）。重新啟動後需開放AiPersonal、驗證平台專用頁與各種授權組合、三層繼承，以及商品／文章頁試問系統用途並核對執行紀錄。
+
+## 2026-12-04 區分店家偏好與系統元件知識
+
+AiManagementController.Memory 預設只顯示店家／個人偏好，另以 knowledge 分類查看來源知識；AiObservationService 在分頁前套用分類，保留原站台／本人隔離。Memory Razor 新增分類連結與原生 details，不新增JS；展開只顯示用途、有效指紋前12字、片段數及最多12個合法樣式名稱，不回傳完整來源本文。零項設定明示規則尚未整理，不暗示資料無用或要求清空。未刪除或寫入任何DB資料、不變更schema、無Migration。保留 scoped-observations executor及ID，補分類計數與安全摘要斷言、人工切換與分頁規格。僅來源、JSON及diff靜態檢查；未執行build、test、bundle、DB或瀏覽器驗收。
+
+## 2026-12-04 AI 管理子頁選單定位修正
+
+SystemManagementController.AiSettings 與 AiManagementController.Memory／Activity 原先以中文顯示名稱設定 ViewData[Title]，但 Sidebar 以 PageName 鍵判斷 active／open。改用 AiSettings／AiMemory／AiActivity，頁面標題仍經 PageTitleMap 顯示中文，保留原URL與權限設定。補三頁內部人工定位驗收：父選單展開、子選單選中與中文頁籤。新觀測功能預設停用須由網站權限開放，無資料庫schema或Seed變更，不需新增Migration。僅靜態來源、JSON及diff檢查；未編譯、執行檢測、bundle、Migration或寫入DB。本次無JS變更。
+
+## 2026-12-04 獨立 AI 管理與資料觀測
+
+NavigationProvider 將既有 AiSettings 與隱藏 Execute 型 AiAssistant 移至 AiManagement；保留舊權限鍵與 SystemManagement/AiSettings 網址，不重寫既有權限資料。新增預設停用的 AiMemory、AiActivity 檢視頁。僅對 AI 分組補齊父層停用的子項 CRUD／Execute 邊界；只有隱藏使用權時不顯示空選單，既有子頁授權仍可顯示新分組。AI 設定權、觀測權與使用權保持分開。
+
+AiManagementController、Memory／Activity Razor、AiObservationService 以唯讀查詢提供目前網站 Title／OrgName／Locale／Description、本站共用及本人偏好、明確允許的系統 canvas/source 知識安全摘要，另查本站本人新助理執行紀錄。查詢先隔離再分頁，每頁25筆，頁數1～10000；不呈現原始 Payload／來源本文／金鑰／內部路徑，不混入他站或他人個人資料。未知／損壞資料明示待確認；沒有數值權重時不虛構。系統來源資料只投影樣式與設定數，不作店家事實或瀏覽器通過證據。時間使用UTC+8。
+
+新聊天室開始以現有 IAiMemoryStore 的本人 assistant/execution-log 範圍記錄安全 metadata：供應商、實際或設定模型、結果、耗時、採用語氣／詳細程度及偏好版本，State=observation；不記錄對話、圖片、金鑰，不加入提示詞。記錄為盡力保存，限時2秒，失敗只記安全警告而不丟棄回答；無法取得設定或未進入授權聊天流程者不冒充有模型執行紀錄。沒有回補既有畫布／匯入歷史或模型權重學習，尚未新增自動到期清理。既有記憶表與schema不變，未新增Migration。
+
+保留 settings-isolation 與全部既有案例ID，補 AI 分組、隱藏使用權、父層撤權及既有授權恢復斷言。新增 AiManagement.Memory.scoped-observations（sandbox/ai-observation）、AiManagement.Activity.safe-run-metadata（sandbox/ai-activity），實作獨立記憶體fixture／來源安全投影／隔離／分頁／metadata白名單斷言並綁定分派；另外兩項瀏覽器／真實供應商規格為review且沒有executor，不列自動通過數。跨功能人工案例宣告requiredFeatures。所有新增執行器均尚未執行，不能宣稱SQL、HTTP、真實模型或瀏覽器驗證通過。
+
+本輪只做來源、清單JSON／ID／來源／executor綁定與diff靜態檢查，未執行build、test、bundle、Migration、資料庫或真實模型。手動建議：根目錄 dotnet build src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj，可能還原相依及寫入bin/obj，耗時依環境可能超過30秒。前一輪新聊天室JS／CSS仍須依原說明在MVC目錄 npm run create-bundles，含yarn套件還原與gulp buildDev，可能修改lock file及大量產物，可能較久。本輪新增觀測頁不增加JS來源或bundle。重新啟動後由權限控制明確開放新觀測頁，再驗收空結果、分頁、切站、換帳號、父層停用與新聊天室實際紀錄。
+
+## 2026-12-04 跨頁面後台助理與明確聊天偏好
+
+新增後台共用聊天小窗與 AI 設定頁的獨立「啟用後台 AI 助理」、語氣及詳細程度。保留既有 AiEnabled 匯入／畫布行為；新助理開放條件為目前站台有效 AiAssistant 執行權與新開關，不以 AiSettings 設定權作聊天授權。設定讀寫依 AiSettings 檢視／編輯權；保存及聊天要求防偽與站台相符。原有五個 StoreSet 參數不變，使用既有 IAiMemoryStore 的站台 assistant/conversation-style 範圍，分類 preference，沿用並行 Token 與歷史，不清空 DB 或新增 Migration。
+
+本機新聊天室以固定 Gateway 連線使用一般文字 messages 契約，不送 canvas-edit，不改 IWebsiteAiService 的 self=501 契約。外部沿用 IAiClient，補正 OpenAI assistant 歷史的 output_text 格式，沒有跨供應商備援。Parallel 程式與模型設定未修改，實際使用其 DefaultModel。第一版只有文字建議，沒有業務查詢／寫入／導頁工具；UI 明示限制及服務傳送，對話用 textContent，不渲染模型 HTML。sessionStorage 依站台與操作者分隔，完整回合跨頁保留、可清除，不自動寫入長期記憶；不傳當前頁面正文。
+
+既有 sandbox/ai-settings 經 AiSettingsIsolation 呼叫 AssistantConversationChecks，新增獨立記憶體資料的預設／保存／重讀／隔離／版本／停用與輸入預算斷言；來源加入 catalog，保留 settings-isolation ID。provider-contracts 更新既有 OpenAI 歷史角色斷言。人工 assistant-chat-window 登記為 review，包含開關四組合、設定權與使用權分離、HTTP／防偽／撤權／切站、跨頁保留、安全呈現、失敗與本機／外部模型，不列自動通過數。未執行任何 executor、build、test、bundle、Migration、真實模型或 DB 操作。
+
+JS／CSS 來源由既有 gulp 自動發現產生 min 檔，Razor 僅引用 min 檔。本次不產生 generated assets。使用者需在 src/EtheriT.Coker.Web.MVC 手動 npm run create-bundles；流程含 yarn 與 gulp buildDev，可能下載／還原套件並修改大量產物或 lock file，耗時可能超過 30 秒。另於根目錄手動 dotnet build src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj，可能還原相依與寫入 bin/obj。均需檢查結果並重啟 Local 後驗收，不能宣稱已通過。
+
 ## 2026-12-04 AI 連結與後續規劃證據取樣階段修正
 
 最新複測已跑過先前第三輪無依據澄清停止分支，新的 Errors 指向 AiCanvasPlannerChecks 的文字轉待設定連結斷言。該條件仍從 systems.Last() 查找 WITHOUT an href attribute，但最後訊息為精簡語系校正，刻意不含規劃規則；因此不論其他連結條件是否成功，此條件一定無法通過。本次新增與 LastPlanContext 使用相同訊息索引的 LastPlanSystem，只在連結規劃斷言讀相應提示；語系提示的斷言仍讀最後訊息，不放寬連結 HTML、原文、Id、內容複核及呼叫數要求。

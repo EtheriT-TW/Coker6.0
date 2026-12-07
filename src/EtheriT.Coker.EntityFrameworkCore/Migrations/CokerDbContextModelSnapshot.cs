@@ -702,6 +702,56 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                     b.ToTable("ArticleImportRows", (string)null);
                 });
 
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.AssistantChatConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ActiveRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("ActiveUntilUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("ConcurrencyToken")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("TranscriptJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("WebsiteId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAtUtc");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("WebsiteId", "UserId", "UpdatedAtUtc");
+
+                    b.ToTable("AssistantChatConversations", (string)null);
+                });
+
             modelBuilder.Entity("EtheriT.Coker.Core.Models.AuditLog", b =>
                 {
                     b.Property<long>("Id")
@@ -7956,7 +8006,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                             jobID = "S000",
                             key = "SiteNoIndex",
                             maxlength = 5,
-                            memo = "啟用後，本站公開頁面將禁止搜尋引擎收錄，並從網站地圖移除；訪客仍可透過網址瀏覽，既有搜尋結果不會立即消失。各語系子站需分別設定。",
+                            memo = "啟用後，本站公開頁面將禁止搜尋引擎收錄；網站地圖仍依內容本身的顯示與單頁收錄設定產生。訪客仍可透過網址瀏覽，既有搜尋結果不會立即消失。各語系子站需分別設定。",
                             name = "禁止全站搜尋收錄",
                             pattern = "",
                             type = 4
@@ -11147,6 +11197,21 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                         .IsRequired();
 
                     b.Navigation("Batch");
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.AssistantChatConversation", b =>
+                {
+                    b.HasOne("EtheriT.Coker.Web.Core.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EtheriT.Coker.Core.Models.Website", null)
+                        .WithMany()
+                        .HasForeignKey("WebsiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("EtheriT.Coker.Core.Models.AuditLog", b =>

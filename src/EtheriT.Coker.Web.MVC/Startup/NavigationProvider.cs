@@ -129,14 +129,24 @@ namespace EtheriT.Coker.Web.MVC.Startup
                             }
                         }
                     },
-                    // Canvas assistance is shared by Page, Product and other editors.
-                    // It must not inherit the ContentManagement feature switch.
                     new JobMenu{
-                        PageName="AiAssistant",
-                        Title = "AI 輔助",
-                        IsView = false,
-                        Enable = false,
-                        PermissionMode = PermissionMode.Execute
+                        PageName="AiManagement",
+                        Title="AI 管理",
+                        Icon="auto_awesome",
+                        CollapseId="#AiManagement",
+                        jobItemModels=new List<JobMenu> {
+                            // Keep existing feature keys and the settings URL so grants and bookmarks remain valid.
+                            new JobMenu { PageName="AiSettings", Enable=false, Title="AI 設定",
+                                Controller="SystemManagement", Action="AiSettings", Icon="tune" },
+                            new JobMenu { PageName="AiMemory", Enable=false, Title="本站 AI 記憶",
+                                Controller="AiManagement", Action="Memory", Icon="psychology" },
+                            new JobMenu { PageName="AiPersonal", Enable=false, Title="我的 AI 偏好",
+                                Controller="AiManagement", Action="Personal", Icon="person" },
+                            new JobMenu { PageName="AiActivity", Enable=false, Title="AI 執行紀錄",
+                                Controller="AiManagement", Action="Activity", Icon="history" },
+                            new JobMenu { PageName="AiAssistant", Enable=false, Title="AI 輔助",
+                                IsView=false, PermissionMode=PermissionMode.Execute }
+                        }
                     },
                     new JobMenu{
                         PageName="ContentManagement",
@@ -452,14 +462,6 @@ namespace EtheriT.Coker.Web.MVC.Startup
                                 Icon="manage_search",
                             },
                             new JobMenu{
-                                PageName="AiSettings",
-                                Enable=false,
-                                Title="AI 設定",
-                                Controller="SystemManagement",
-                                Action="AiSettings",
-                                Icon="auto_awesome",
-                            },
-                            new JobMenu{
                                 PageName="Theme",
                                 Title="後台配色設定",
                                 Controller="Theme",
@@ -554,6 +556,11 @@ namespace EtheriT.Coker.Web.MVC.Startup
                     }
                 }
             };
+            if (await loginUserData.IsPlatformAdministrator())
+                site.Jobs.Single(j => j.PageName == "AiManagement").jobItemModels!.Insert(0, new JobMenu {
+                    PageName="AiSystemKnowledge", Title="系統認知", Controller="AiManagement", Action="Knowledge",
+                    Icon="hub", CanVisble=true, CanUpdate=true
+                });
             // Platform diagnostics are not customer-assignable website permissions.
             if (includePlatformDiagnostics && await loginUserData.IsPlatformAdministrator())
             {
@@ -816,6 +823,7 @@ namespace EtheriT.Coker.Web.MVC.Startup
                     SetJobs(site.Jobs, jobs);
                 }
             }
+            ApplyAiManagementBoundaries(site.Jobs);
             if (_httpContextAccessor.HttpContext != null)
             {
                 string ControllerName = controllerName
@@ -906,6 +914,19 @@ namespace EtheriT.Coker.Web.MVC.Startup
                     GrantEnabledJobs(job.jobItemModels, effectiveEnabled);
             }
         }
+        internal static void ApplyAiManagementBoundaries(IEnumerable<JobMenu> jobs)
+        {
+            var group = jobs.FirstOrDefault(j => j.PageName == "AiManagement");
+            if (group?.jobItemModels == null) return;
+            if (!group.Enable)
+                foreach (var child in group.jobItemModels)
+                {
+                    child.CanVisble = child.CanUpdate = child.CanCreate = child.CanRemove = child.CanExecute = false;
+                }
+            // Existing child grants remain sufficient; an execute-only assistant must not create an empty menu.
+            group.CanVisble = group.Enable && group.jobItemModels.Any(j => j.Enable && j.IsView && j.CanVisble);
+        }
+
         private void SetJobs(List<JobMenu> jobs, List<JobMenu> settings, bool allowOverwriteEnable = false)
         {
             if (settings.Count == 0) return;

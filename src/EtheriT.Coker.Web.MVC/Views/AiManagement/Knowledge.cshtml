@@ -1,0 +1,22 @@
+@using EtheriT.Coker.Web.MVC.Services.Ai
+@model IReadOnlyList<SystemAiFeature>
+<div class="px-4 pb-4">
+    <h1 class="title fw-bold fs-3 mb-3">系統認知</h1>
+    <div class="alert alert-info">平台管理者專用，內容跨站共用。這是共用助理的系統認識，不是某個店家的設定，也不是舊畫布 class 快取。</div>
+    <section class="card mb-4"><div class="card-body">
+        <h2 class="h5">系統用途</h2><p>@SystemAiKnowledge.Overview</p>
+        <p>目前知識版本：@SystemAiKnowledge.Version。已整理 @Model.Count 個功能概述；其餘功能僅依授權選單辨識入口，詳細規則尚未整理。</p>
+        <p class="text-secondary">功能概述由程式維護，不需訓練模型。後台功能檢測是規格與驗證來源之一，不會自動變成操作工具或知識通過證明。</p>
+        <h2 class="h5">目前助理能做什麼</h2>
+        <p>依本站開放功能與操作者權限說明用途、辨識目前頁面、釐清需求，並整理你提供的文案。可分析本次附上的圖片與文件文字；尚未自動讀取指定商品、文章、訂單或網站素材。</p>
+        <p>尚未接入導頁、商品／規格／文章寫入、畫布執行與發布工具，因此不能宣稱已完成這些操作。詳細欄位規則與實際操作驗證仍待補。</p>
+    </div></section>
+    <h2 class="h5 mt-4">功能對象與資料關係</h2>
+    @foreach (var feature in Model) {
+        <section class="card mb-3"><div class="card-body">
+            <h3 class="h6">@feature.Name</h3><p>@feature.Purpose</p><p>@feature.Relationship</p>
+            <span class="badge text-bg-secondary">概述已整理；詳細操作規則與工具待接入</span>
+            <details class="mt-2"><summary>維護依據</summary><p class="small text-secondary">@feature.Source；這是人工維護的功能說明，不代表檢測已執行通過。</p></details>
+        </div></section>
+    }
+</div>

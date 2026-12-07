@@ -1,0 +1,14 @@
+@using EtheriT.Coker.Web.MVC.Services.Ai
+@model AiObservationPage<AiObservedMemory>
+@inject EtheriT.Coker.Application.LoginUserData LoginUserData
+@{ var websiteId = await LoginUserData.GetWebsiteId(); }
+<div class="px-4 pb-4">
+    <h1 class="title fw-bold fs-3 mb-3">本站 AI 記憶</h1>
+    <div class="alert alert-info">這裡只觀測本站明確保存的 AI 設定與記憶，不設定店家基本資料。個人偏好請到「我的 AI 偏好」；系統共用知識由平台另外管理。</div>
+    <p class="text-secondary">目前已接入網站設定中的名稱、店家名稱、語系與介紹，供助理辨識本站背景；不在這裡複製或維護。尚未自動蒐集品牌喜好、操作習慣或業務規則。舊畫布來源快取不列入。</p>
+    @await Html.PartialAsync("_MemoryList", Model)
+    <div class="d-flex gap-3"><span>共 @Model.Total 筆 · 第 @Model.Page 頁</span>
+        @if (Model.Page > 1) { <a asp-action="Memory" asp-route-page="@(Model.Page - 1)" asp-route-_site="@websiteId">上一頁</a> }
+        @if ((long)Model.Page * Model.PageSize < Model.Total) { <a asp-action="Memory" asp-route-page="@(Model.Page + 1)" asp-route-_site="@websiteId">下一頁</a> }
+    </div>
+</div>

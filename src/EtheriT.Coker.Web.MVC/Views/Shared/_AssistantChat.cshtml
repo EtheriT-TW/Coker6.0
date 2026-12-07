@@ -1,0 +1,53 @@
+<div id="AssistantChat" data-api-base="@Url.Content("~/api/AssistantChat")" data-page-controller="@ViewContext.RouteData.Values["controller"]" data-page-action="@ViewContext.RouteData.Values["action"]" hidden>
+    <button id="AssistantChatToggle" type="button" class="btn btn-primary shadow" aria-controls="AssistantChatPanel" aria-expanded="false">AI 助理</button>
+    <section id="AssistantChatPanel" class="card shadow" aria-label="後台 AI 助理" hidden>
+        <div class="assistant-chat-header">
+            <strong>AI 助理</strong>
+            <div class="assistant-chat-tools">
+                <button id="AssistantChatHelpToggle" class="assistant-icon-button" type="button" title="使用說明" aria-label="使用說明" aria-controls="AssistantChatHelp" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5" /><path d="M12 16.5v.1" /></svg></button>
+                <button id="AssistantChatHistoryToggle" class="assistant-icon-button" type="button" title="歷史對話" aria-label="歷史對話" aria-controls="AssistantChatHistory" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.6 7M3 4v7h7M12 7v5l3 2" /></svg></button>
+                <button id="AssistantChatClear" class="assistant-icon-button" type="button" title="新對話" aria-label="新對話"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7" /><path d="m15 3 6 6M10 14l2-6 6-6 4 4-6 6-6 2Z" /></svg></button>
+                <button id="AssistantChatClose" class="assistant-icon-button" type="button" title="關閉" aria-label="關閉聊天室"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+            </div>
+        </div>
+        <section id="AssistantChatHelp" class="assistant-chat-help" aria-label="使用說明" hidden>
+            <div class="d-flex align-items-center justify-content-between"><strong>使用說明</strong><button id="AssistantChatHelpClose" class="assistant-icon-button" type="button" aria-label="關閉使用說明"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
+            <p>可詢問功能、釐清需求或整理文案；目前不會直接修改商品、文章或頁面。</p>
+            <p>Enter 送出，Shift＋Enter 換行。</p>
+            <p>歷史搜尋可尋找標題、你輸入的訊息與 AI 回覆，不包含附件內容。</p>
+            <p>圖片：PNG、JPEG、WebP，每段對話最多四張，每張 4 MiB、合計 8 MiB。</p>
+            <p>文件：每次最多兩份。TXT／MD／CSV 須為 UTF-8，每份最多 256 KiB；DOCX 每份最多 2 MiB，只讀本文。文件文字合計最多 12000 字。尚不支援 PDF、DOC 或掃描文件。</p>
+            <p class="mb-0">訊息、附件與本站背景會傳送至設定的 AI 服務。訊息與附件會保存為本站、本人可查看的歷史對話，不存入網站媒體庫。</p>
+            <p id="AssistantChatRetention" class="mt-2 mb-0"></p>
+            <p class="mt-2 mb-0">恢復歷史只會接續聊天，不會還原商品、文章或頁面的狀態。刪除後無法從聊天室復原；備份依系統備份政策保留。</p>
+        </section>
+        <button id="AssistantChatHistoryBackdrop" class="assistant-history-backdrop" type="button" aria-label="關閉歷史對話" tabindex="-1" hidden></button>
+        <section id="AssistantChatHistory" class="assistant-chat-history" aria-label="歷史對話" hidden>
+            <div class="d-flex align-items-center justify-content-between"><strong>歷史對話</strong><button id="AssistantChatHistoryClose" class="assistant-icon-button" type="button" aria-label="關閉歷史對話"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
+            <form id="AssistantChatHistorySearchForm" role="search" class="assistant-history-search">
+                <label for="AssistantChatHistorySearch" class="visually-hidden">搜尋歷史對話</label>
+                <input id="AssistantChatHistorySearch" type="search" class="form-control form-control-sm" maxlength="100" placeholder="搜尋對話…" autocomplete="off" />
+            </form>
+            <div id="AssistantChatHistoryNotice" class="assistant-history-notice" role="status"></div>
+            <div id="AssistantChatHistoryList" aria-label="歷史對話列表"></div>
+            <div id="AssistantChatHistoryPages" class="assistant-history-pages" hidden><button id="AssistantChatHistoryPrevious" type="button" class="btn btn-sm btn-outline-secondary">上一頁</button><button id="AssistantChatHistoryNext" type="button" class="btn btn-sm btn-outline-secondary">下一頁</button></div>
+        </section>
+        <div id="AssistantChatMessages" role="log" aria-label="對話紀錄" aria-live="polite"></div>
+        <form id="AssistantChatForm">
+            <div class="assistant-composer">
+                <label for="AssistantChatPrompt" class="visually-hidden">想詢問的內容</label>
+                <div id="AssistantChatAttachments" class="assistant-attachments" aria-label="待送出附件"></div>
+                <textarea id="AssistantChatPrompt" rows="2" maxlength="4000" placeholder="傳送訊息…"></textarea>
+                <div class="assistant-composer-tools">
+                    <button id="AssistantChatAttach" class="assistant-icon-button" type="button" title="加入附件" aria-label="加入圖片或文件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m20.5 11-8.8 8.8a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" /></svg></button>
+                    <input id="AssistantChatFiles" class="visually-hidden" type="file" multiple accept=".png,.jpg,.jpeg,.webp,.txt,.md,.csv,.docx" />
+                    <button id="AssistantChatSend" class="assistant-icon-button assistant-send" type="submit" title="送出" aria-label="送出訊息"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg></button>
+                </div>
+            </div>
+            <div id="AssistantChatStatus" class="assistant-composer-status" role="status"></div>
+        </form>
+    </section>
+</div>
+<link rel="stylesheet" href="~/css/assistant-chat.min.css" asp-append-version="true" />
+<script src="~/js/assistant-opencc.min.js" asp-append-version="true"></script>
+<script src="~/js/AssistantChat.min.js" asp-append-version="true"></script>

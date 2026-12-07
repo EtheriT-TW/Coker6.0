@@ -1,5 +1,6 @@
 {
   "scripts": [
+    { "output": "js/assistant-opencc.min.js", "input": ["node_modules/opencc-js/dist/umd/cn2t.js"] },
     {
       "output": "lib/jquery/dist/jquery.min.js",
       "input": [

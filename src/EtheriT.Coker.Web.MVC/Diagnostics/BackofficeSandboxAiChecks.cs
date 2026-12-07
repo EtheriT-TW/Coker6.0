@@ -33,6 +33,7 @@ public static partial class BackofficeSandboxChecks
         Require(enabledDefinition.type == SeoSetDataTypeEnum.checkBox && enabledDefinition.DefaultValue == "false" &&
             enabledDefinition.storeSetItems.Count == 0, "AI enabled must be one boolean checkbox with no option rows and default false.");
         await AiMenuPermissions(box);
+        await AssistantConversationChecks(box);
         var groupCount = await box.Db.StoreSetGroup.CountAsync();
         var definitionCount = await box.Db.StoreSet.CountAsync();
         var first = await service.SaveAsync(new() { WebsiteId = site, Enabled = true, Provider = "openai", Model = "fixture-model", KeyAction = "replace", ApiKey = fakeKey }, default);
@@ -217,6 +218,23 @@ public static partial class BackofficeSandboxChecks
     private static async Task AiMenuPermissions(BackofficeSandbox box)
     {
         var navigation = box.Services.GetRequiredService<EtheriT.Coker.Web.MVC.Startup.NavigationProvider>();
+        var definitions = await navigation.getMenus();
+        var aiGroup = definitions.Jobs.Single(j => j.PageName == "AiManagement");
+        Require(aiGroup.Enable && aiGroup.jobItemModels!.Where(j => j.PageName != "AiSystemKnowledge").Select(j => j.PageName).SequenceEqual(new[] {
+            "AiSettings", "AiMemory", "AiPersonal", "AiActivity", "AiAssistant" }) &&
+            aiGroup.jobItemModels.Single(j => j.PageName == "AiAssistant") is { IsView: false, PermissionMode: EtheriT.Coker.Web.MVC.Views.Shared.Components.Sidebar.PermissionMode.Execute } &&
+            !definitions.Jobs.Single(j => j.PageName == "SystemManagement").jobItemModels!.Any(j => j.PageName == "AiSettings"),
+            "AI features must share an independent parent; assistant remains an execute-only permission without a business page.");
+        var executeOnly = aiGroup.jobItemModels!.Single(j => j.PageName == "AiAssistant");
+        foreach (var child in aiGroup.jobItemModels) child.CanVisble = false;
+        executeOnly.Enable = executeOnly.CanExecute = true;
+        EtheriT.Coker.Web.MVC.Startup.NavigationProvider.ApplyAiManagementBoundaries(definitions.Jobs);
+        Require(!aiGroup.CanVisble && executeOnly.CanExecute, "Assistant-only grants must not expose an empty management menu.");
+        aiGroup.Enable = false;
+        foreach (var child in aiGroup.jobItemModels) child.CanVisble = child.CanUpdate = child.CanExecute = true;
+        EtheriT.Coker.Web.MVC.Startup.NavigationProvider.ApplyAiManagementBoundaries(definitions.Jobs);
+        Require(aiGroup.jobItemModels.All(j => !j.CanVisble && !j.CanUpdate && !j.CanExecute),
+            "Disabling the parent must clear existing child grants before either action or execute permission checks.");
         async Task<EtheriT.Coker.Web.MVC.Views.Shared.Components.Sidebar.JobMenu> CurrentMenu()
         {
             var site = await navigation.getMenus();
@@ -236,6 +254,14 @@ public static partial class BackofficeSandboxChecks
         menu = await CurrentMenu();
         Require(menu.Enable && menu.CanVisble && menu.CanUpdate,
             "An explicit website feature grant must make AI settings available through the existing power-user permissions.");
+        var parent = new Permissions { FK_WebsiteId = 999000001, Name = "AiManagement", IsGranted = false };
+        box.Db.Permissions.Add(parent);
+        await box.Db.SaveChangesAsync();
+        menu = await CurrentMenu();
+        Require(!menu.CanVisble && !menu.CanUpdate, "A disabled AI parent must override a granted child even for platform managers.");
+        box.Db.Permissions.Remove(parent);
+        await box.Db.SaveChangesAsync();
+        Require((await CurrentMenu()).CanVisble, "Removing the parent restriction must preserve existing child grants.");
         feature.IsGranted = false;
         await box.Db.SaveChangesAsync();
         menu = await CurrentMenu();

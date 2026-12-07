@@ -1,0 +1,29 @@
+@{ var canEditAssistantStyle = ViewData["CanEditAiSettings"] is true; }
+<section id="AssistantStyleSettings" class="card border-0 shadow-sm mb-4" data-api-base="@Url.Content("~/api/AssistantChat")"
+         data-can-edit="@(canEditAssistantStyle ? "true" : "false")">
+    <div class="card-body p-4">
+        <h2 class="h5 fw-bold">後台 AI 助理與聊天語氣</h2>
+        <p class="text-secondary">此開關獨立控制跨頁面聊天小窗，使用者仍須具有「AI 輔助」權限。語氣只影響助理對話，不代表品牌文案風格。</p>
+        <fieldset id="AssistantStyleFields" disabled>
+            <legend class="visually-hidden">助理設定</legend>
+            <div class="form-check form-switch mb-3">
+                <input id="AssistantEnabled" class="form-check-input" type="checkbox" role="switch" />
+                <label for="AssistantEnabled" class="form-check-label">啟用後台 AI 助理</label>
+            </div>
+            <label for="AssistantTone" class="form-label">聊天語氣</label>
+            <select id="AssistantTone" class="form-select mb-3">
+                <option value="inherit">沿用系統預設</option>
+                <option value="friendly">親切自然</option><option value="professional">專業正式</option><option value="direct">簡潔直接</option>
+            </select>
+            <label for="AssistantDetail" class="form-label">詳細程度</label>
+            <select id="AssistantDetail" class="form-select mb-3">
+                <option value="inherit">沿用系統預設</option>
+                <option value="brief">精簡</option><option value="normal">適中</option><option value="detailed">詳細</option>
+            </select>
+            <button id="AssistantStyleSave" type="button" class="btn btn-outline-primary">儲存助理設定</button>
+        </fieldset>
+        <button id="AssistantStyleReload" type="button" class="btn btn-link px-0 mt-2">重新載入助理設定</button>
+        <div id="AssistantStyleStatus" class="small text-secondary mt-2" role="status">正在載入助理設定…</div>
+    </div>
+</section>
+<script src="~/js/SystemManagement/AssistantStyle.min.js" asp-append-version="true"></script>

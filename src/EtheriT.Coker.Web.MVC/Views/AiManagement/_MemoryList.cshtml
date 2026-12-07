@@ -1,0 +1,13 @@
+@using EtheriT.Coker.Web.MVC.Services.Ai
+@model AiObservationPage<AiObservedMemory>
+@if (Model.Items.Count == 0) { <div class="alert alert-light border">尚未保存此範圍的偏好或記憶，不表示 AI 已經學會相關需求。</div> }
+else
+{
+    <div class="table-responsive"><table class="table align-middle">
+        <thead><tr><th>對象</th><th>來源與範圍</th><th>內容</th><th>採用方式</th><th>狀態</th></tr></thead>
+        <tbody>@foreach (var item in Model.Items) {
+            <tr><td>@item.Name</td><td>@item.Source<br />@item.Scope</td><td>@item.Summary</td><td>@item.Priority</td>
+                <td>@item.Status<br /><small>版本 @item.Version · @(DateTime.SpecifyKind(item.UpdatedAtUtc, DateTimeKind.Utc).AddHours(8).ToString("yyyy/MM/dd HH:mm"))（UTC+8）</small></td></tr>
+        }</tbody>
+    </table></div>
+}

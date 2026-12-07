@@ -1,0 +1,22 @@
+@{ var system = ViewData["PreferenceEndpoint"] as string == "SystemPreference"; }
+<section id="AiPreferenceEditor" class="card mb-3" data-endpoint="@Url.Content("~/api/AssistantChat/" + ViewData["PreferenceEndpoint"])"
+         data-can-edit="@(ViewData["CanEditPreference"] is true ? "true" : "false")">
+    <div class="card-body"><fieldset id="AiPreferenceFields" disabled>
+        <legend class="visually-hidden">對話偏好</legend>
+        <label for="AiPreferenceTone" class="form-label">聊天語氣</label>
+        <select id="AiPreferenceTone" class="form-select mb-3">
+            @if (!system) { <option value="inherit">沿用本站預設</option> }
+            <option value="friendly">親切自然</option><option value="professional">專業正式</option><option value="direct">簡潔直接</option>
+        </select>
+        <label for="AiPreferenceDetail" class="form-label">詳細程度</label>
+        <select id="AiPreferenceDetail" class="form-select mb-3">
+            @if (!system) { <option value="inherit">沿用本站預設</option> }
+            <option value="brief">精簡</option><option value="normal">適中</option><option value="detailed">詳細</option>
+        </select>
+        <button id="AiPreferenceSave" class="btn btn-primary" type="button">@(system ? "儲存跨站共用預設" : "儲存我的偏好")</button>
+    </fieldset>
+    <button id="AiPreferenceReload" type="button" class="btn btn-link mt-2 px-0">重新載入</button>
+    <div id="AiPreferenceStatus" class="small text-secondary mt-2" role="status">正在載入…</div>
+    </div>
+</section>
+<script src="~/js/AiManagement/Preference.min.js" asp-append-version="true"></script>

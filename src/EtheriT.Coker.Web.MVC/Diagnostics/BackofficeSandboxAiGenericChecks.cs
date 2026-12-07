@@ -27,7 +27,9 @@ public static partial class BackofficeSandboxChecks
                 var root = json.RootElement;
                 Require(!root.TryGetProperty("workflow", out _) && !root.TryGetProperty("originalHtml", out _) && !raw.Contains("canvas-edit"),
                     "Generic AI requests must have no canvas workflow, HTML or locale fields.");
-                if (provider == "openai") Require(!root.TryGetProperty("text", out _) && root.GetProperty("input")[1].GetProperty("role").GetString() == "assistant",
+                if (provider == "openai") Require(!root.TryGetProperty("text", out _) && root.GetProperty("input")[1].GetProperty("role").GetString() == "assistant" &&
+                    root.GetProperty("input")[1].GetProperty("content")[0].GetProperty("type").GetString() == "output_text" &&
+                    root.GetProperty("input")[0].GetProperty("content")[0].GetProperty("type").GetString() == "input_text",
                     "Plain text must not force JSON, and assistant history must be preserved.");
                 if (provider == "gemini") Require(!root.GetProperty("generationConfig").TryGetProperty("responseMimeType", out _) && root.GetProperty("contents")[1].GetProperty("role").GetString() == "model",
                     "Gemini must map assistant history to model without forcing JSON.");

@@ -121,7 +121,7 @@ public sealed class AiClient(IHttpClientFactory clients, ILogger<AiClient> logge
     private static object[] OpenAiParts(AiMessage message)
     {
         var parts = new List<object>();
-        if (!string.IsNullOrWhiteSpace(message.Text)) parts.Add(new { type = "input_text", text = message.Text });
+        if (!string.IsNullOrWhiteSpace(message.Text)) parts.Add(new { type = message.Role == "assistant" ? "output_text" : "input_text", text = message.Text });
         foreach (var image in message.Images ?? [])
             parts.Add(new { type = "input_image", image_url = $"data:{image.MediaType};base64,{image.Base64Data}" });
         return parts.ToArray();

@@ -275,6 +275,13 @@ builder.Services.AddTransient<ITemplatesApplicationService, TemplatesApplication
 builder.Services.AddScoped<UserHabitsWorking>();
 builder.Services.AddScoped<TagProductIdfWorking>();
 builder.Services.AddScoped<LogCleanupWorking>();
+builder.Services.AddScoped<AssistantChatRetentionWorking>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantConversationStore>();
+builder.Services.AddOptions<EtheriT.Coker.Application.Shared.Ai.AssistantChatRetentionOptions>()
+    .Bind(builder.Configuration.GetSection("AssistantChatRetention"))
+    .Validate(x => x.ConversationDays is >= 1 and <= 3650 && x.ExecutionDays is >= 1 and <= 3650 &&
+        x.BatchSize is >= 1 and <= 100 && x.MaxBatches is >= 1 and <= 100, "AI chat retention settings are invalid.")
+    .ValidateOnStart();
 builder.Services.AddScoped<DatabaseRetentionWorking>();
 builder.Services.AddScoped<RemoteRetentionWorking>();
 builder.Services.AddScoped<FileCleanupWorking>();
@@ -379,6 +386,7 @@ builder.Services.AddSingleton<EtheriT.Coker.Application.Shared.Ai.IAiMemoryStore
 builder.Services.AddSingleton<EtheriT.Coker.Web.MVC.Services.Ai.CanvasAiAvailability>();
 builder.Services.AddDataProtection();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.WebsiteAiSettingsService>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiObservationService>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiModelCatalog>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.WebsiteAiAvailability>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.IAiClient, EtheriT.Coker.Web.MVC.Services.Ai.AiClient>();

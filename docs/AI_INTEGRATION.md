@@ -1,5 +1,34 @@
 # AI 共用呼叫與功能入口
 
+## 聊天附件與顯示（2026-12-04）
+
+新版聊天室提供左右泡泡、立即送出、IME安全Enter與Shift+Enter，OpenCC顯示繁體。圖片與文件由AssistantAttachments驗證並正規化，圖片走視覺輸入，DOCX／UTF-8文字走不可信參考文字；不存媒體庫或DB，圖片不存sessionStorage。PDF／DOC／掃描文件未支援。Parallel必須同步更新圖片契約，且DefaultModel要具vision能力；一般上下文16384／輸出2048為伺服器預設，畫布額度不變。舊Gateway缺圖片契約標頭時明確拒絕，不靜默丟棄。附件只用來聊天分析，沒有新增商品或發布工具。需使用者手動bundle、編譯兩端、重啟及實際驗收，尚未執行。
+
+
+目前平台觀測頁名稱為「系統認知」，保留原Knowledge路由及AiSystemKnowledge權限鍵。頁面只呈現功能知識與能力限制，不再重複顯示跨站語氣表單；本站語氣由AI設定管理，個人覆蓋由我的AI偏好管理。此呈現調整保留既有偏好資料、解析及API相容性。
+
+
+## 共用助理新起點：系統用途與三層記憶（2026-12-04）
+
+SystemAiKnowledge是人工維護的系統用途與功能資料關係，與舊畫布class快取分開，不需模型訓練；新聊天室將授權選單與目前頁面背景、本站公開基本資料、三層表達偏好組成固定規則及參考JSON，同時支援本機與外部供應商。沒有詳細規則或執行工具時明示限制，不因測試清單存在就宣稱可執行。來源維護路徑不傳給模型。
+
+平台專用Knowledge頁及SystemPreference讀寫檢查IsPlatformAdministrator；跨站共用偏好保存於Kind=0 assistant/system-style。本站設定保留Kind=1 conversation-style，個人偏好以Kind=2 assistant/personal-style限定本站本人；個人、本站（可inherit）、系統優先序不改變開關與權限。資料沿用既有記憶表，無新Migration；站台頁改名本站AI記憶，不維護店家基本資料；舊canvas資料不納入新頁／新聊天室。個人API依AiPersonal檢視／編輯權、防偽與並行Token檢查。
+
+Session知識版本隔離舊對話，執行紀錄新增KnowledgeVersion／CurrentFeature，缺版本的歷史不冒用新知識。功能知識尚為概述，商品／文章指定資料讀取、導頁、新增修改與發布工具均待接入。JS來源需使用者手動bundle及編譯驗收，尚未執行。
+
+
+## 跨頁面後台助理（2026-12-04）
+
+AI 設定已歸到獨立「AI 管理」選單，保留原 SystemManagement/AiSettings 網址及 AiSettings／AiAssistant 權限鍵。新 AiMemory、AiActivity 頁面預設未開放，需由既有權限控制明確授權；AiAssistant 留在同一群組，只有 Execute 權限、不顯示頁面。AI 父層停用會阻擋子頁與執行權；僅使用助理不會看到空的管理選單。
+
+店家資料頁直接讀取目前網站名稱、店家名稱、語系與介紹，並顯示本站共用／本人偏好，以及僅限系統 canvas/source 元件知識的安全摘要；不回傳原始 Payload、程式本文、他站或其他操作者個人資料，不編造權重。每頁25筆，未知格式標示待確認，來源分析不代表實際執行驗證通過。第一版觀測頁唯讀，聊天偏好仍由 AI 設定修改，沒有提供任意記憶 JSON 編輯或刪除。
+
+新聊天的執行觀測以本人 assistant/execution-log 範圍保存供應商、模型、結果、耗時、採用偏好版本與語氣，State=observation。僅限此新聊天室，沒有回補畫布／匯入歷史；不保存對話原文與金鑰，不送入模型作為記憶。保存限時2秒、失敗不丟棄有效回覆；目前未新增自動到期清理。使用既有記憶表，沒有新 schema 或 Migration。
+
+`/api/AssistantChat` 為獨立的純文字助理入口：Style 依 AiSettings 檢視／編輯權限；Session／Chat 依目前站台 AiAssistant 執行權限及獨立的助理 Enabled 偏好。新開關不讀取原匯入／畫布 AiEnabled 的值，原流程不變。明確偏好以 IAiMemoryStore 的站台 assistant/conversation-style 保存，具版本衝突保護，沒有清空資料或新 Migration。本站供應商與金鑰仍沿用 AI 設定；本機僅在此入口使用 Parallel 已有的一般文字契約，使用其 DefaultModel，不自動切換模型，不變更下述 IWebsiteAiService 的 self=501 限制。外部沿用 IAiClient；助理對話歷史使用 OpenAI output_text 類型。
+
+第一版沒有業務資料查詢、商品／文章／畫布寫入或導頁工具；不傳送目前頁面正文。對話僅依站台與操作者保存在當前分頁 sessionStorage，換頁保留、可清除，不自動形成長期記憶。聊天樣式不等於品牌文案樣式。新增 Razor 引用既有 bundle 流程產生的 min 檔；需由使用者自行執行 create-bundles、編譯及實際驗收，目前未執行。
+
 功能 API 各自處理登入、功能權限、防偽、站台／資料隔離、費用或副作用確認；功能服務取得授權資料並建立提示詞，最後呼叫 `IWebsiteAiService`。不要將商品、客服或購物診斷需求送到 `/api/CanvasAi/Chat`。
 
 ```text

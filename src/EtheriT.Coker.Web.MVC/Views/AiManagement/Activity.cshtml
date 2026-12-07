@@ -1,0 +1,33 @@
+@using EtheriT.Coker.Web.MVC.Services.Ai
+@model AiObservationPage<AiObservedRun>
+@inject EtheriT.Coker.Application.LoginUserData LoginUserData
+@{ var websiteId = await LoginUserData.GetWebsiteId(); }
+<div class="px-4 pb-4">
+    <h1 class="title fw-bold fs-3 mb-3">AI 執行紀錄</h1>
+    <div class="alert alert-info">僅記錄本功能上線後，你在本站使用後台聊天小窗的處理結果。既有畫布、匯入與其他操作者的對話不包含在內；未記錄不代表未執行。</div>
+    <section class="card"><div class="card-body">
+        <p class="text-secondary">紀錄包含採用的聊天偏好版本、模型及處理結果，不保存對話原文、圖片或金鑰。這些紀錄不會作為 AI 記憶使用。</p>
+        @if (Model.Items.Count == 0)
+        { <p>目前沒有可顯示的執行紀錄。</p> }
+        else
+        {
+            <div class="table-responsive"><table class="table align-middle">
+                <thead><tr><th>時間（UTC+8）</th><th>服務與模型</th><th>結果</th><th>耗時</th><th>實際採用的聊天偏好</th></tr></thead>
+                <tbody>@foreach (var item in Model.Items)
+                {
+                    var provider = item.Provider switch { "self" => "系統預設 AI", "openai" => "OpenAI", "claude" => "Claude", "gemini" => "Gemini", _ => "無法辨識" };
+                    var outcome = item.Status == 200 ? "已收到回覆" : item.Status == 499 ? "已取消" : item.Status == 504 ? "回覆逾時" : "處理未完成";
+                    <tr><td>@(DateTime.SpecifyKind(item.UpdatedAtUtc, DateTimeKind.Utc).AddHours(8).ToString("yyyy/MM/dd HH:mm:ss"))</td>
+                        <td>@provider<br /><small>@(string.IsNullOrEmpty(item.Model) ? "未取得模型名稱" : item.Model)</small></td>
+                        <td>@outcome</td><td>@((item.DurationMs / 1000.0).ToString("0.0")) 秒</td>
+                        <td>@item.Tone · @item.Detail<br /><small>站台偏好版本 @item.StyleVersion<br />系統知識：@item.KnowledgeVersion<br />操作背景：@item.CurrentFeature</small></td></tr>
+                }</tbody>
+            </table></div>
+        }
+        <div class="d-flex gap-3 align-items-center">
+            <span>共 @Model.Total 筆 · 第 @Model.Page 頁</span>
+            @if (Model.Page > 1) { <a asp-action="Activity" asp-route-page="@(Model.Page - 1)" asp-route-_site="@websiteId">上一頁</a> }
+            @if ((long)Model.Page * Model.PageSize < Model.Total) { <a asp-action="Activity" asp-route-page="@(Model.Page + 1)" asp-route-_site="@websiteId">下一頁</a> }
+        </div>
+    </div></section>
+</div>

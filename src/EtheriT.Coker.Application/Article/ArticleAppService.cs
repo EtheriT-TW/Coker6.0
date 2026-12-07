@@ -631,8 +631,8 @@ namespace EtheriT.Coker.Application.Article
                     {
                         foreach (var tagid in tagids)
                         {
-
-                            tagdeleteresponse = await tagAppService.TagAssociateDelete(tagid.Id);
+                            var tagResponse = await tagAppService.TagAssociateDelete(tagid.Id);
+                            if (!tagResponse.Success) tagdeleteresponse = tagResponse;
                         }
                     }
 
@@ -649,7 +649,14 @@ namespace EtheriT.Coker.Application.Article
 
                     db.SaveChanges();
 
-                    output.Success = tagdeleteresponse.Success && imgdelete_response.Success;
+                    // 文章已刪除；標籤或圖片清理失敗只提醒，不能回報成文章刪除失敗。
+                    output.Success = true;
+                    var cleanupErrors = new[] { tagdeleteresponse, imgdelete_response }
+                        .Where(r => !r.Success)
+                        .Select(r => string.IsNullOrWhiteSpace(r.Error) ? "未知錯誤" : r.Error)
+                        .ToList();
+                    if (cleanupErrors.Count > 0)
+                        output.Message = "文章已刪除，但附屬資料清理失敗：" + string.Join("；", cleanupErrors);
                 }
                 else throw new Exception("查無文章資料");
             }

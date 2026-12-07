@@ -214,9 +214,15 @@
     color:#212529;
     word-break:break-word;
   }
-  /* 公開聯繫管道：網址在上、Email 在下，各佔一行；只有一個時就一行 */
+  /* 相關網站：網址在上、Email 在下，各佔一行；只有一個時就一行 */
   .vendor-contact__item{
     display:block;
+  }
+  /* 聯絡人／Email／聯絡電話：多筆時一筆一行，對齊在標題右邊 */
+  .vendor-info__lines{
+    margin:0;
+    padding:0;
+    list-style:none;
   }
   .vendor-info__row > dd a{
     color:#2b2d42;

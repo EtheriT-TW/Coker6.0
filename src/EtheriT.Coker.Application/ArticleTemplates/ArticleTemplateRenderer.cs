@@ -149,6 +149,13 @@ public static class ArticleTemplateRenderer
             }
             else if (type == ArticleFieldTypes.Link)
             {
+                // 版型指定 phone／email 的項目（聯絡電話、Email）用一般連結，不連到站內搜尋。
+                var presetType = node.GetAttributeValue("data-link-type", "");
+                if (presetType is "phone" or "email")
+                {
+                    FillLink(node, value);
+                    continue;
+                }
                 if (orgName.Length > 0)
                 {
                     var href = $"/{orgName}/Search/Get/{SearchTargetIds.Article}/{SearchKeywordCodec.Encode(value)}";

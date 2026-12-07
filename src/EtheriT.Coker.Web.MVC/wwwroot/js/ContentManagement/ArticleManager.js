@@ -492,7 +492,7 @@ function saveArticleCanvas(html, css, published) {
     }, window.deleteArticlesButtonClicked = function(e) {
         articleOnly || e && e.row && e.row.data && (!0 === e.row.data.CanEdit || !0 === e.row.data.CanSave) ? Coker.sweet.confirm("刪除資料", "刪除後不可返回", "確定刪除", "取消", (function() {
             co.Articles.Delete(e.row.key).done((function(result) {
-                result.success ? e.component.refresh() : co.sweet.error(result.error || "文章刪除失敗");
+                result.success ? (e.component.refresh(), result.message && co.sweet.warn("文章已刪除", result.message)) : co.sweet.error(result.error || "文章刪除失敗");
             }));
         })) : co.sweet.warn("無法刪除", "此目錄已設定權限，您目前僅能檢視，不能刪除文章。");
     };

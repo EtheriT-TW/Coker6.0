@@ -8,11 +8,11 @@
                 <div id="vendorHeroMeta">
                     <div id="vendorWebsiteRow" class="vendor-info__row" data-edit-empty="hide">
                         <dt id="vendorWebsiteLabel">
-                            <i class="material-symbols-outlined notranslate">language</i>公開聯繫管道
+                            <i class="material-symbols-outlined notranslate">language</i>相關網站
                         </dt>
                         <dd>
                             <span class="vendor-contact__item" data-edit-empty="hide"><a target="_blank" rel="noopener noreferrer" data-edit-order="4" data-edit-format="{value}" data-edit-key="hero.website" data-edit-label="公司官網（網址）" data-edit-type="Link"></a></span>
-                            <span class="vendor-contact__item" data-edit-empty="hide"><a target="_self" data-edit-order="5" data-edit-format="{value}" data-edit-key="hero.email" data-edit-label="公開聯繫信箱（Email）" data-edit-type="Link"></a></span>
+                            <span class="vendor-contact__item" data-edit-empty="hide"><a target="_blank" rel="noopener noreferrer" data-edit-order="5" data-edit-format="{value}" data-edit-key="hero.email" data-edit-label="公開聯繫信箱（Email）" data-edit-type="Link"></a></span>
                         </dd>
                     </div>
                     <span id="vendorSummary" data-edit-order="3" data-edit-empty="hide" data-edit-key="hero.summary" data-edit-label="主視覺短介紹" data-edit-type="Textarea"></span>
@@ -26,7 +26,7 @@
         </div>
         <div id="vendorTagsBlock" data-edit-empty="hide">
             <ul id="vendorTags" class="cap-tags__list" data-edit-template="vendorTagItem" data-edit-type="Tags">
-                <li id="vendorTagItem" class="d-none"><a target="_self" data-edit-format="{value}" data-edit-type="Link"></a></li>
+                <li id="vendorTagItem" class="d-none"><a target="_blank" rel="noopener noreferrer" data-edit-format="{value}" data-edit-type="Link"></a></li>
             </ul>
         </div>
         <div id="vendorIntro" data-edit-empty="hide" data-edit-key="intro.content" data-edit-label="公司簡介（400 字內）" data-edit-type="Textarea"></div>
@@ -37,7 +37,7 @@
                     <span>主要客戶市場</span>
                 </div>
                 <ul class="cap-tags__list" data-edit-template="capMarketItem" data-edit-key="capability.markets" data-edit-label="主要客戶市場" data-edit-type="List">
-                    <li id="capMarketItem" class="d-none"><a target="_self" data-edit-format="{value}" data-edit-type="Link"></a></li>
+                    <li id="capMarketItem" class="d-none"><a target="_blank" rel="noopener noreferrer" data-edit-format="{value}" data-edit-type="Link"></a></li>
                 </ul>
             </div>
             <div class="cap-group" data-edit-empty="hide">
@@ -46,7 +46,7 @@
                     <span>主要製造／銷售／服務領域</span>
                 </div>
                 <ul class="cap-tags__list" data-edit-template="capFieldItem" data-edit-key="capability.fields" data-edit-label="主要製造／銷售／服務領域" data-edit-type="List">
-                    <li id="capFieldItem" class="d-none"><a target="_self" data-edit-format="{value}" data-edit-type="Link"></a></li>
+                    <li id="capFieldItem" class="d-none"><a target="_blank" rel="noopener noreferrer" data-edit-format="{value}" data-edit-type="Link"></a></li>
                 </ul>
             </div>
             <div class="cap-group" data-edit-empty="hide">
@@ -55,7 +55,7 @@
                     <span>可提供之製造／服務</span>
                 </div>
                 <ul class="cap-tags__list" data-edit-template="capServiceItem" data-edit-key="capability.services" data-edit-label="可提供之製造／服務" data-edit-type="List">
-                    <li id="capServiceItem" class="d-none"><a target="_self" data-edit-format="{value}" data-edit-type="Link"></a></li>
+                    <li id="capServiceItem" class="d-none"><a target="_blank" rel="noopener noreferrer" data-edit-format="{value}" data-edit-type="Link"></a></li>
                 </ul>
             </div>
             <div id="capBrandGroup" class="cap-group" data-edit-empty="hide">
@@ -106,9 +106,43 @@
                 </div>
                 <div class="vendor-info__row" data-edit-empty="hide">
                     <dt>
+                        <i class="material-symbols-outlined notranslate">person</i>聯絡人
+                    </dt>
+                    <dd>
+                        <ul class="vendor-info__lines" data-edit-template="contactNameItem" data-edit-key="vendorInfo.contacts" data-edit-label="聯絡人" data-edit-type="List">
+                            <li id="contactNameItem" class="d-none"><span data-edit-format="{value}" data-edit-type="String"></span></li>
+                        </ul>
+                    </dd>
+                </div>
+                <div class="vendor-info__row" data-edit-empty="hide">
+                    <dt>
+                        <i class="material-symbols-outlined notranslate">mail</i>Email
+                    </dt>
+                    <dd>
+                        <ul class="vendor-info__lines" data-edit-template="contactEmailItem" data-edit-key="vendorInfo.emails" data-edit-label="聯絡 Email" data-edit-type="List">
+                            <li id="contactEmailItem" class="d-none"><a target="_blank" rel="noopener noreferrer" data-link-type="email" data-edit-format="{value}" data-edit-type="Link"></a></li>
+                        </ul>
+                    </dd>
+                </div>
+                <div class="vendor-info__row" data-edit-empty="hide">
+                    <dt>
                         <i class="material-symbols-outlined notranslate">call</i>聯絡電話
                     </dt>
-                    <dd><a target="_self" data-link-type="phone" data-edit-format="{value}" data-edit-key="vendorInfo.phone" data-edit-label="公司聯絡電話" data-edit-type="Link"></a></dd>
+                    <dd>
+                        <ul class="vendor-info__lines" data-edit-template="contactPhoneItem" data-edit-key="vendorInfo.phone" data-edit-label="公司聯絡電話" data-edit-type="List">
+                            <li id="contactPhoneItem" class="d-none"><a target="_blank" rel="noopener noreferrer" data-link-type="phone" data-edit-format="{value}" data-edit-type="Link"></a></li>
+                        </ul>
+                    </dd>
+                </div>
+                <div class="vendor-info__row" data-edit-empty="hide">
+                    <dt>
+                        <i class="material-symbols-outlined notranslate">fax</i>傳真電話
+                    </dt>
+                    <dd>
+                        <ul class="vendor-info__lines" data-edit-template="contactFaxItem" data-edit-key="vendorInfo.fax" data-edit-label="傳真電話" data-edit-type="List">
+                            <li id="contactFaxItem" class="d-none"><span data-edit-format="{value}" data-edit-type="String"></span></li>
+                        </ul>
+                    </dd>
                 </div>
                 <div class="vendor-info__row" data-edit-empty="hide">
                     <dt>

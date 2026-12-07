@@ -28,6 +28,8 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
     internal const string PurposeCode = "article-import-directory";
     private const string CatalogFrameMarker = "//*[contains(concat(' ',normalize-space(@class),' '),' catalog_frame ')]";
     private const string TitleMarker = "//*[@data-edit-key='pageTitle'] | //*[@data-import-role='page-title']";
+    private const string MenuDirectoryMarker =
+        "//*[@data-import-role='menu-directory' or contains(concat(' ',normalize-space(@class),' '),' menu_directory ')]";
     private const int MaxTagLength = 50;
     private const int MaxDirectoryTitleLength = 60;
     private static readonly TimeSpan FetchDelay = TimeSpan.FromMilliseconds(300);
@@ -56,7 +58,8 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         // 分類介紹裡可能連到文章／商品，所以等文章、商品都建好（記下新站網址）後才寫，見下方兩個出口。
         var categoryPages = layout.Pages.Where(SiteCategoryLists.IsCategoryPage).ToList();
         // 使用者取消勾選的頁面上的列表不匯入（同一列表的分頁用 ListKey 對回）。
-        var lists = layout.Pages.Where(page => page.List != null && !SiteCategoryLists.IsCategoryPage(page)
+        var lists = layout.Pages.Where(page => (page.List != null || IsEmptyList(page, menus, result))
+                && !SiteCategoryLists.IsCategoryPage(page)
                 && !result.ExcludedPageKeys.Contains(SiteListDetector.ListKey(page.Url)))
             .Select(page =>
             {
@@ -123,6 +126,22 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
 
     private static bool IsProductList(SiteLayoutScanner.LayoutPage page, SiteLayoutResult result) =>
         result.ProductListKeys.Contains(SiteListDetector.ListKey(page.Url));
+
+    // 舊站空列表輸出的「目前無資料！」區塊。
+    private const string EmptyListMarker = ".//*[contains(concat(' ',normalize-space(@class),' '),' nulldata ')]";
+
+    // 舊站當下一筆資料都沒有的列表（例 dingyu9989 嚴選養生產品顯示「目前無資料！」）：
+    // 讀不到項目連結所以掃描時 List 是空的，原本會存成「目前無資料」的快照；改成照樣建目錄並套目錄版面，
+    // 之後在新站上架、貼上這個標籤的商品或文章才會列出來。要有對應選單，標籤和目錄名稱用選單名稱。
+    // 確認畫面勾成商品的直接算列表；文章沒有清單可查，用舊站的空列表區塊判斷。
+    // 列在分類頁上的空列表（例 產品介紹 au_id=38 列出 sub_id=46），ResolveSubPages 會因為它不是列表而標成 sub: 文章，
+    // 這種只因列在分類頁才有的標記不算單篇內容頁（2026-12-04 實測）；舊站真正的詳細頁是 menu_id 標記，不受影響。
+    private static bool IsEmptyList(SiteLayoutScanner.LayoutPage page, Dictionary<string, ImportedSiteMenu> menus,
+        SiteLayoutResult result) =>
+        page.List == null
+        && (page.Article == null || SiteArticleDetector.IsSubPageKey(page.Article.Key))
+        && (IsProductList(page, result) || page.Content?.SelectSingleNode(EmptyListMarker) != null)
+        && menus.ContainsKey(SiteLayoutScanner.PageKey(page.Url));
 
     private sealed record PreparedLists(Dictionary<string, Membership> Members,
         Dictionary<string, Core.Models.Directory> Directories);
@@ -202,7 +221,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         foreach (var list in lists)
         {
             var tagId = tags[list.TagName].Id;
-            foreach (var item in list.Page.List!.Items)
+            foreach (var item in list.Page.List?.Items ?? [])
             {
                 var current = membership.GetValueOrDefault(item.Key) ?? new Membership([], null, null, null, list.Page.Url, item.Url);
                 current.TagIds.Add(tagId);
@@ -496,7 +515,9 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             var sourceHash = SiteCrawlFingerprint.ComputeListSource(list.Page.Content, menu.SourceTitle, kind.PurposeCode, out var intro);
             if (await menuContent.PrepareAsync(websiteId, menu, list.Page, result, token, sourceHash) is not { } write) continue;
             var (introHtml, introCss) = await BuildListIntroAsync(list.Page, intro, result, checkpoint, token);
-            var markup = introHtml + BuildListPageHtml(kind, templateHtml, directories[list.TagName], menu.Title);
+            var menuDirectory = HasMenuDirectory(templateHtml)
+                ? await EnsureRootMenuDirectoryAsync(menu, websiteId, result, token) : null;
+            var markup = introHtml + BuildListPageHtml(kind, templateHtml, directories[list.TagName], menuDirectory, menu.Title);
             var css = introCss + templateCss;
             if (!await menuContent.CanWriteAsync(websiteId, menu, write, markup, css, result, token)) continue;
             var response = await webMenu.importConten(new MenuSaveContenDto
@@ -600,16 +621,41 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
     private static HtmlNode? FindDirectoryNode(ImportKind kind, HtmlDocument document) =>
         document.DocumentNode.SelectSingleNode(kind.DirectoryMarker) ?? document.DocumentNode.SelectSingleNode(kind.FallbackMarker);
 
-    private static string BuildListPageHtml(ImportKind kind, string templateHtml, Core.Models.Directory directory, string pageTitle)
+    private static bool HasMenuDirectory(string templateHtml)
+    {
+        var document = new HtmlDocument();
+        document.LoadHtml(templateHtml);
+        return document.DocumentNode.SelectSingleNode(MenuDirectoryMarker) != null;
+    }
+
+    // 樣板側邊的選單目錄列最上層選單底下的頁面（例 產品介紹），和後台商品匯入的做法一致。
+    private Task<Core.Models.Directory> EnsureRootMenuDirectoryAsync(ImportedSiteMenu menu, long websiteId,
+        SiteLayoutResult result, CancellationToken token)
+    {
+        var rootId = SiteMenuImporter.RootOf(menu, result) ?? menu.Id;
+        var title = result.ImportedMenus.FirstOrDefault(x => x.Id == rootId)?.Title ?? menu.Title;
+        return SiteCategoryLists.EnsureMenuDirectoryAsync(db, user, websiteId, rootId, title, result, token);
+    }
+
+    private static string BuildListPageHtml(ImportKind kind, string templateHtml, Core.Models.Directory directory,
+        Core.Models.Directory? menuDirectory, string pageTitle)
     {
         var document = new HtmlDocument();
         document.LoadHtml(templateHtml);
         var node = FindDirectoryNode(kind, document)!;
-        node.SetAttributeValue("data-dirid", directory.Id.ToString());
-        node.SetAttributeValue("data-diridname", directory.Title ?? "");
+        SetDirectory(node, directory);
+        // 樣板可能留著製作時綁的目錄編號，不換掉前台會查不到選單。
+        if (menuDirectory != null && document.DocumentNode.SelectSingleNode(MenuDirectoryMarker) is { } menuNode)
+            SetDirectory(menuNode, menuDirectory);
         if (document.DocumentNode.SelectSingleNode(TitleMarker) is { } title)
             (title.SelectSingleNode(".//span") ?? title).InnerHtml = HttpUtility.HtmlEncode(pageTitle);
         return SiteImportTemplates.BodyHtml(document);
+    }
+
+    private static void SetDirectory(HtmlNode node, Core.Models.Directory directory)
+    {
+        node.SetAttributeValue("data-dirid", directory.Id.ToString());
+        node.SetAttributeValue("data-diridname", directory.Title ?? "");
     }
 
     private static string Truncate(string value, int length) => value.Length <= length ? value : value[..length];

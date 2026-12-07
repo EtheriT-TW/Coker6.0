@@ -16,7 +16,7 @@ public sealed class SiteCrawlMenuContent(CokerDbContext db, LoginUserData user, 
         var key = result.ImportState?.MenuKey(source) ?? "Menu|" + SiteLayoutScanner.PageKey(source);
         var previous = result.ImportState?.Find(key);
         if (previous?.NewId != menu.Id) previous = null;
-        var hash = sourceHash ?? SiteCrawlFingerprint.ComputeSource(page.Content, menu.SourceTitle);
+        var hash = sourceHash ?? SiteCrawlFingerprint.ComputePageSource(page.Content, menu.SourceTitle);
         var target = await db.WebMenus.AsNoTracking()
             .Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted && x.Id == menu.Id)
             .Select(x => new { x.CreationTime, Content = new SiteCrawlContentSnapshot(x.Html, x.Css, x.SaveHtml, x.SaveCss) })

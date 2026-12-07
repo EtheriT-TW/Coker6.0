@@ -19,6 +19,10 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
 {
     // 不能用 VisibleHeader=false：前台會把整個 <header> 連主選單一起藏掉。
     private const string HideGlobalBanner = "header #banner,header .image-wh,header .full-banner{display:none !important;}";
+    // 舊站空白頁匯入後的內容（使用者 2026-12-04 要求），只用 Bootstrap class，不寫 inline style。
+    private const string EmptyPageClass = "import-empty-page";
+    private const string EmptyPageHtml =
+        "<div class=\"container " + EmptyPageClass + " py-5\"><p class=\"text-center text-muted mb-0\">暫無資料</p></div>";
     private static readonly string[] NoiseClasses = ["hide", "popularity", "loader"];
     private const string LoadingStateClass = "opacity";
     private const string LoadingStateSelector =
@@ -29,8 +33,6 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
     // 舊站首頁整頁包在 #wrap.hide 裡、等 JS 載完才拿掉 hide（superiorlink default1.asp）：包著版頭或頁尾的 .hide 是載入遮罩，不是隱藏內容。
     private const string LoadingCover =
         ".//*[contains(concat(' ',normalize-space(@class),' '),' " + HiddenClass + " ')][.//header or .//footer or .//*[@id='bannerCont' or @id='foot']]";
-    // 舊站 Bootstrap 2 格線：.row／.row-fluid 底下的 .spanN。
-    private const string LegacySpan = "^span(?<size>[1-9]|1[0-2])$";
     private const string PageChrome = ".//header|.//nav|.//footer|.//aside|.//*[@role='navigation' or @role='banner' or @role='contentinfo']";
 
     internal async Task ImportAsync(SiteLayoutSelection layout, IReadOnlySet<long> handledMenuIds, SiteLayoutResult result,
@@ -80,15 +82,33 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
             : await BuildPageAsync(page, ownBanner, ownFooter, recipient, result, checkpoint, token);
         if (built == null)
         {
-            if ((write.Content.IsEmpty || write.Decision == SiteCrawlImportDecision.Conflict)
-                && await menuContent.CanWriteAsync(websiteId, menu, write, "", "", result, token))
+            // 舊站這頁空白：新站寫「暫無資料」，不留空白頁；新站已有內容時不覆蓋（衝突時交給使用者選）。
+            if ((write.Content.IsEmpty || write.Content.Html?.Contains(EmptyPageClass, StringComparison.Ordinal) == true
+                    || write.Decision == SiteCrawlImportDecision.Conflict)
+                && await menuContent.CanWriteAsync(websiteId, menu, write, EmptyPageHtml, "", result, token))
+            {
+                var saved = await webMenu.importConten(new MenuSaveContenDto
+                {
+                    Id = checked((int)menu.Id),
+                    SaveHtml = EmptyPageHtml,
+                    SaveCss = ""
+                });
+                if (!saved.Success)
+                {
+                    logger.LogWarning("Site crawl empty page save failed for menu {MenuId}: {Reason}", menu.Id, saved.Error);
+                    result.AddError($"選單「{menu.Title}」的暫無資料內容儲存失敗，請查看 MVC 日誌。");
+                    return;
+                }
                 await menuContent.CompleteAsync(websiteId, menu, write, result);
+            }
             else if (write.Decision == SiteCrawlImportDecision.Write && !write.Content.IsEmpty)
                 result.AddError($"選單「{menu.Title}」的來源頁面沒有內容，未覆蓋。");
             return;
         }
 
         await checkpoint();
+        // 沒套樣板的頁面一律用 container 包起來（使用者 2026-12-07 要求）；樣板自己有 container。
+        if (!built.UsedTemplate) built = built with { Html = $"<div class=\"container\">{built.Html}</div>" };
         var css = ownBanner ? built.Css + "\n" + HideGlobalBanner : built.Css;
         if (!await menuContent.CanWriteAsync(websiteId, menu, write, built.Html, css, result, token, hideGlobalFooter: ownFooter)) return;
         var response = await webMenu.importConten(new MenuSaveContenDto
@@ -123,7 +143,12 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
             foreach (var child in banner.ChildNodes.ToArray()) wrapper.AppendChild(child);
         }
         foreach (var child in PrepareContent(page.Content!).ChildNodes.ToArray()) wrapper.AppendChild(child.CloneNode(true));
-        if (ownFooter && page.Footer != null) wrapper.AppendChild(page.Footer.CloneNode(true));
+        if (ownFooter && page.Footer != null)
+        {
+            var footer = page.Footer.CloneNode(true);
+            SiteLegacyBootstrap.Convert(footer);
+            wrapper.AppendChild(footer);
+        }
 
         var forms = SiteFormConverter.Extract(wrapper, recipient);
         var css = await html.CleanAsync(wrapper, page.Url, result, allowIframes: true, checkpoint, token);
@@ -165,40 +190,8 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
         foreach (var loading in node.SelectNodes(LoadingStateSelector) ?? Enumerable.Empty<HtmlNode>())
             loading.RemoveClass(LoadingStateClass);
         SiteSwiperMarkup.ConvertCarousels(node);
-        ConvertLegacyGrid(node);
+        SiteLegacyBootstrap.Convert(node);
         return node;
-    }
-
-    // 新站不搬 Bootstrap 2（使用者決定），舊站多欄的列（例 superiorlink 首頁六個產品分類 .span2）會全部疊成一欄。
-    // 有兩欄以上的列補上 Bootstrap 5 格線：md 以上照舊站欄寬並排，md 以下一欄一列（和舊站 bootstrap-responsive 767px 以下相同）。
-    // 只加 class 不拿掉舊的，後面切簡述（.row-fluid 當邊界）和舊站自訂樣式都照舊適用。
-    private static void ConvertLegacyGrid(HtmlNode node)
-    {
-        foreach (var row in node.DescendantsAndSelf().Where(x => x.HasClass("row-fluid") || x.HasClass("row")).ToArray())
-        {
-            var columns = row.ChildNodes
-                .Select(child => (child, size: child.NodeType == HtmlNodeType.Element ? SpanSize(child) : null))
-                .Where(x => x.size != null)
-                .ToArray();
-            if (columns.Length < 2) continue;
-            row.AddClass("row");
-            row.AddClass("g-2");
-            foreach (var (column, size) in columns)
-            {
-                column.AddClass("col-12");
-                column.AddClass($"col-md-{size}");
-            }
-        }
-    }
-
-    private static int? SpanSize(HtmlNode node)
-    {
-        foreach (var name in node.GetClasses())
-        {
-            var match = System.Text.RegularExpressions.Regex.Match(name, LegacySpan);
-            if (match.Success) return int.Parse(match.Groups["size"].Value);
-        }
-        return null;
     }
 
     private static string NoiseSelector()

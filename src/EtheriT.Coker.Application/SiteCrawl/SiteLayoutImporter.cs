@@ -455,6 +455,7 @@ public sealed class SiteLayoutImporter(SiteLayoutScanner scanner, SiteCrawlHtml 
         if (decision == SiteCrawlImportDecision.Unchanged) return;
 
         var node = page.Footer!.CloneNode(true);
+        SiteLegacyBootstrap.Convert(node);
         result.ContentSource = "網站頁尾";
         var css = await html.CleanAsync(node, page.Url, result, allowIframes: false, checkpoint, token);
         await checkpoint();

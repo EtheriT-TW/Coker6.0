@@ -8,7 +8,7 @@ public static class SiteCrawlFingerprint
 {
     // 清理規則變更時調整版本，讓已有對照的來源內容重新比對一次。
     private const int RuleVersion = 1;
-    private const int ListRuleVersion = 1;
+    private const int ListRuleVersion = 2;
 
     public static string ComputeSource(HtmlNode? content, string? title, DateTime? listDate = null,
         string? description = null, string? imageUrl = null)
@@ -18,6 +18,12 @@ public static class SiteCrawlFingerprint
         return Digest(new { RuleVersion, Html = Compact(prepared?.OuterHtml), Title = title?.Trim(),
             ListDate = listDate, Description = description?.Trim(), ImageUrl = imageUrl?.Trim() });
     }
+
+    // 一般選單頁的組頁規則變更時調整版本，不影響文章與商品。2：沒套樣板的頁面包 container。
+    private const int PageRuleVersion = 2;
+
+    public static string ComputePageSource(HtmlNode? content, string? title) =>
+        Digest(new { PageRuleVersion, Source = ComputeSource(content, title) });
 
     // 目錄項目由文章、商品或子選單分別更新。列表頁只搬目錄前的介紹，避免載入順序或分頁狀態影響指紋。
     public static string ComputeListSource(HtmlNode? content, string? title, string directoryKind, out HtmlNode? intro)

@@ -15,13 +15,19 @@ internal static partial class SiteFormConverter
     private const string PlaceholderPrefix = "crawl-form:";
     private const int MinFields = 2;
     private const int MaxGroupTitleLength = 30;
+    private const int MinTermsLength = 100;
+    private const string FieldSelector = ".//input|.//textarea|.//select|.//button";
+    private const string DefaultTermsTitle = "隱私權及個人資料保護說明";
+    private static readonly HashSet<string> BreakTags =
+        new(StringComparer.OrdinalIgnoreCase) { "div", "p", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6" };
+    private static readonly HashSet<string> TextlessTags = new(StringComparer.OrdinalIgnoreCase) { "script", "style" };
     private static readonly HashSet<string> SkippedInputTypes =
         new(StringComparer.OrdinalIgnoreCase) { "hidden", "submit", "button", "image", "reset", "file" };
 
     [GeneratedRegex(@"validate|captcha|checkcode|verify", RegexOptions.IgnoreCase)]
     private static partial Regex CaptchaName();
 
-    [GeneratedRegex(@"同意|隱私|agree|privacy", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"同意|隱私|個資|條款|agree|privacy", RegexOptions.IgnoreCase)]
     private static partial Regex AgreementText();
 
     [GeneratedRegex(@"^[\w\-]+$")]
@@ -71,8 +77,9 @@ internal static partial class SiteFormConverter
                 var name = control.GetAttributeValue("name", "");
                 if (!groups.Add(type + ":" + name)) continue;
                 var items = controls.Where(x => TypeOf(x) == type && x.GetAttributeValue("name", "") == name).ToList();
-                html.Append(type == "checkbox" && items.Count == 1 && AgreementText().IsMatch(LabelOf(form, items[0]) ?? "")
-                    ? Agreement(form, items[0])
+                // 條款說明放在同意勾選正上方，和舊站順序一致；標題用舊站寫在群組名稱上的文字（例 個資蒐集條款）。
+                html.Append(type == "checkbox" && items.Count == 1 && IsAgreement(form, items[0])
+                    ? Explanation(form, LabelNode(form, name)) + Agreement(form, items[0])
                     : ChoiceGroup(form, type, name, items));
             }
             else
@@ -149,6 +156,50 @@ internal static partial class SiteFormConverter
             + $"<input id=\"{id}\" name=\"{E(name)}\" required=\"\" type=\"checkbox\" value=\"\" class=\"form-check-input\">"
             + $"<label for=\"{id}\" class=\"form-check-label\">{E(label)}</label>"
             + $"<div class=\"invalid-feedback\">請勾選{E(label)}</div></div>";
+    }
+
+    // 舊站同意勾選的文字不一定含「同意／隱私」（例 dingyu9989「我已閱讀個資蒐集條款」，name="Privacy"），name、id 也一起比對。
+    private static bool IsAgreement(HtmlNode form, HtmlNode item) =>
+        AgreementText().IsMatch((LabelOf(form, item) ?? "") + " " + item.GetAttributeValue("name", "")
+            + " " + item.GetAttributeValue("id", ""));
+
+    // 舊站條款內文（例 dingyu9989 聯絡我們 .readBlock）在 form 裡但不是欄位，只轉欄位會整段消失。
+    // 取 form 裡不含欄位、字數夠長的最外層區塊，轉成新站聯絡表單的說明區塊（.explanation-block，和現有站台同一套結構）。
+    private static string Explanation(HtmlNode form, HtmlNode? titleNode)
+    {
+        var blocks = form.Descendants()
+            .Where(node => node.NodeType == HtmlNodeType.Element && !TextlessTags.Contains(node.Name)
+                && node.SelectSingleNode(FieldSelector) == null
+                && !node.Ancestors().Any(x => x.Name is "select" or "textarea")
+                && Lines(node).Sum(line => line.Length) >= MinTermsLength)
+            .ToHashSet();
+        var lines = blocks.Where(node => !node.Ancestors().Any(blocks.Contains)).SelectMany(Lines).ToList();
+        if (lines.Count == 0) return "";
+        var title = titleNode == null ? "" : CleanLabel(Text(titleNode));
+        return "<div class=\"explanation-block form-explanation\">"
+            + $"<div class=\"title required\">{E(title.Length > 0 ? title : DefaultTermsTitle)}</div>"
+            + $"<p class=\"content border overflow-auto p-2 my-2 privacy-content\">{string.Join("<br>", lines.Select(E))}</p></div>";
+    }
+
+    // 依區塊標籤切段落，只取看得到的文字（不含 script／style）。
+    private static IEnumerable<string> Lines(HtmlNode block)
+    {
+        var current = new StringBuilder();
+        foreach (var node in block.Descendants())
+        {
+            if (node.NodeType == HtmlNodeType.Text && !node.Ancestors().Any(x => TextlessTags.Contains(x.Name)))
+                current.Append(HtmlEntity.DeEntitize(node.InnerText));
+            else if (BreakTags.Contains(node.Name) && TakeLine(current) is { } line)
+                yield return line;
+        }
+        if (TakeLine(current) is { } last) yield return last;
+    }
+
+    private static string? TakeLine(StringBuilder current)
+    {
+        var line = Regex.Replace(current.ToString(), @"\s+", " ").Trim();
+        current.Clear();
+        return line.Length == 0 ? null : line;
     }
 
     private static string CaptchaAndSubmit() =>

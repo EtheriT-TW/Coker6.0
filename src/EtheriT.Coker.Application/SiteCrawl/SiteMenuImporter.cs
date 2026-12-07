@@ -57,12 +57,13 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         }
         state.ReserveMappedTargets(MenuUrls(links));
         await CreateChildrenAsync(links, state, parentId: null, rootId: null);
-        AddHomeAliases(result, [root, new Uri(root, "/"), entry, .. result.EntryRedirects]);
+        AddHomeAliases(result, [new Uri(root, "/"), entry, .. result.EntryRedirects]);
         return entry;
     }
 
-    // 舊站根網址（例 superiorlink 的 /）、使用者輸入的網址、入口跳轉經過的網址都是舊站首頁，
-    // 記成首頁選單的別名，內文與頁尾連到它們時才會改寫成新站首頁（2026-11-18 footer_logo 連到 / 留在舊站）。
+    // 舊站根網址（例 superiorlink 的 /）與入口跳轉經過的網址都是舊站首頁，記成首頁選單的別名，
+    // 內文與頁尾連到它們時才會改寫成新站首頁（2026-11-18 footer_logo 連到 / 留在舊站）。
+    // 使用者輸入的網址可能是內頁，不當別名（2026-12-04）。
     // 已經是其他選單的網址不當別名。
     private static void AddHomeAliases(SiteLayoutResult result, IEnumerable<Uri> urls)
     {
@@ -150,7 +151,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         }
     }
 
-    private static long? RootOf(ImportedSiteMenu menu, SiteLayoutResult result)
+    internal static long? RootOf(ImportedSiteMenu menu, SiteLayoutResult result)
     {
         var current = menu;
         for (var depth = 0; current.ParentId is { } parentId && depth < 10; depth++)
@@ -371,16 +372,45 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         return state;
     }
 
+    // 首頁一律用舊站根網址（跟著入口跳轉）那一頁，不管使用者貼的是哪一頁（使用者 2026-12-04 要求：
+    // 從內頁匯入時，主選單有同網址的項目就被當成首頁，從不同頁匯入首頁會不一樣）。
+    // 主選單也從首頁讀，回傳的入口同時是掃描起點，首頁內容一定掃得到。
+    // 根網址打不開或讀不到主選單（例 只有語系選擇的入口頁）才退回使用者輸入的網址。
     internal async Task<(Uri Entry, IReadOnlyList<SiteMenuLink> Links)> ReadNavigationAsync(
         Uri root, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
     {
-        var entry = root;
+        var siteRoot = new Uri(root, "/");
+        var isSiteRoot = SiteLayoutScanner.PageKey(siteRoot) == SiteLayoutScanner.PageKey(root);
+        try
+        {
+            var home = await ReadEntryAsync(siteRoot, root.IdnHost, result, checkpoint, token);
+            if (home.Links.Count > 0 || isSiteRoot)
+            {
+                result.EntryRedirects.AddRange(home.Redirects);
+                return (home.Entry, home.Links);
+            }
+        }
+        catch (Exception ex) when (!isSiteRoot && !token.IsCancellationRequested
+            && ex is HttpRequestException or InvalidOperationException)
+        {
+            logger.LogWarning(ex, "Site crawl home {Url} unreadable, falling back to source url", siteRoot);
+        }
+        var input = await ReadEntryAsync(root, root.IdnHost, result, checkpoint, token);
+        result.EntryRedirects.AddRange(input.Redirects);
+        return (input.Entry, input.Links);
+    }
+
+    private async Task<(Uri Entry, IReadOnlyList<SiteMenuLink> Links, List<Uri> Redirects)> ReadEntryAsync(
+        Uri start, string host, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
+    {
+        var entry = start;
+        var redirects = new List<Uri>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         for (var redirect = 0; redirect <= 5; redirect++)
         {
             await checkpoint();
             if (!seen.Add(entry.AbsoluteUri)) throw new InvalidOperationException("選單入口發生重複跳轉。");
-            var response = await http.GetAsync(entry, root.IdnHost, false, 2 * 1024 * 1024, token);
+            var response = await http.GetAsync(entry, host, false, 2 * 1024 * 1024, token);
             await using var content = response.Content;
             var bytes = content.Length;
             var document = SiteLayoutScanner.ReadDocument(content, response.Charset);
@@ -391,12 +421,12 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
                 result.FirstPageDiagnostic = SiteLayoutScanner.DescribePage(response.Url, document, bytes,
                     document.DocumentNode.SelectNodes("//a[@href]")?.Count ?? 0);
                 var links = SiteMenuExtractor.Extract(document, response.Url);
-                if (links.Count > 0) return (response.Url, links);
-                await using var renderer = new SiteCrawlRenderSession(browsers, root.IdnHost, result, logger);
+                if (links.Count > 0) return (response.Url, links, redirects);
+                await using var renderer = new SiteCrawlRenderSession(browsers, host, result, logger);
                 var rendered = await renderer.TryRenderAsync(response.Url, false, token);
-                return (response.Url, rendered == null ? links : SiteMenuExtractor.Extract(rendered, response.Url));
+                return (response.Url, rendered == null ? links : SiteMenuExtractor.Extract(rendered, response.Url), redirects);
             }
-            result.EntryRedirects.Add(entry);
+            redirects.Add(entry);
             entry = target;
         }
         throw new InvalidOperationException("選單入口跳轉超過上限。");

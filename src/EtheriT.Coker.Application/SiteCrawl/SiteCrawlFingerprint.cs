@@ -19,8 +19,8 @@ public static class SiteCrawlFingerprint
             ListDate = listDate, Description = description?.Trim(), ImageUrl = imageUrl?.Trim() });
     }
 
-    // 一般選單頁的組頁規則變更時調整版本，不影響文章與商品。2：沒套樣板的頁面包 container。
-    private const int PageRuleVersion = 2;
+    // 一般選單頁的組頁規則變更時調整版本，不影響文章與商品。2：沒套樣板的頁面包 container。3：頁尾移到 container 外。
+    private const int PageRuleVersion = 3;
 
     public static string ComputePageSource(HtmlNode? content, string? title) =>
         Digest(new { PageRuleVersion, Source = ComputeSource(content, title) });

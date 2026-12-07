@@ -432,7 +432,9 @@ public sealed class SiteLayoutImporter(SiteLayoutScanner scanner, SiteCrawlHtml 
         Func<Task> checkpoint, CancellationToken token)
     {
         var key = "Footer|" + SiteCrawlStateStore.NormalizeHost(page.Url.IdnHost);
-        var hash = SiteCrawlFingerprint.ComputeSource(page.Footer, null);
+        // 用整理後的頁尾算指紋，整理規則改變時，已匯入的頁尾才會重寫。
+        var node = SiteContentImporter.PrepareFooter(page.Footer!);
+        var hash = SiteCrawlFingerprint.ComputeSource(node, null);
         var previous = result.ImportState?.Find(key);
         var websiteId = await user.GetWebsiteId();
         var footers = db.FooterTemplates.AsNoTracking()
@@ -454,8 +456,6 @@ public sealed class SiteLayoutImporter(SiteLayoutScanner scanner, SiteCrawlHtml 
         var decision = result.DecideImport(previous, hash, before, "網站頁尾");
         if (decision == SiteCrawlImportDecision.Unchanged) return;
 
-        var node = page.Footer!.CloneNode(true);
-        SiteLegacyBootstrap.Convert(node);
         result.ContentSource = "網站頁尾";
         var css = await html.CleanAsync(node, page.Url, result, allowIframes: false, checkpoint, token);
         await checkpoint();

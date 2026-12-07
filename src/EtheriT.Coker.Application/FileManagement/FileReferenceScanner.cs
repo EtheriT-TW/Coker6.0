@@ -69,7 +69,8 @@ namespace EtheriT.Coker.Application.FileManagement
                 .ToDictionary(
                     item => item.Id,
                     item => NormalizeUploadPath(item.DownloadFileName!, website.OrgName));
-            var uploadIdByGuid = uploads.ToDictionary(item => item.GuidKey, item => item.Id);
+            // 外站匯入的 GuidKey 是依來源網址算出的，重新匯入會留下同 key 的多筆，不能假設唯一。
+            var uploadIdsByGuid = uploads.ToLookup(item => item.GuidKey, item => item.Id);
             var uploadIds = uploads.Select(item => item.Id).ToHashSet();
 
             var activeBindings = await (
@@ -130,12 +131,14 @@ namespace EtheriT.Coker.Application.FileManagement
             var familyEdges = new Dictionary<long, HashSet<long>>();
             foreach (var relation in relations)
             {
-                if (!uploadIdByGuid.TryGetValue(relation.FK_FileBindGuid, out var parentId)
-                    || !uploadIds.Contains(relation.FileId))
+                if (!uploadIds.Contains(relation.FileId))
                     continue;
 
-                AddFamilyEdge(familyEdges, parentId, relation.FileId);
-                AddFamilyEdge(familyEdges, relation.FileId, parentId);
+                foreach (var parentId in uploadIdsByGuid[relation.FK_FileBindGuid])
+                {
+                    AddFamilyEdge(familyEdges, parentId, relation.FileId);
+                    AddFamilyEdge(familyEdges, relation.FileId, parentId);
+                }
             }
 
             var queue = new Queue<long>(referenced);

@@ -664,7 +664,8 @@ namespace EtheriT.Coker.Application.FileManagement
                 .Where(item => item.FK_WebsiteId == websiteId)
                 .Select(item => new { item.Id, item.GuidKey })
                 .ToListAsync();
-            var uploadByGuid = uploads.ToDictionary(item => item.GuidKey, item => item.Id);
+            // 外站匯入的 GuidKey 可能重複，不能假設唯一。
+            var uploadIdsByGuid = uploads.ToLookup(item => item.GuidKey, item => item.Id);
             var uploadIds = uploads.Select(item => item.Id).ToHashSet();
             var relations = await (
                 from relation in _dbContext.FileBindMores.IgnoreQueryFilters().AsNoTracking()
@@ -677,12 +678,14 @@ namespace EtheriT.Coker.Application.FileManagement
             var graph = new Dictionary<long, HashSet<long>>();
             foreach (var relation in relations)
             {
-                if (!uploadByGuid.TryGetValue(relation.FK_FileBindGuid, out var parentId)
-                    || !uploadIds.Contains(relation.FileId))
+                if (!uploadIds.Contains(relation.FileId))
                     continue;
 
-                AddFileFamilyEdge(graph, parentId, relation.FileId);
-                AddFileFamilyEdge(graph, relation.FileId, parentId);
+                foreach (var parentId in uploadIdsByGuid[relation.FK_FileBindGuid])
+                {
+                    AddFileFamilyEdge(graph, parentId, relation.FileId);
+                    AddFileFamilyEdge(graph, relation.FileId, parentId);
+                }
             }
 
             return graph;

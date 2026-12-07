@@ -42,6 +42,8 @@ public static partial class BackofficeSandboxChecks
         ["sandbox/public-commerce/bonus"] = "SystemDiagnostics.Functions",
         ["sandbox/public-commerce/payment"] = "SystemDiagnostics.Functions",
         ["sandbox/diagnostics-background"] = "SystemDiagnostics.Backoffice",
+        ["sandbox/recurring-job-initialization"] = "SystemDiagnostics.Backoffice",
+        ["sandbox/historical-maintenance"] = "SystemDiagnostics.Backoffice",
         ["sandbox/product-core"] = "ProductManagement.ProductList",
         ["sandbox/product-stock"] = "ProductManagement.ProductList",
         ["sandbox/product-prices"] = "ProductManagement.ProductList",
@@ -82,6 +84,7 @@ public static partial class BackofficeSandboxChecks
         , ["sandbox/mail-envelope"] = "StoreSettings.SMTPSettings"
         , ["sandbox/file-recycle"] = "FileManagement.Index"
         , ["sandbox/file-path"] = "FileManagement.Index"
+        , ["sandbox/file-purge-missing-root"] = "FileManagement.Index"
         , ["sandbox/site-crawl-state"] = "Page.Index"
         , ["sandbox/site-crawl-reimport"] = "Page.Index"
         , ["sandbox/site-crawl-conflicts"] = "Page.Index"
@@ -116,6 +119,8 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/public-diagnostics": await PublicDiagnosticsRegression(sandbox); break;
             case "sandbox/public-functions": await PublicFunctionsRegression(sandbox); break;
             case "sandbox/diagnostics-background": await DiagnosticsBackgroundRegression(sandbox); break;
+            case "sandbox/recurring-job-initialization": await RecurringJobInitializationRegression(token); break;
+            case "sandbox/historical-maintenance": await HistoricalMaintenance(sandbox); break;
             case "sandbox/product-core": await ProductCore(sandbox); break;
             case "sandbox/product-stock": await ProductStock(sandbox); break;
             case "sandbox/product-prices": await ProductPrices(sandbox); break;
@@ -156,13 +161,14 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/mail-envelope": await MailEnvelope(sandbox); break;
             case "sandbox/file-recycle": await FileRecycle(sandbox); break;
             case "sandbox/file-path": FilePathBoundary(sandbox); break;
+            case "sandbox/file-purge-missing-root": await FilePurgeMissingRoot(sandbox); break;
             case "sandbox/site-crawl-state": await SiteCrawlState(sandbox, token); break;
             case "sandbox/site-crawl-reimport": SiteCrawlReimportRules(); break;
             case "sandbox/site-crawl-conflicts": await SiteCrawlConflicts(sandbox, token); break;
             case "sandbox/site-crawl-removals": await SiteCrawlRemovals(sandbox, token); break;
             default: throw new InvalidOperationException("Missing sandbox workflow implementation.");
         }
-        return new(BackofficeTestStatus.Passed, "隔離測試資料中的業務流程通過；不含瀏覽器操作及 SQL 相容性驗證。");
+        return new(BackofficeTestStatus.Passed, "此項系統規則檢查通過。");
     }
 
     private static async Task ArticleImportDescription(BackofficeSandbox box)
@@ -250,6 +256,36 @@ public static partial class BackofficeSandboxChecks
 
     private static async Task DiagnosticsGuards(BackofficeSandbox box)
     {
+        var guidePage = new BackofficeTestPage("fixture", "測試功能", "Page", "Index", "測試頁面", new(), new());
+        var reviewCase = new BackofficeTestCase("fixture.case", "分頁", "internal-source-path", "internal-contract", "review")
+            { Executor = "fixture/paging" };
+        var reviewGuide = BackofficeUserGuidance.For(guidePage, reviewCase, new[] { guidePage });
+        Require(reviewGuide.Page == guidePage && reviewGuide.Steps.Contains("下一頁")
+            && !reviewGuide.Steps.Contains("internal-source-path"),
+            "User guidance must describe page operations without leaking internal specifications.");
+        var simulationGuide = BackofficeUserGuidance.For(guidePage, reviewCase with { Mode = "isolated" }, new[] { guidePage });
+        Require(simulationGuide.Steps.Contains("沒有可在單一頁面直接重現"),
+            "Simulated checks must not claim a page operation reproduces the internal failure.");
+        var unavailableGuide = BackofficeUserGuidance.For(guidePage, reviewCase with
+            { Verification = new("not-enabled", "do-not-display", "do-not-display") }, new[] { guidePage });
+        Require(unavailableGuide.Page == null && !unavailableGuide.Steps.Contains("do-not-display"),
+            "A guide must not link to or instruct operations on a page outside the current website scope.");
+        Require(BackofficeReadOnlyChecks.IsValidRecordId("SearchManagement.CustSearch", "-1")
+            && BackofficeReadOnlyChecks.IsValidRecordId("SearchManagement.CustSearch", "-2")
+            && BackofficeReadOnlyChecks.IsValidRecordId("SearchManagement.CustSearch", "1")
+            && !BackofficeReadOnlyChecks.IsValidRecordId("SearchManagement.CustSearch", "0")
+            && !BackofficeReadOnlyChecks.IsValidRecordId("SearchManagement.CustSearch", "-3")
+            && !BackofficeReadOnlyChecks.IsValidRecordId("SearchManagement.CustSearch", "invalid")
+            && !BackofficeReadOnlyChecks.IsValidRecordId("ProductManagement.ProductList", "-1"),
+            "Only the two reserved search IDs may bypass the positive record-ID rule.");
+        var infrastructure = BackofficeTestCatalog.Build(
+            box.Services.GetRequiredService<Microsoft.AspNetCore.Mvc.Infrastructure.IActionDescriptorCollectionProvider>(),
+            Array.Empty<EtheriT.Coker.Web.MVC.Views.Shared.Components.Sidebar.JobMenu>(), true);
+        Require(infrastructure.Pages.Any(page => page.Id == "SystemDiagnostics.Backoffice"
+                && page.Cases.Any(test => test.Executor == "sandbox/recurring-job-initialization"))
+            && !infrastructure.Pages.Any(page => page.Id == "SearchManagement.CustSearch"
+                || page.Id == "ProductManagement.ProductList"),
+            "Diagnostics infrastructure must be testable without granting disabled business features.");
         // Exercise the real interceptor without opening a connection or running SQL.
         var interceptor = new DiagnosticsCommandGuard();
         using (var session = new DiagnosticsReadOnlySession())

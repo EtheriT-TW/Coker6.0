@@ -102,14 +102,22 @@ namespace EtheriT.Coker.Application.BackgroundJob
 
                 DECLARE @NextDate date = DATEADD(day, 1, @StatisticDate);
                 DECLARE @AggregatedAt datetime2 = GETDATE();
-                DECLARE @SourceRows bigint =
-                (
-                    SELECT COUNT_BIG(*)
-                    FROM [dbo].[Remotes]
-                    WHERE [ExecutionTime] >= @StatisticDate
-                      AND [ExecutionTime] < @NextDate
-                );
+                -- 在寫入交易前讀取一次來源，後續彙總不再持有 Remotes 的讀鎖。
+                -- 同一輪時／日／頁面統計使用相同來源，不使用 NOLOCK 或略過鎖定列。
+                DROP TABLE IF EXISTS [#RemoteAggregationSource];
+                SELECT
+                    [ExecutionTime], [FK_WebsiteId], [FK_UserId], [UUID],
+                    [ClientIpAddress], [IsEngaged], [TrackingEventId],
+                    [TimeOnPage], [State], [FK_WebmenuId], [FK_ArticleId],
+                    [FK_ProdId], [FK_TechCertId]
+                INTO [#RemoteAggregationSource]
+                FROM [dbo].[Remotes]
+                WHERE [ExecutionTime] >= @StatisticDate
+                  AND [ExecutionTime] < @NextDate;
 
+                DECLARE @SourceRows bigint = (SELECT COUNT_BIG(*) FROM [#RemoteAggregationSource]);
+
+                BEGIN TRY
                 BEGIN TRANSACTION;
 
                 DELETE FROM [dbo].[RemoteDailyStatistics]
@@ -157,7 +165,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
                             WHEN [remote].[TimeOnPage] > 0 THEN [remote].[TimeOnPage]
                             ELSE 0
                         END AS [VisibleSeconds]
-                    FROM [dbo].[Remotes] AS [remote]
+                    FROM [#RemoteAggregationSource] AS [remote]
                     WHERE [remote].[ExecutionTime] >= @StatisticDate
                       AND [remote].[ExecutionTime] < @NextDate
                 )
@@ -230,7 +238,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
                             WHEN [remote].[TimeOnPage] > 0 THEN [remote].[TimeOnPage]
                             ELSE 0
                         END AS [VisibleSeconds]
-                    FROM [dbo].[Remotes] AS [remote]
+                    FROM [#RemoteAggregationSource] AS [remote]
                     WHERE [remote].[ExecutionTime] >= @StatisticDate
                       AND [remote].[ExecutionTime] < @NextDate
                 )
@@ -311,7 +319,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
                             WHEN [remote].[TimeOnPage] > 0 THEN [remote].[TimeOnPage]
                             ELSE 0
                         END AS [VisibleSeconds]
-                    FROM [dbo].[Remotes] AS [remote]
+                    FROM [#RemoteAggregationSource] AS [remote]
                     WHERE [remote].[ExecutionTime] >= @StatisticDate
                       AND [remote].[ExecutionTime] < @NextDate
                 )
@@ -459,7 +467,14 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 END);
 
                 COMMIT TRANSACTION;
+                END TRY
+                BEGIN CATCH
+                    IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
+                    DROP TABLE IF EXISTS [#RemoteAggregationSource];
+                    THROW;
+                END CATCH;
 
+                DROP TABLE [#RemoteAggregationSource];
                 SELECT @SourceRows;
                 """;
 

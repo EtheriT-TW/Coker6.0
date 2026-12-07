@@ -6,6 +6,8 @@ using EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore;
 using Hangfire;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using HtmlAgilityPack;
+using System.Net;
 
 namespace EtheriT.Coker.Application.BackgroundJob
 {
@@ -75,7 +77,8 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 if (!content.HasChanges) continue;
 
                 updated += await db.Article
-                    .Where(x => x.Id == row.Id && x.Html == row.Html && x.SaveHtml == row.SaveHtml)
+                    .Where(x => x.Id == row.Id && x.Html == row.Html && x.SaveHtml == row.SaveHtml
+                        && x.Css == row.Css && x.PageText == row.PageText)
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(x => x.Html, content.Html)
                         .SetProperty(x => x.Css, content.Css)
@@ -103,7 +106,8 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 if (!content.HasChanges) continue;
 
                 updated += await db.Prods
-                    .Where(x => x.Id == row.Id && x.Html == row.Html && x.SaveHtml == row.SaveHtml)
+                    .Where(x => x.Id == row.Id && x.Html == row.Html && x.SaveHtml == row.SaveHtml
+                        && x.Css == row.Css && x.PageText == row.PageText)
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(x => x.Html, content.Html)
                         .SetProperty(x => x.Css, content.Css)
@@ -131,7 +135,8 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 if (!content.HasChanges) continue;
 
                 updated += await db.WebMenus
-                    .Where(x => x.Id == row.Id && x.Html == row.Html && x.SaveHtml == row.SaveHtml)
+                    .Where(x => x.Id == row.Id && x.Html == row.Html && x.SaveHtml == row.SaveHtml
+                        && x.Css == row.Css && x.PageText == row.PageText)
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(x => x.Html, content.Html)
                         .SetProperty(x => x.Css, content.Css)
@@ -159,7 +164,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 if (!content.HasChanges) continue;
 
                 updated += await db.Advertise
-                    .Where(x => x.Id == row.Id && x.Html == row.Html && x.SaveHtml == row.SaveHtml)
+                    .Where(x => x.Id == row.Id && x.Html == row.Html && x.SaveHtml == row.SaveHtml && x.Css == row.Css)
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(x => x.Html, content.Html)
                         .SetProperty(x => x.Css, content.Css)
@@ -192,7 +197,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 if (!content.HasChanges) continue;
 
                 updated += await db.FooterTemplates
-                    .Where(x => x.Id == row.Id && x.html == row.Html && x.saveHtml == row.SaveHtml)
+                    .Where(x => x.Id == row.Id && x.html == row.Html && x.saveHtml == row.SaveHtml && x.css == row.Css)
                     .ExecuteUpdateAsync(setters => setters
                         .SetProperty(x => x.html, content.Html)
                         .SetProperty(x => x.css, content.Css)
@@ -214,12 +219,11 @@ namespace EtheriT.Coker.Application.BackgroundJob
             var updated = 0;
             foreach (var row in rows)
             {
-                var decodedHtml = DecodeStoredComponentHtml(row.Html ?? string.Empty);
-                var normalizedHtml = htmlSanitizer.NormalizeLegacyAttributes(decodedHtml);
-                if (string.Equals(decodedHtml, normalizedHtml, StringComparison.Ordinal))
+                var normalized = NormalizeStoredAttributes(row.Html, htmlSanitizer);
+                if (!normalized.HasChanges)
                     continue;
 
-                var encodedHtml = stringHandler.HtmlEncode(normalizedHtml);
+                var encodedHtml = WebUtility.HtmlEncode(normalized.Html);
                 updated += await db.Html_Contents
                     .Where(x => x.Id == row.Id && x.Html == row.Html)
                     .ExecuteUpdateAsync(setters => setters
@@ -229,22 +233,27 @@ namespace EtheriT.Coker.Application.BackgroundJob
             return updated;
         }
 
-        private static string DecodeStoredComponentHtml(string html)
+        public static (string Html, bool HasChanges) NormalizeStoredAttributes(string? html, IHtmlSanitizer sanitizer)
         {
-            // Html_Contents may contain more than one legacy HtmlEncode layer.
-            // Component rows represent markup, so decode until the value is
-            // stable before parsing and persist it with one canonical encoding.
-            var decoded = html;
+            var decoded = html ?? string.Empty;
             for (var index = 0; index < 5; index++)
             {
-                var next = System.Net.WebUtility.HtmlDecode(decoded);
+                // 只去除整份 markup 的包裝編碼；看到真正元素就停止，
+                // 避免把正文內刻意跳脫的文字再解碼成 HTML。
+                var document = new HtmlDocument();
+                document.LoadHtml(decoded);
+                if (document.DocumentNode.Descendants().Any(node => node.NodeType == HtmlNodeType.Element))
+                    break;
+
+                var next = WebUtility.HtmlDecode(decoded);
                 if (string.Equals(next, decoded, StringComparison.Ordinal))
                     break;
 
                 decoded = next;
             }
 
-            return decoded;
+            var normalized = sanitizer.NormalizeLegacyAttributes(decoded);
+            return (normalized, !string.Equals(decoded, normalized, StringComparison.Ordinal));
         }
 
         private async Task<NormalizedContent> NormalizeRowAsync(
@@ -252,13 +261,10 @@ namespace EtheriT.Coker.Application.BackgroundJob
             HtmlSanitizeSourceType sourceType,
             bool updatePageText)
         {
-            var decodedHtml = stringHandler.HtmlDecode(row.Html ?? string.Empty);
-            var normalizedHtml = htmlSanitizer.NormalizeLegacyAttributes(decodedHtml);
-            var publishedChanged = !string.Equals(decodedHtml, normalizedHtml, StringComparison.Ordinal);
-
-            var decodedSaveHtml = stringHandler.HtmlDecode(row.SaveHtml ?? string.Empty);
-            var normalizedSaveHtml = htmlSanitizer.NormalizeLegacyAttributes(decodedSaveHtml);
-            var draftChanged = !string.Equals(decodedSaveHtml, normalizedSaveHtml, StringComparison.Ordinal);
+            var published = NormalizeStoredAttributes(row.Html, htmlSanitizer);
+            var draft = NormalizeStoredAttributes(row.SaveHtml, htmlSanitizer);
+            var publishedChanged = published.HasChanges;
+            var draftChanged = draft.HasChanges;
 
             if (!publishedChanged && !draftChanged)
                 return NormalizedContent.Unchanged(row);
@@ -276,7 +282,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
                     SourceId = row.Id,
                     ContentKey = "Published",
                     SanitizePolicy = "PublicHtml",
-                    Html = normalizedHtml,
+                    Html = published.Html,
                     Css = row.Css ?? string.Empty,
                     Force = true
                 });
@@ -290,7 +296,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
             return new NormalizedContent(
                 outputHtml,
                 outputCss,
-                draftChanged ? stringHandler.HtmlEncode(normalizedSaveHtml) : row.SaveHtml,
+                draftChanged ? WebUtility.HtmlEncode(draft.Html) : row.SaveHtml,
                 pageText,
                 true);
         }

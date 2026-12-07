@@ -4,6 +4,7 @@ using EtheriT.Coker.Application.Token;
 using EtheriT.Coker.Core.Models;
 using EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Hangfire;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -25,10 +26,11 @@ namespace EtheriT.Coker.Application.BackgroundJob
             this.db = db;
             this.tokenAppService = tokenAppService;
         }
+        [DisableConcurrentExecution(3600)]
         public void HabitCollection() {
             var currentDateTime = DateTime.Now;
             var cutoffDate = currentDateTime.AddDays(-timeRange.TotalDays);
-            db.Database.ExecuteSqlRaw("UPDATE Remotes SET State = {0} WHERE TimeOnPage = 0", (int)RemoteStateEnum.資料不完整);
+            MarkIncompleteRemotes();
             //針對舊資料做衰減
             var outdatedStatistics = db.UserTagStatistics.Where(stat => stat.LastModificationTime < cutoffDate).ToList();
             foreach (var existingStatistic in outdatedStatistics)
@@ -98,6 +100,35 @@ namespace EtheriT.Coker.Application.BackgroundJob
             db.SaveChanges();
             setGrouping();
         }
+        private void MarkIncompleteRemotes()
+        {
+            const int batchSize = 500;
+            // 固定本輪範圍，避免持續新增流量使工作無法結束。
+            var maxId = db.Remotes.Select(remote => (long?)remote.Id).Max() ?? 0;
+            long lastId = 0;
+            while (lastId < maxId)
+            {
+                var ids = db.Remotes.AsNoTracking()
+                    .Where(remote => remote.Id > lastId && remote.Id <= maxId
+                        && remote.TimeOnPage == 0
+                        && remote.State != RemoteStateEnum.資料不完整)
+                    .OrderBy(remote => remote.Id)
+                    .Select(remote => remote.Id)
+                    .Take(batchSize)
+                    .ToArray();
+                if (ids.Length == 0)
+                    break;
+
+                // 每批獨立提交，更新時重驗停留時間，避免覆蓋剛收到心跳的紀錄。
+                db.Remotes.Where(remote => ids.Contains(remote.Id)
+                        && remote.TimeOnPage == 0
+                        && remote.State != RemoteStateEnum.資料不完整)
+                    .ExecuteUpdate(setters => setters
+                        .SetProperty(remote => remote.State, RemoteStateEnum.資料不完整));
+                lastId = ids[^1];
+            }
+        }
+
         private void setGrouping() {
             var group = db.UserGroupings.Where(e => e.Enable);
             var tagAssociations  = db.Tag_Associates.AsNoTracking().Include(e => e.Tag).Where(e => e.Type == TagAssociateTypeEnum.使用者分群).ToList();

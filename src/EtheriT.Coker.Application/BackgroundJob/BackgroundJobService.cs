@@ -71,10 +71,8 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 job => job.CleanupAggregatedRemotes(),
                 Cron.Hourly(0),
                 new RecurringJobOptions { TimeZone = TimeZoneInfo.Local });
-            _recurringJobManager.AddOrUpdate<PageTextBackfillJob>(
-                "PageTextBackfill",
-                job => job.Run(),
-                Cron.Daily(2));
+            // 歷史回填已完成；移除儲存中的每日排程，保留按需重試工作。
+            _recurringJobManager.RemoveIfExists("PageTextBackfill");
             _recurringJobManager.AddOrUpdate<HtmlLegacyAttributeNormalizationJob>(
                 "HtmlLegacyAttributeNormalization",
                 job => job.Run(),

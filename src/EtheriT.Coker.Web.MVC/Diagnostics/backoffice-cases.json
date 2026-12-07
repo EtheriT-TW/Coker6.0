@@ -155,6 +155,19 @@
         "Diagnostics/DiagnosticsPageRunner.cs",
         "Diagnostics/DiagnosticsPlanBuilder.cs",
         "Diagnostics/DiagnosticsBackgroundSandboxChecks.cs",
+        "Startup/RecurringJobInitializationService.cs",
+        "Diagnostics/RecurringJobInitializationSandboxChecks.cs",
+        "Diagnostics/HistoricalMaintenanceSandboxChecks.cs",
+        "Diagnostics/BackofficeTestCatalog.cs",
+        "Diagnostics/BackofficeUserGuidance.cs",
+        "Diagnostics/BackofficeBrowserChecks.cs",
+        "Diagnostics/BackofficeBrowserHost.cs",
+        "Diagnostics/BackofficeReadOnlyChecks.cs",
+        "Controllers/api/PageTextMaintenanceController.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/PageTextBackfillJob.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/HtmlLegacyAttributeNormalizationJob.cs",
+        "Program.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/BackgroundJobService.cs",
         "Controllers/SystemDiagnosticsJobs.cs"
       ],
       "cases": [
@@ -167,10 +180,48 @@
           "executor": "sandbox/diagnostics-background"
         },
         {
+          "id": "SystemDiagnostics.Backoffice.recurring-job-initialization",
+          "title": "排程註冊失敗後恢復與停止",
+          "steps": "在獨立記憶體環境呼叫實際排程初始化重試流程，以替身模擬網站啟動訊號、註冊成功、相依服務持續失敗與延後恢復；攔截等待及記錄訊息，再模擬啟動前與延後重試期間關站。",
+          "expected": "網站啟動訊號前不註冊；成功只執行一次且不再重試。失敗依 5 秒、30 秒與 5 分鐘間隔安排下一次嘗試，第三次失敗記錄錯誤，延後恢復成功後停止；關站取消不再嘗試也不向外拋出取消例外。僅驗證記憶體中的實際控制流程，不連 SQL、不提交 Hangfire 工作、不實際等待，不代表 IIS 或資料庫故障恢復已驗證。",
+          "mode": "isolated",
+          "executor": "sandbox/recurring-job-initialization"
+        },
+        {
+          "id": "SystemDiagnostics.Backoffice.historical-maintenance",
+          "title": "歷史補修排程與人工重試",
+          "steps": "使用獨立記憶體資料及 Hangfire 替身呼叫實際排程註冊與回填重試 API；檢查 PageText 每日排程移除、HTML 補修保留，排入失敗後再試、失敗進度重設與其他站台／已完成狀態保留。以未編碼及一至三層編碼的影片草稿呼叫實際舊屬性轉換流程，核對連結、標題、按鈕、跳脫文字、重跑與空內容。",
+          "expected": "不再註冊 PageText 每日回填，HTML 補修及流量統計保留；佇列失敗回報 503，恢復後可從保留的待處理狀態排入目前站台工作，不重設既有待處理游標、已完成或其他站台狀態。舊影片屬性轉成 data-link／data-yt-title，連結與編輯結構保留，正文跳脫文字不變成元素，重跑與空內容不產生修改。這是記憶體與工作替身驗證，不代表真實 SQL 更新、IIS、權限管線或瀏覽器驗收通過。",
+          "mode": "isolated",
+          "executor": "sandbox/historical-maintenance"
+        },
+        {
+          "id": "SystemDiagnostics.Backoffice.historical-maintenance-sql",
+          "title": "歷史草稿修復與單站回填驗收",
+          "steps": "在獨立 SQL 測試資料庫保留四種舊影片草稿、多層編碼、正常／空草稿、已發布 HTML／CSS／PageText，執行 HTML 補修後比對草稿影片、標題與按鈕，重跑及模擬編輯並行。重新查唯讀候選明細確認剩餘原因。啟動 MVC 後檢查 PageText 每日註冊已移除且其他排程存在；以兩站及不同登入權限經 HTTP 呼叫人工重試，測未登入、無防偽、偽造站台參數、排入失敗後再試、已完成無工作、單站處理及舊全站工作競爭。",
+          "expected": "只含舊屬性的草稿被修復，已發布三欄與其他草稿原樣保留，編輯並行不被舊批次覆蓋；每輪候選為零才可評估移除 HTML 每日排程，失敗不可當完成。PageText 每日排程移除不代表已排隊工作取消；人工請求只排入登入站台，未登入／防偽失敗拒絕，其他站台游標不變，舊全站與單站工作由共同鎖避免並行。90 分鐘預算後未完成進度可由人工重試續跑；此為內部人工 SQL／HTTP 驗收，不列自動通過數。",
+          "mode": "isolated"
+        },
+        {
+          "id": "SystemDiagnostics.Backoffice.recurring-job-startup-recovery",
+          "title": "啟動時排程服務暫時無法連線",
+          "steps": "僅於獨立測試環境，在啟動 MVC 前暫時阻擋 AP 對測試 SQL 的連線；確認網站程序啟動及註冊失敗日誌，不將需要 DB 的頁面成功列為預期。維持失敗超過一輪，再恢復連線且不重啟 IIS；檢查所有固定 ID 的排程及原停用排程。另測一部分排程註冊後中斷，以及等待期間停止網站。",
+          "expected": "排程註冊失敗不再由 Program.Main 拋出未處理例外；失敗不被記錄成註冊成功，三次失敗後延後補註冊。SQL 恢復後排程自行補齊、固定 ID 不重複且停用規則維持；關站停止等待。這不保證 SQL 中斷時其他資料功能正常，也不能替代真實 IIS／Hangfire 驗收；此為內部人工規格，不列自動通過數。",
+          "mode": "isolated"
+        },
+        {
+          "id": "SystemDiagnostics.Backoffice.browser-error-detection",
+          "title": "瀏覽器錯誤偵測",
+          "steps": "啟動既有瀏覽器，在完全離線的測試頁故意產生 JavaScript 例外及必要腳本 404，使用與業務頁面相同的錯誤收集器確認事件；另檢查靜態檔路徑界線與唯讀請求限制。",
+          "expected": "能收集刻意產生的程式例外及必要請求失敗；路徑跳脫和寫入操作名稱被拒絕，瀏覽器無法啟動時列未執行，不計通過。",
+          "mode": "isolated",
+          "executor": "browser/guards"
+        },
+        {
           "id": "SystemDiagnostics.Backoffice.model-and-query-guards",
           "title": "檢測環境與唯讀分頁保護",
           "steps": "建立獨立記憶體模型並檢查證照註冊及商品軟刪除篩選；用未連線的命令呼叫實際攔截器，分別傳入 FETCH NEXT 分頁、NEXT VALUE FOR、混合 UPDATE、SELECT INTO、DELETE 與 EXEC。",
-          "expected": "領域模型與軟刪除設定正常；唯讀分頁允許，序號取值及寫入命令全部阻擋；不開啟連線、不執行 SQL、不修改客戶資料。此檢查不代表實際 SQL 或瀏覽器驗證通過。",
+          "expected": "領域模型與軟刪除設定正常；唯讀分頁允許，序號取值及寫入命令全部阻擋。搜尋列表只接受兩個內建保留負數 ID 或正數，零、其他負數、無效格式及其他列表的負數仍拒絕。無任何業務功能授權時，系統檢測自身的排程恢復案例仍納入，但搜尋及商品等未啟用功能不擴大。不開啟連線、不執行 SQL、不修改客戶資料。此檢查不代表實際 SQL 或瀏覽器驗證通過。",
           "mode": "isolated",
           "executor": "sandbox/diagnostics-guards"
         },
@@ -422,6 +473,8 @@
         "Diagnostics/BackofficeSandboxSearchIndexChecks.cs",
         "Controllers/ProductManagementController.cs",
         "Views/ProductManagement/ProductList.cshtml",
+        "Diagnostics/BackofficeBrowserChecks.cs",
+        "Diagnostics/BackofficeBrowserHost.cs",
         "Controllers/api/ProductController.cs",
         "wwwroot/js/ProductManagement/ProductList.js",
         "Diagnostics/BackofficeSandboxChecks.cs",
@@ -430,6 +483,22 @@
         "bundles.json"
       ],
       "cases": [
+        {
+          "id": "ProductManagement.ProductList.browser-page",
+          "title": "商品頁面與程式載入",
+          "steps": "在獨立記憶體站台開啟實際商品頁面，載入已部署的 JavaScript 與樣式，收集頁面例外、Console error 與必要請求失敗。",
+          "expected": "實際頁面成功渲染且完成初始載入；程式或必要資源錯誤不得通過，瀏覽器無法啟動列未執行。",
+          "mode": "isolated",
+          "executor": "browser/page"
+        },
+        {
+          "id": "ProductManagement.ProductList.browser-list-operations",
+          "title": "商品列表搜尋、排序與換頁",
+          "steps": "建立 45 筆獨立商品資料，透過實際瀏覽器輸入搜尋條件、清除條件、點擊商品名稱欄切換排序、點擊第二頁；讀取已呈現的列核對結果。",
+          "expected": "搜尋只顯示指定商品、清除後恢復 45 筆、排序方向及列順序正確、第二頁不重複第一頁資料；程式例外或必要請求失敗不得通過，不修改客戶資料。",
+          "mode": "isolated",
+          "executor": "browser/product-list"
+        },
         {
           "id": "ProductManagement.ProductList.search-indexing",
           "title": "商品顯示狀態與搜尋收錄",
@@ -908,6 +977,8 @@
       "sources": [
         "Controllers/PageController.cs",
         "Views/Page/Index.cshtml",
+        "Diagnostics/BackofficeBrowserChecks.cs",
+        "Diagnostics/BackofficeBrowserHost.cs",
         "Views/Shared/Components/Modal/PermissionDetailsModal.cshtml",
         "Controllers/api/WebMenuController.cs",
         "wwwroot/css/Components/PermissionDetailsModal.css",
@@ -926,6 +997,14 @@
         "Diagnostics/BackofficeSandboxChecks.cs"
       ],
       "cases": [
+        {
+          "id": "Page.Index.browser-page",
+          "title": "自訂頁面與程式載入",
+          "steps": "在獨立記憶體站台以瀏覽器開啟實際自訂頁面管理，等待初始 JavaScript 及資料請求，收集頁面例外與必要資源失敗。",
+          "expected": "管理畫面成功渲染並完成初始載入，不出現程式例外或必要請求失敗；不宣稱已測試 AI 或保存操作。",
+          "mode": "isolated",
+          "executor": "browser/page"
+        },
         {
           "id": "Page.Index.responsive-backoffice-permission-modal",
           "title": "自訂頁面後台權限視窗在窄螢幕可操作",
@@ -974,7 +1053,7 @@
         {
           "id": "Page.Index.site-crawl-conflicts-isolated",
           "title": "匯入衝突暫存與內容比對",
-          "steps": "在隔離的兩個站台目錄保存衝突，從相同與不同任務讀回，比對發布與草稿內容，再以舊路徑與不同類型的資料檢查新站連結。",
+          "steps": "在隔離的兩個站台目錄保存衝突，從相同與不同任務讀回，比對發布與草稿內容，再以舊路徑與不同類型的資料檢查新站連結。記憶體資料庫含既有 Seed 站台時，仍依背景操作的目前站台選取 fixture，不假設全資料庫只有一個站台。",
           "expected": "相同站台同一任務能讀回完整待處理內容，其他站台或任務無法讀取。發布或草稿有新變更時不符合覆蓋條件。新站連結保留站台名稱並對應實際頁面，既有站台名稱不重複，其他站台選單不產生連結。保留衝突時只更新來源紀錄，來源原樣重跑會略過，下次來源再變仍保護手動內容。",
           "mode": "isolated",
           "executor": "sandbox/site-crawl-conflicts"
@@ -1331,6 +1410,8 @@
         "Controllers/api/ArticleImportController.cs",
         "Diagnostics/BackofficeSandboxArticleImportChecks.cs",
         "Views/ContentManagement/Directory.cshtml",
+        "Diagnostics/BackofficeBrowserChecks.cs",
+        "Diagnostics/BackofficeBrowserHost.cs",
         "Views/ContentManagement/_ArticleContent.cshtml",
         "Views/ContentManagement/_ArticleImport.cshtml",
         "Views/Shared/Components/Modal/PermissionDetailsModal.cshtml",
@@ -1542,6 +1623,14 @@
         "Diagnostics/BackofficeReadOnlyChecks.cs"
       ],
       "cases": [
+        {
+          "id": "ContentManagement.Article.browser-page",
+          "title": "文章管理頁面與程式載入",
+          "steps": "在獨立記憶體站台以瀏覽器開啟實際文章管理頁面，等待初始 JavaScript 及資料請求，收集頁面例外與必要資源失敗。",
+          "expected": "管理畫面成功渲染並完成初始載入，不出現程式例外或必要請求失敗；不宣稱已測試文章保存。",
+          "mode": "isolated",
+          "executor": "browser/page"
+        },
         {
           "id": "ContentManagement.Article.search-indexing",
           "title": "文章顯示狀態與搜尋收錄",
@@ -3287,6 +3376,8 @@
       "sources": [
         "Controllers/SearchManagementController.cs",
         "Views/SearchManagement/CustSearch.cshtml",
+        "Diagnostics/BackofficeBrowserChecks.cs",
+        "Diagnostics/BackofficeBrowserHost.cs",
         "Diagnostics/BackofficeReadOnlyChecks.cs",
         "Controllers/api/SearchController.cs",
         "wwwroot/js/SearchManagement/CustSearch.js",
@@ -3299,6 +3390,14 @@
         "bundles.json"
       ],
       "cases": [
+        {
+          "id": "SearchManagement.CustSearch.browser-page",
+          "title": "自訂搜尋頁面與程式載入",
+          "steps": "在獨立記憶體站台以瀏覽器開啟實際自訂搜尋管理頁面，等待初始 JavaScript 及資料請求，收集頁面例外與必要資源失敗。",
+          "expected": "管理畫面成功渲染並完成初始載入，不出現程式例外或必要請求失敗；不宣稱已測試保存或預設設定寫入。",
+          "mode": "isolated",
+          "executor": "browser/page"
+        },
         {
           "id": "SearchManagement.CustSearch.automatic-search-paging",
           "title": "搜尋設定列表／分頁結果",
@@ -3335,7 +3434,7 @@
           "id": "SearchManagement.CustSearch.automatic-search-load",
           "title": "搜尋設定列表／資料載入與欄位檢查",
           "steps": "呼叫實際列表服務，限制兩筆，檢查資料欄位與序列化結果。",
-          "expected": "列表格式正確，必要欄位存在，最多兩筆資料。",
+          "expected": "列表格式正確，必要欄位存在，最多兩筆資料；內建文章／商品的 -1／-2 為有效保留識別值，不可因不是正數就判定列表失敗；其他無效識別值仍拒絕。",
           "mode": "review",
           "executor": "search"
         },
@@ -3488,7 +3587,10 @@
       "sources": [
         "Controllers/FileManagementController.cs",
         "Views/FileManagement/Index.cshtml",
-        "Controllers/api/FileManagementController.cs"
+        "Controllers/api/FileManagementController.cs",
+        "Diagnostics/BackofficeSandboxFileChecks.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/FileCleanupWorking.cs",
+        "../EtheriT.Coker.Application/FileUpload/UploadPathResolver.cs"
       ],
       "cases": [
         {
@@ -3506,6 +3608,14 @@
           "expected": "檔案操作符合服務規則，所有實體檔案都在獨立暫存目錄；目錄界線以外的路徑必須被拒絕。",
           "mode": "isolated",
           "executor": "sandbox/file-recycle"
+        },
+        {
+          "id": "FileManagement.Index.sandbox-file-purge-missing-root",
+          "title": "未架設站台略過與其他站台清理",
+          "steps": "使用獨立記憶體資料庫與暫存根目錄，先放一個未架設站台、再放一個有過期回收檔案的站台，呼叫實際自動清理工作；檢查略過站台的紀錄及目錄、後續站台的實體檔案及回收紀錄。補齊原缺失站台的測試目錄後重跑，最後注入非目錄的引用掃描錯誤。",
+          "expected": "缺少 Upload 目錄的站台不進行引用掃描、不建立目錄、不將回收紀錄標成已清理，仍繼續清理後續站台。目錄恢復後，下輪正常處理保留紀錄；其他 IO 錯誤仍拋出，不能當作成功略過。所有寫入僅限獨立記憶體與暫存目錄，不連 SQL、不提交 Hangfire 工作，不能代表真實共享目錄或瀏覽器已驗證。",
+          "mode": "isolated",
+          "executor": "sandbox/file-purge-missing-root"
         },
         {
           "id": "FileManagement.Index.browse",
@@ -3727,7 +3837,12 @@
         },
         {
           "id": "SystemManagement.AiSettings.provider-contracts",
-          "title": "AI 共用呼叫、圖片、模型清單與失敗處理",
+          "title": "AI 回覆處理與錯誤保護",
+          "verification": {
+            "pageId": "Page.Index",
+            "steps": "先到「系統管理／AI 設定」，確認測試用供應商、模型及可用狀態，嘗試讀取模型清單。再由下方連結前往「頁面管理／自訂頁面」，選擇專用測試頁並進入內容編輯器，開啟 AI 協助，選取含圖片的區塊，輸入「改為每排四個」，核對回覆、畫布及還原。此項也包含模擬的供應商錯誤與非法提案，不需故意破壞實際設定來重現。",
+            "expected": "模型清單可讀取，回覆與實際修改一致，原文字、圖片及連結保留；文字轉為連結時保留原文，目的網址尚未提供時待後續設定，不捏造網址。失敗時清楚提示並保留原內容，不誤顯示成功。請在專用測試頁操作；實際詢問會使用已設定的模型服務。"
+          },
           "steps": "追加結果驗證契約：驅動節點只允許RuntimeAppearanceProperties，display/flex/justify-self/aspect-ratio等假排版與無執行期class的catalog仍拒絕；一般Flex保留。RuntimeContext非空時缺assertions不採用，實際owner／數值範圍驗證、經複核與UI後核定assertions不變。Parallel生成能力升3且Schema必填；獨立GrapesJS runtime-verification runner檢查執行值與寬度，不計MVC通過數，均未執行。 追加Flex假成功回歸：動態frame／initializer／wrapper的flex-wrap與justify-content提案不得當Swiper欄數調整，三輪拒絕不套用；一般圖庫Flex仍2呼叫完成。Parallel runner補驅動節點Schema拒絕同組屬性，能力標頭升2，既有色彩／普通Grid保留；未執行。 追加元件生成能力回歸：當前DOM初始化owner與runtime-card selectors傳入context；Gateway v2缺X-Canvas-Generation-Constraints=1明示503部署不符。Parallel另有真實服務fake-provider斷言：實際生成Schema分runtime／普通目標，拒絕runtime Grid／display:grid／breakpoints，保留color、普通圖庫Grid與classChanges。Parallel獨立執行器不計MVC通過數，兩端未執行。 追加非空錯引用回歸：invented sourceEvidence不能略過自動補引用，複核只保留當前generated-source；已知class無片段仍拒絕並列來源／匹配數。真實檔案fixture搭配規劃服務模擬缺片段，當輪直接補查而非新增模型重試，3模型呼叫且無失敗診斷。沿Planner／Knowledge既有執行器，未執行。 追加真實擷取器引用回歸：初始／expanded片段End-Start不得超過共用100上限；900行實際expanded fixture支援未附sourceEvidence的classChanges，自動引用後可經內容複核／UI校正，3呼叫無失敗診斷且ReviewProposal保留真實來源key。補引用、驗證、記憶使用相同上限。沿既有Planner／Knowledge執行器，未執行。 追加初始化首輪回歸：模型輸入含目前DOM的初始化owner及class-only契約，來源支持的classChanges首輪有效即可在內容複核／UI校正後完成（3呼叫且無失敗診斷）；非class屬性、文字、未知部署class各有具體拒絕原因。1400行獨立來源擴充後Prepare(false)重查仍保留其他initializer證據。沿既有Planner／Knowledge執行器，未執行。 追加最後規劃輪複核回歸：前兩輪Swiper非法Grid，第3輪來源支持classChanges有效後，必須第4輪專用複核再UI校正，總5次且完整保留目錄資料；最後複核回非法Grid則4次停止不套用，不開新修正循環。既有三輪皆非法仍3次停止。沿AiCanvasPlannerChecks實作，未執行。 追加流程投影斷言：長system／HTML摘要小於20K、原文需求可讀；重試只列變更回饋與沿用欄位、不重複長內容，原始模型context不變。沿現有AiCanvasPlannerChecks，尚未執行。 追加request-scoped進度斷言（沿AiCanvasPlannerChecks）：真實provider呼叫前已送model-request，settings/resources/validation及兩輪request/response順序正確、時間單調、核定修改與模型呼叫數不變；雙formatter忽略TraceObserver、單事件64K裁切有提示。尚未執行，不代表HTTP串流或瀏覽器通過。 追加Gateway v2封套及版本斷言：預設plan；網站ja-JP與replyLocale zh-TW分離；ui-review明確階段；舊Gateway缺版本回503且不洩漏本文，既有422安全映射及呼叫數保留。Parallel真實服務的Schema／來源／class／設定／UI階段驗證另有獨立fake-provider執行器，尚未執行，不計MVC自動通過數。 追加來源順位回歸：CSS先載入且匹配更多裝飾class時，目前輪播owner的實際初始化JS仍須排在CSS之前，避免上下文裁切先丟失JS配置。內容複核不得把已來源驗證的JS class操作改回Grid。尚未執行。 追加本次Swiper重試回歸：外框／runtime卡片的Grid提案都必須回同一初始化owner，後續來源classChanges計畫安全套回原樹並經複核；未知class拒絕且原請求不變。來源檢索以1400行fixture驗證後段owner優先、擴大後包含其他initializer，不由前段通用swiper字詞占滿。 追加文字轉連結回歸：保留原片段巢狀原文及SelectedId；占位文字、改ID及空data-text拒絕，固定回覆於既有規劃預算內修正並審查。追加Swiper的#cards > .template Grid計畫拒絕，修正為來源引用class-only計畫。 新增AiMemoryStoreChecks，沿既有executor且只用獨立InMemory資料庫：新服務實例重讀、相同內容不加版本、正確版本更新、舊版本／重複新增／不存在資料的更新拒絕、站台／本人／功能／分類隔離、非法範圍拒絕；核對目前記憶與歷史的內容／記錄者／時間，以及模型的唯一索引與併發屬性。來源分析與語系記憶改走資料庫，不讀舊App_Data記憶檔。 追加大型class-only目錄審查／UI訊息去除重複完整HTML以控制預算、System.Text.Json與MVC Newtonsoft兩種formatter的身分／權限／知識偽造拒絕。 新增AiCanvasKnowledgeChecks（沿既有executor，臨時目錄與固定HTTP，不連外）：實際載入資源追蹤bundles輸入、SHA版本更新／刪除／尚未部署／部署後辨識、來源引用及字面事實重用、拒絕未引用需求資訊進共用記憶、外部／穿越／其他站台資源拒絕；來源class-only修改保留原文／節點／metadata，未知class與混改拒絕；同站CSS分析共用但跨站及個人語系隔離，身分／權限不能由請求指定。將Swiper舊固定欄數中介測試改為實際來源引用的class-only內容計畫及原有內容複核，保留舊中介屬性拒絕。 環境：獨立容器與純記憶體 HTTP handler，不連外。檢查關閉功能零 HTTP 呼叫、三家固定 HTTPS 目的地、驗證標頭、請求欄位與回覆格式轉換。Claude 有工作區 ID 時核對 anthropic-workspace-id 完全一致、空白時省略，其他供應商不得帶入；無效、超長及換行 ID 必須拒絕。模擬無權限、非 JSON 及超過大小上限回覆，並確認無外部金鑰的自架路由。模擬 DNS、安全連線、網路連線、Proxy 通道、回應中斷與未知 HttpRequestException，例外文字刻意放入假金鑰。透過實際模型清單服務驗證無模型查詢與保存必填的區別、三家 metadata GET 與驗證、Claude 分頁去重、Gemini generateContent 篩選與 token 編碼、OpenAI ID、空清單、錯誤碼、網路、非 JSON、超限與重複 cursor，不執行生成。另呼叫通用 AI 隔離斷言，核對純文字／多輪／圖片轉換、不強制 JSON、非法輸入零 HTTP、self 通用不支援、舊畫布 Gateway 契約／錯誤／呼叫數，以及共用服務保存加密本站設定後讀取與停用後即時拒絕；所有設定寫入只在獨立 InMemory fixture。 本輪實頁重現目錄為catalog_frame內six_swiper，新增外框與Swiper內Grid拒絕後依實際來源修正class-only計畫、普通圖庫不得套Swiper能力、待設定原生連結metadata與惡意metadata拒絕的服務斷言。 追加既有設定視窗交接的服務斷言：AvailableSettings傳遞、Span轉a後開link設定、既有link／directory純設定交接、語系校正不能更換設定目標、未宣告／任意動作／越界／不相容目標拒絕。 本輪沿既有executor增加語系策略傳遞：模型判定完整輸入語言、短句沿用ConversationLocale，HTML網站語系不變；目錄外框Grid計畫須修正到catalog，runtime直接template規則保留且非目錄／越界拒絕；單目標缺少目的網址可澄清。 追加選取Span送出「調整為連結」的隔離回歸：內容審查後建立無href的a，保留原ID及文字，不猜目的網址。人工另驗證未設定網址提示與後續設定網址、可點擊結果；上游已知安全錯誤原因在重試耗盡後不得被通用訊息蓋掉。 隔離執行 AiCanvasEdits 的輸入邊界、JSON 總預算與 selector 正規化，以及 AiCanvasPlannerChecks：繁中／簡中／日文／越文／英文／未知說法完整送到同一模型，SelectedId 與站台語系保留；以固定模型計畫確認純樣式保留自訂圖片清單。驗證區塊外目標修正一次、JSON／CSS 錯誤三次內修正、連續刪圖最多三次拒絕、澄清草稿先由 AI 審查一次，可推斷則改回操作計畫、仍必要才回問題、429 不重送、內容修改額外模型審查。 語系責任分離：BrowserLocale由navigator偏好送出，ReplyLocale由後端驗證並按Accept-Language品質權重補缺；網站內容語系仍從授權站台取得。隔離驗證台灣瀏覽器維護日文網站時回繁中區域用語、HTML保持日文；UI校正回覆故意帶中文HTML不得覆蓋已核定日文，無瀏覽器資訊才回退網站語系，無效語系不得注入提示。 補繁中網站回簡中摘要的實際回歸：計畫通過後獨立校正UI訊息，帶zh-tw並排除History，只採用summary／clarification，忽略校正回覆中所有操作；若校正格式失敗則不回可套用計畫。規劃最多3次＋固定1次訊息校正，呼叫數累計。 實頁四欄成功後「6個一排」上游回ClarificationNotQuestion，追加Gateway已知reason code保留、原始供應商訊息不洩漏、以協定修正指令要求clarification留空／說明放summary／回傳目前需求的可執行操作。 追加實際「換成四個一排」只設grid-template-columns卻仍Flex六欄的計畫回歸：缺display須補grid並釋放12個Bootstrap子項，明確display:flex卻設Grid軌道須三次內修正／拒絕，開發診斷保留安全具體Reason。 實頁四欄已定位成功但原col-lg-2讓Grid子項縮至約40px；補根容器Grid計畫時12個Bootstrap子項自動釋放繼承欄寬（width:auto／max-width:100%／min-width:0），不改class／HTML／明確指定的子項值，確認13條scoped規則。 實頁診斷觀察到模型使用不存在的 #container／#layout-container，新增 TargetAliases 明確綁定當前唯一根與selected，計畫套用前精確轉回真實ID；兩別名及直接子項需一次成功、HTML不變，實際同名ID或多根片段不得被別名覆寫。 診斷環境補Local啟動profile：IPv4／IPv6 loopback允許，Local遠端／無位址及Production本機皆拒絕；錯誤console需明確顯示診斷啟用狀態或實際計畫，避免安靜無資料。 追加三次失敗診斷保留實際安全selector與當前ID、JsonIgnore不回送；開發環境失敗回應可在console讀取，正式環境及成功回應不得暴露診斷，畫面不顯示技術資訊。 補頁面祖先前綴回歸：body #gallery > a、.page-wrapper .imageList > a、#page-outside #gallery > a 在只有gallery片段時重定位至唯一根／ID，只改兩個原有子項；不移除已命中局部節點之後的錯誤路徑。 追加目標診斷回歸：不存在 selector 與不支援動態 selector 在三次失敗後顯示不同具體原因；合法 :scope > a 只定位片段根容器兩個子項且一次成功。 補目前資料優先與舊助手問題干擾回歸：圖片／對齊的無依據問題連續兩次後須取得操作，三次仍無依據不得顯示澄清；真正兩組獨立目標需提供 clarificationTargets，點選其中一組的圖片後不可再詢問選哪組。 以12品牌 Bootstrap row／row-cols-lg-6／col-lg-2／g-3 回歸錯誤的寬度不足問題，確認 EditorStructure 明列框架、12子項與響應式 class，第二次計畫只對12子項覆寫25%寬度／flex-basis，HTML不變且不再問保留寬度或自動調整。 補驗證含乘法 calc((100% - 3 * 16px) / 4) 的等寬排列不被 CSS 值白名單拒絕；連續不同失敗需累積 ValidationFailures；空計畫三次後回傳明確未提供修改，不再要求補充需求。 回歸「變成4個一排」收到簡中寬度／間距問題時，第二次呼叫須帶網站語系、原問題與既有間距，固定回覆改為四欄計畫且不顯示草稿問題；真正兩組圖片選擇經審查後仍可詢問；另驗證模型未提供語言判讀時維持已驗證的ja-JP回覆預設，網站HTML語系獨立。",
           "expected": "普通目錄與JS輪播指引不得互相矛盾；class變更只來自當前已部署來源。這些斷言尚未執行。 新連結不丟原文，輪播卡片複合selector不能繞過JS驅動保護；斷言未執行，未代表瀏覽器通過。 資料庫記憶與歷史版本一致，拒絕舊憑證覆寫；記憶體斷言不代表SQL唯一鍵／外鍵／交易或多程序競爭已通過。 關閉不呼叫，金鑰不出現在 URL，三家結果統一為文字與單次模型呼叫資訊。中文、全形、遮罩與零寬字元金鑰在 Prepare 被拒絕；已存此類金鑰呼叫前拋出安全設定錯誤且 HTTP 次數為零，不洩漏原值。Gemini 思考內容不作為結果；錯誤不洩漏供應商本文，不重試或回退，非 JSON 與過大回覆拒絕。連線例外回傳 502 與對應分類提示，不含假金鑰或原始例外文字，HTTP 呼叫僅一次。模型查詢可不填模型，保存仍必填；清單正確轉換／去重／翻頁並保留 Claude 工作區，Gemini 僅取 generateContent，不支援的 ID 不列出；HTTP／網路／格式／大小與 cursor 異常不回部分清單，不洩漏金鑰、不重試回退，系統預設不連外。這是本地轉換與錯誤處理斷言，不代表真實供應商契約、網路、憑證、額度或模型能力已驗證。 所有自然語言需求均交 AI 規劃，不以中文正則直接執行；驗證失敗只在三次總預算內規劃修正，失敗不回可套用 HTML；呼叫數累計，原 HTML／圖片與自訂資料保留。固定回覆僅驗證資料傳遞與執行契約，不代表真實模型多語理解已通過。 本輪新增來源分析／記憶斷言尚未執行；來源引用不代表瀏覽器執行驗證通過。 補充輪播獨立需求判定、欄數目標禁止字體CSS冒充、來源class與斷言數值綁定及分類呼叫數回歸；中／日／越南語使用固定模型替身，不代表實際模型或瀏覽器通過。 2026-11-26追加空欄數提案拒絕與明確來源分析分支；獨立Parallel fixture未執行，MVC空提案須帶具體修正協定，不能只回傳中文錯誤。",
           "mode": "isolated",
@@ -4199,7 +4314,9 @@
       "sources": [
         "Controllers/RemoteController.cs",
         "Views/Remote/Index.cshtml",
-        "Diagnostics/BackofficeReadOnlyChecks.cs"
+        "Diagnostics/BackofficeReadOnlyChecks.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/UserHabitsWorking.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/RemoteDailyStatisticsWorking.cs"
       ],
       "cases": [
         {
@@ -4247,6 +4364,13 @@
           "title": "頁面人數、人次與停留時間",
           "steps": "切換類別與日期，核對已知測試流量。",
           "expected": "頁面、人數、人次及停留時間符合統計定義。",
+          "mode": "isolated"
+        },
+        {
+          "id": "Remote.Index.background-contention",
+          "title": "流量整理與統計同時執行",
+          "steps": "僅於獨立 SQL Server 測試資料庫準備兩站、超過 1000 筆零停留且未標記不完整的紀錄，以及已不完整、正停留、舊版與新版追蹤資料。由管理員同時排入行為整理、流量彙總及既有保留清理工作，持續送入心跳並再排入一份行為整理。記錄每批實際更新筆數、執行計畫及 Extended Events deadlock graph。完成後重跑並以固定來源核對兩站的時、日、頁面統計及熱門度；另於隔離環境製造彙總寫入錯誤後恢復重跑。",
+          "expected": "零停留狀態更新每批最多 500 筆，已不完整列不重複更新，批次選取後已變成正停留的列不被改為不完整；本輪新增且超過起始最大識別值的資料留待下一輪。Hangfire 的兩份行為整理不重疊執行；固定來源的各種統計一致且不混站，重跑不累加重複結果。彙總寫入交易不再讀取 Remotes，寫入錯誤應整筆回滾並回報失敗，恢復後可重跑。測試期間應無新增 1205；若仍發生，保留 graph 分析實際競爭資源，不可宣稱死結已排除。此為內部 SQL 並行人工驗收，未綁自動執行器，不列入自動通過數。",
           "mode": "isolated"
         }
       ]

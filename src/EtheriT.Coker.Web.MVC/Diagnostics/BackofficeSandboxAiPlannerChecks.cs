@@ -28,7 +28,9 @@ public static partial class BackofficeSandboxChecks
         const string original = "<div id='gallery' class='imageList' data-edit-template='template'><a id='item' href='/brand' data-link-type='link'><img id='logo' src='/logo.png' data-src='/logo.png'></a><a id='item2' href='/other'><img id='logo2' src='/logo.png'></a></div>";
         const string stylePlan = """{"editMode":"style","html":"","styles":[{"selector":"#gallery","properties":{"display":"grid","grid-template-columns":"repeat(5, minmax(0, 1fr))"}},{"selector":"#item","properties":{"width":"100%"}}],"textStyles":[],"summary":"已調整圖片排列","clarification":""}""";
         var contexts = new List<JsonElement>();
+        JsonElement LastPlanContext() => contexts.Last(context => !context.TryGetProperty("UiMessageReview", out _));
         var systems = new List<string>();
+        string LastPlanSystem() => systems[contexts.FindLastIndex(context => !context.TryGetProperty("UiMessageReview", out _))];
         Func<int, HttpResponseMessage> respond = _ => Reply(stylePlan);
         var http = new ModelListFixture((request, call) => {
             using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
@@ -114,7 +116,8 @@ public static partial class BackofficeSandboxChecks
             var aliasResult = await service.Generate(Request("四個一排"), default);
             Require(aliasResult.Status == 200 && aliasResult.Html == original && !aliasResult.HtmlChanged && http.Calls == aliasStart + 2 &&
                 aliasResult.Styles.Count == 3 && aliasResult.Styles[0].Selector == "#gallery" &&
-                contexts.Last().GetProperty("TargetAliases").GetProperty(alias).GetString() == "#gallery",
+                LastPlanContext().GetProperty("TargetAliases").GetProperty(alias).GetString() == "#gallery" &&
+                !contexts.Last().TryGetProperty("TargetAliases", out _),
                 "Observed #container/#layout-container model targets must resolve only through declared snapshot aliases to the actual root and its children.");
         }
         Require(!CanvasAiService.BuildTargetAliases("<div id='root'><div id='container'></div></div>", "root").ContainsKey("#container") &&
@@ -161,8 +164,8 @@ public static partial class BackofficeSandboxChecks
         var repaired = Request("同じ幅で並べて");
         var repairedResult = await service.Generate(repaired, default);
         Require(repairedResult.Status == 200 && http.Calls == start + 3 && repaired.ModelCalls == 3 &&
-            contexts.Last().GetProperty("ValidationFeedback").GetString()!.Length > 0 &&
-            contexts.Last().GetProperty("Html").GetString() == original && contexts.Last().GetProperty("PlanningAttempt").GetInt32() == 2,
+            LastPlanContext().GetProperty("ValidationFeedback").GetString()!.Length > 0 &&
+            LastPlanContext().GetProperty("Html").GetString() == original && LastPlanContext().GetProperty("PlanningAttempt").GetInt32() == 2,
             "An out-of-scope plan must be returned to AI with validation feedback and the unchanged original, then apply only the corrected plan.");
         start = http.Calls;
         respond = _ => Reply(stylePlan);
@@ -176,7 +179,7 @@ public static partial class BackofficeSandboxChecks
         var third = Request("調整排列");
         Require((await service.Generate(third, default)).Status == 200 && http.Calls == start + 4 && third.ModelCalls == 4,
             "Malformed JSON and unsafe CSS must be corrected within a bounded three-call planning budget.");
-        Require(contexts.Last().GetProperty("ValidationFailures").GetArrayLength() == 2,
+        Require(LastPlanContext().GetProperty("ValidationFailures").GetArrayLength() == 2,
             "Replanning must retain all prior validation failures rather than oscillating between errors.");
         start = http.Calls;
         respond = _ => Reply("""{"editMode":"style","html":"","styles":[{"selector":"#gallery","properties":{"display":"flex","flex-wrap":"wrap"}},{"selector":"#item","properties":{"width":"calc((100% - 3 * 16px) / 4)"}}],"summary":"已調整排列"}""");
@@ -202,9 +205,9 @@ public static partial class BackofficeSandboxChecks
         Require(inferredResult.Status == 200 && !inferredResult.NeedsClarification && inferredResult.Html == original &&
             inferredResult.Message == "已調整圖片排列" && http.Calls == start + 3 &&
             inferredResult.Styles[0].Properties["grid-template-columns"] == "repeat(4, minmax(0, 1fr))" &&
-            contexts.Last().GetProperty("ValidationFeedback").GetString()!.Contains("Resolve unspecified widths") &&
-            contexts.Last().GetProperty("ReviewProposal").GetString() == unnecessaryQuestion &&
-            contexts.Last().GetProperty("StyleContext")[0].GetProperty("properties").GetProperty("column-gap").GetString() == "16px" &&
+            LastPlanContext().GetProperty("ValidationFeedback").GetString()!.Contains("Resolve unspecified widths") &&
+            LastPlanContext().GetProperty("ReviewProposal").GetString() == unnecessaryQuestion &&
+            LastPlanContext().GetProperty("StyleContext")[0].GetProperty("properties").GetProperty("column-gap").GetString() == "16px" &&
             systems.Last().Contains("Authoritative response locale: zh-tw"),
             "A technical Simplified-Chinese draft question must be reviewed internally with website locale and actual spacing before returning an executable localized plan.");
         start = http.Calls;
@@ -241,14 +244,14 @@ public static partial class BackofficeSandboxChecks
         var structureRequest = Request("調整為四個一排", bootstrapBrands);
         structureRequest.SelectedId = "brand-image-0";
         var structureResult = await service.Generate(structureRequest, default);
-        var structure = contexts.Last().GetProperty("EditorStructure");
+        var structure = LastPlanContext().GetProperty("EditorStructure");
         Require(structureResult.Status == 200 && structureResult.Html == bootstrapBrands && !structureResult.HtmlChanged &&
             structureResult.Styles.Count == 12 && http.Calls == start + 3 &&
             structure.GetProperty("Framework").GetString() == "Bootstrap 5.3" &&
             structure.GetProperty("Containers")[0].GetProperty("Kind").GetString() == "bootstrap-row" &&
             structure.GetProperty("Containers")[0].GetProperty("ItemCount").GetInt32() == 12 &&
             structure.GetProperty("Containers")[0].GetProperty("Items")[0].GetProperty("Classes")[1].GetString() == "col-lg-2" &&
-            contexts.Last().GetProperty("ValidationFeedback").GetString()!.Contains("Current computed width is editable"),
+            LastPlanContext().GetProperty("ValidationFeedback").GetString()!.Contains("Current computed width is editable"),
             "Bootstrap rows must expose actual child counts and responsive classes; a false width/capacity question must be reviewed into scoped child width edits with the original markup preserved.");
         start = http.Calls;
         const string ambiguousGroups = "<section id='groups'><div id='group-a'><img id='photo-a' src='/a.png'></div><div id='group-b'><img id='photo-b' src='/b.png'></div></section>";
@@ -265,14 +268,17 @@ public static partial class BackofficeSandboxChecks
         currentRequest.History = """[{"role":"assistant","content":"請確認是文字還是圖片，需不需要置中？"}]""";
         var currentResult = await service.Generate(currentRequest, default);
         Require(currentResult.Status == 200 && !currentResult.NeedsClarification && http.Calls == start + 4 &&
-            contexts.Last().GetProperty("ClarificationRejection").GetString()!.Contains("CURRENT") &&
-            contexts.Last().GetProperty("Html").GetString() == original,
+            LastPlanContext().GetProperty("ClarificationRejection").GetString()!.Contains("CURRENT") &&
+            LastPlanContext().GetProperty("Html").GetString() == original,
             "Repeated questions about currently visible item types/alignment must not reach the customer; the planner must use the current snapshot despite old assistant questions.");
         start = http.Calls;
         respond = _ => Reply(repeatedQuestion);
-        var noQuestion = await service.Generate(Request("三個一排"), default);
+        var exhaustedQuestion = Request("三個一排");
+        var noQuestion = await service.Generate(exhaustedQuestion, default);
         Require(noQuestion.Status == 422 && !noQuestion.NeedsClarification && noQuestion.Html == null && http.Calls == start + 3,
-            "A repeated ungrounded question must not be presented as a necessary customer decision after retry exhaustion.");
+            $"A repeated ungrounded question must stop without a fourth review call. Status={noQuestion.Status}, NeedsClarification={noQuestion.NeedsClarification}, Calls={http.Calls - start}.");
+        Require(exhaustedQuestion.ModelCalls == 3 && !noQuestion.Message.Contains("必要複核"),
+            "An ungrounded question is not a valid proposal awaiting review; it must exhaust the three-call planning budget.");
         start = http.Calls;
         respond = _ => Reply("""{"editMode":"style","html":"","styles":[],"clarification":"哪一組？","clarificationTargets":["group-a","group-b"]}""");
         var alreadySelected = Request("調整", ambiguousGroups);
@@ -315,7 +321,7 @@ public static partial class BackofficeSandboxChecks
         contentRequest.SelectedId = "title";
         var content = await service.Generate(contentRequest, default);
         Require(content.Status == 200 && !contentRequest.PreserveContent && http.Calls == start + 3 &&
-            contexts.Last().GetProperty("ValidationFeedback").GetString()!.Contains("Review"),
+            LastPlanContext().GetProperty("ValidationFeedback").GetString()!.Contains("Review"),
             "Content changes must receive an additional AI review against the original request before returning replacement content.");
         start = http.Calls;
         const string pendingLink = "<a id='label'>品牌入口</a>";
@@ -328,8 +334,8 @@ public static partial class BackofficeSandboxChecks
         var linkResult = await service.Generate(linkRequest, default);
         Require(linkResult.Status == 200 && linkResult.Html == pendingLink &&
             !linkRequest.PreserveContent && http.Calls == start + 3 &&
-            systems.Last().Contains("WITHOUT an href attribute"),
-            "A selected Span can become an editable link without inventing a destination, retaining its ID and text after content review.");
+            LastPlanSystem().Contains("WITHOUT an href attribute"),
+            $"A selected Span must become a link with its ID/text preserved after content review. Status={linkResult.Status}, HtmlMatches={linkResult.Html == pendingLink}, PreserveContent={linkRequest.PreserveContent}, Calls={http.Calls - start}.");
         start = http.Calls;
         respond = _ => Reply(stylePlan[..^1] + ",\"replyLocale\":\"ja-JP\",\"replyLanguageBasis\":\"input\"}");
         var languageSwitch = Request("画像を一行に五つ並べてください");
@@ -342,7 +348,7 @@ public static partial class BackofficeSandboxChecks
         respond = _ => Reply(stylePlan[..^1] + ",\"replyLocale\":\"ja-JP\",\"replyLanguageBasis\":\"continuity\"}");
         var shortReply = Request("OK"); shortReply.ConversationLocale = "ja-JP";
         Require((await service.Generate(shortReply, default)).Status == 200 && shortReply.ReplyLocale == "ja-JP" &&
-            contexts.Last().GetProperty("ConversationLocale").GetString() == "ja-JP",
+            LastPlanContext().GetProperty("ConversationLocale").GetString() == "ja-JP",
             "Ambiguous short replies carry the current conversation locale to AI rather than forcing a browser-language reset.");
         foreach (var (locale, basis, expectedLocale) in new[] {
             ("vi-VN", "explicit", "vi-VN"), ("zh", "input", "zh-TW"), ("ja-JP;ignore", "explicit", "zh-tw")
@@ -384,7 +390,7 @@ public static partial class BackofficeSandboxChecks
         var linkHandoffResult = await service.Generate(linkHandoff, default);
         Require(linkHandoffResult.Status == 200 && linkHandoffResult.Html == pendingLink && http.Calls == start + 3 &&
             linkHandoffResult.SettingsActions.Single() == new CanvasAiSettingsAction("link", "label") &&
-            contexts.Last().GetProperty("AvailableSettings")[0].GetString() == "link",
+            LastPlanContext().GetProperty("AvailableSettings")[0].GetString() == "link",
             "A safe link structure edit can hand off to the existing link dialog; final UI review cannot replace the validated settings target.");
         foreach (var (kind, target, markup) in new[] {
             ("link", "label", pendingLink), ("directory", "directory", directoryHtml)

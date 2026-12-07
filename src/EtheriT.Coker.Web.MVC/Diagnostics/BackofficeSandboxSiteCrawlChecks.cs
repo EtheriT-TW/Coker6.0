@@ -103,7 +103,8 @@ public static partial class BackofficeSandboxChecks
                 "Keeping a conflict should skip the same source and protect the edit at the next source change.");
         }
 
-        var site = await sandbox.Db.Websites.SingleAsync(token);
+        var siteId = await sandbox.Services.GetRequiredService<LoginUserData>().GetWebsiteId();
+        var site = await sandbox.Db.Websites.SingleAsync(website => website.Id == siteId, token);
         sandbox.Db.WebMenus.AddRange(
             new WebMenu { Id = 5, FK_WebsiteId = site.Id, RouterName = "新路徑" },
             new WebMenu { Id = 6, FK_WebsiteId = site.Id + 1, RouterName = "other-site" });

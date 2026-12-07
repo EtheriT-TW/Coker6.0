@@ -162,6 +162,7 @@ builder.Services.AddScoped<DiagnosticsBackgroundJob>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddAuthorization();
 builder.Services.AddSingleton<BackgroundJobService>();
+builder.Services.AddHostedService<RecurringJobInitializationService>();
 builder.Services.AddScoped<LoginUserData>();
 builder.Services.AddScoped<BackgroundOperationContext>();
 builder.Services.AddScoped<NavigationProvider>();
@@ -478,9 +479,6 @@ app.UseCookiePolicy(
         }
     }
 );
-
-var backgroundJobService = app.Services.GetRequiredService<BackgroundJobService>();
-backgroundJobService.InitializeJobs();
 
 /*
 app.Use((context, next) =>

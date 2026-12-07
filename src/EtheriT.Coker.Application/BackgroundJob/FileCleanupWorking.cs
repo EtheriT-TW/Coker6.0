@@ -429,6 +429,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 .Where(item => !item.IsDeleted && item.RecycledTime < cutoff)
                 .Select(item => item.FK_WebsiteId)
                 .Distinct()
+                .OrderBy(websiteId => websiteId)
                 .ToListAsync();
 
             foreach (var websiteId in websiteIds)
@@ -443,6 +444,20 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 .FirstOrDefaultAsync();
             if (website == null)
                 return;
+
+            // Local 可能只還原完整 DB，未架設所有站台的檔案目錄。
+            // 在掃描引用或追蹤回收桶資料前略過，保留資料供目錄恢復後重跑。
+            try
+            {
+                uploadPathResolver.GetRootPath(website.OrgName);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                logger.LogWarning(
+                    "Expired recycle-bin cleanup skipped because the website Upload directory is unavailable. WebsiteId={WebsiteId}, OrgName={OrgName}",
+                    websiteId, website.OrgName);
+                return;
+            }
 
             var referencedIds = await referenceScanner.GetReferencedFileIdsAsync(websiteId);
             var expired = await (

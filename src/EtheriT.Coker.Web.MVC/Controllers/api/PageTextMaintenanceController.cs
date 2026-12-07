@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.Data;
+using Hangfire;
 
 namespace EtheriT.Coker.Web.MVC.Controllers.api
 {
@@ -15,11 +16,16 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
     {
         private readonly CokerDbContext db;
         private readonly LoginUserData loginUserData;
+        private readonly IBackgroundJobClient jobs;
+        private readonly ILogger<PageTextMaintenanceController> logger;
 
-        public PageTextMaintenanceController(CokerDbContext db, LoginUserData loginUserData)
+        public PageTextMaintenanceController(CokerDbContext db, LoginUserData loginUserData,
+            IBackgroundJobClient jobs, ILogger<PageTextMaintenanceController> logger)
         {
             this.db = db;
             this.loginUserData = loginUserData;
+            this.jobs = jobs;
+            this.logger = logger;
         }
 
         [HttpGet]
@@ -81,17 +87,21 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
 
         /// <summary>
         /// After the listed source data has been corrected, reset only failed
-        /// content types. They will be rebuilt during the next off-peak run.
+        /// content types and enqueue a website-scoped background run.
         /// </summary>
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> RetryFailed()
         {
             var websiteId = await loginUserData.GetWebsiteId();
             var states = await db.PageTextBackfillStates
-                .Where(x => x.FK_WebsiteId == websiteId && x.Status == "CompletedWithErrors")
+                .Where(x => x.FK_WebsiteId == websiteId &&
+                    (x.Status == "CompletedWithErrors" || x.Status == "Pending" || x.Status == "Running"))
                 .ToListAsync();
-            foreach (var state in states)
+            var resetCount = 0;
+            foreach (var state in states.Where(x => x.Status == "CompletedWithErrors"))
             {
+                resetCount++;
                 state.Status = "Pending";
                 state.LastProcessedId = 0;
                 state.ProcessedCount = 0;
@@ -104,12 +114,32 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
                 state.LastModificationTime = DateTime.Now;
             }
             await db.SaveChangesAsync();
+            string? jobId = null;
+            if (states.Count > 0)
+            {
+                try
+                {
+                    jobId = jobs.Enqueue<PageTextBackfillJob>(job => job.RunForWebsite(websiteId));
+                    if (string.IsNullOrWhiteSpace(jobId))
+                        throw new InvalidOperationException("PageText backfill job was not created.");
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Unable to enqueue PageText backfill. WebsiteId={WebsiteId}", websiteId);
+                    return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+                    {
+                        ResetCount = resetCount,
+                        Message = "回填工作未能排入，請稍後重試；已重設的進度會保留。"
+                    });
+                }
+            }
             return Ok(new
             {
-                ResetCount = states.Count,
+                ResetCount = resetCount,
+                JobId = jobId,
                 Message = states.Count == 0
                     ? "目前沒有需要重試的 PageText 回填。"
-                    : "失敗類型已重設，將於下一次離峰排程重新處理。"
+                    : "已排入目前站台的背景回填工作。"
             });
         }
 

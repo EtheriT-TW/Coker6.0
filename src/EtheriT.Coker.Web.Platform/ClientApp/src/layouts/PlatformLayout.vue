@@ -23,7 +23,6 @@
     const sidebarOpen = ref(false);
     const userName = ref("-");
     const mvcUrl = ref("/");
-    const mvcLoginUrl = ref("/");
     const canManagePlatformData = ref(false);
     const canControlServers = ref(false);
     const canManagePlatformRoles = ref(false);
@@ -120,7 +119,7 @@
         logoutError.value = "";
         try {
             await api.post<void>("/api/session/logout");
-            window.location.replace(mvcLoginUrl.value);
+            window.location.replace("/Account/Login");
         }
         catch (error) {
             console.error(error);
@@ -156,7 +155,6 @@
             canControlServers.value = context.CanControlServers;
             canManagePlatformRoles.value = context.CanManagePlatformRoles;
             mvcUrl.value = `${context.MvcUrl}/Welcome`;
-            mvcLoginUrl.value = `${context.MvcUrl}/Account/Index`;
             navigationPreferenceReady = true;
             void recordPlatformLocation(route.fullPath);
             stopSessionLifecycle = startSessionLifecycle(

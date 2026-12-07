@@ -18,6 +18,7 @@
         <h1>目前帳號無法使用客戶管理平台</h1>
         <p>此平台目前只開放給系統管理員。</p>
         <a class="btn btn-primary" href="@($"{Configuration["SystemLinks:MvcUrl"]?.TrimEnd('/')}/Welcome")">返回網站管理後台</a>
+        <a class="btn btn-outline-secondary" asp-controller="Account" asp-action="Login">改用其他帳號登入</a>
     </main>
 </body>
 </html>

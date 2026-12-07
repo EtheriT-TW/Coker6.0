@@ -1,0 +1,67 @@
+@model LoginViewModel
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
+@{
+    Layout = null;
+    var forgetUrl = $"{Configuration["SystemLinks:MvcUrl"]?.TrimEnd('/')}/Account/Forget";
+    var requiresAccountSetup = ViewData["RequiresAccountSetup"] is true;
+}
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>登入 - Coker Platform</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/login.css" asp-append-version="true" />
+</head>
+<body class="login-page">
+    <main class="login-shell">
+        <section class="login-intro">
+            <span class="brand-mark" aria-hidden="true">C</span>
+            <div>
+                <p class="login-intro-title">Coker 6</p>
+                <p class="login-intro-copy">客戶管理平台</p>
+            </div>
+        </section>
+
+        <section class="login-panel" aria-labelledby="login-title">
+            <h1 id="login-title">登入</h1>
+            <p class="login-hint">使用您的網站管理後台帳號登入。</p>
+
+            <div class="login-error" role="alert" asp-validation-summary="ModelOnly"></div>
+            @if (requiresAccountSetup)
+            {
+                <p class="login-setup"><a href="@forgetUrl">前往設定帳號</a></p>
+            }
+
+            <form id="login-form" asp-action="Login" asp-controller="Account" method="post">
+                <input type="hidden" asp-for="ReturnUrl" />
+
+                <div class="login-field">
+                    <label asp-for="UserName">帳號</label>
+                    <input asp-for="UserName" class="login-input" type="text" placeholder="帳號、手機或 Email"
+                           autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus />
+                    <span asp-validation-for="UserName" class="login-field-error"></span>
+                </div>
+
+                <div class="login-field">
+                    <label asp-for="Password">密碼</label>
+                    <div class="login-password">
+                        <input asp-for="Password" class="login-input" type="password"
+                               autocomplete="current-password" required />
+                        <button id="toggle-password" class="login-toggle" type="button"
+                                aria-controls="Password" aria-pressed="false" aria-label="顯示密碼">顯示</button>
+                    </div>
+                    <span asp-validation-for="Password" class="login-field-error"></span>
+                </div>
+
+                <button id="login-submit" class="login-submit" type="submit">登入</button>
+            </form>
+
+            <a class="login-forget" href="@forgetUrl">忘記密碼</a>
+        </section>
+    </main>
+    <script src="~/js/login.js" asp-append-version="true"></script>
+</body>
+</html>

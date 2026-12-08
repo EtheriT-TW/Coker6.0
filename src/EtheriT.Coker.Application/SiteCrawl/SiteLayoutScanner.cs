@@ -44,6 +44,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
         var listedArticles = new HashSet<string>(StringComparer.Ordinal);
         var referrers = new Dictionary<string, string>(StringComparer.Ordinal);
         var brokenLinks = new List<string>();
+        var brokenByPage = new List<(string? From, string Link)>();
         var entryRedirects = 0;
         await using var renderer = new SiteCrawlRenderSession(browsers, root.IdnHost, result, logger);
         Enqueue(root, root, pending, seen, variants, result);
@@ -52,6 +53,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
             await checkpoint();
             token.ThrowIfCancellationRequested();
             if (fetched.Contains(uri.AbsoluteUri)) continue;
+            result.Logs.EnterPage(uri);
             try
             {
                 var reply = await http.GetAsync(uri, root.IdnHost, false, 2 * 1024 * 1024, token);
@@ -118,6 +120,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
             catch (HttpRequestException ex) when (!token.IsCancellationRequested && ex.StatusCode == HttpStatusCode.NotFound)
             {
                 var from = referrers.GetValueOrDefault(PageKey(uri));
+                brokenByPage.Add((from, uri.PathAndQuery));
                 brokenLinks.Add(from == null ? uri.PathAndQuery : $"{uri.PathAndQuery}（來自 {from}）");
             }
             catch (Exception ex) when (!token.IsCancellationRequested &&
@@ -129,8 +132,15 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
             if (pending.Count > 0) await Task.Delay(500, token);
         }
         if (brokenLinks.Count > 0)
-            result.AddError($"舊站有 {brokenLinks.Count} 個連結找不到頁面（404），已略過：" +
+            result.AddMessage($"舊站有 {brokenLinks.Count} 個連結找不到頁面（404），已略過：" +
                 string.Join("、", brokenLinks.Take(MaxBrokenLinksShown)) + (brokenLinks.Count > MaxBrokenLinksShown ? " 等" : "") + "。");
+        // 匯入異常依「放這些失效連結的頁面」各記一筆；匯入結果畫面仍是上面合併的一句。
+        foreach (var group in brokenByPage.GroupBy(item => item.From))
+        {
+            result.Logs.EnterPage(group.Key == null ? root : new Uri(root, group.Key));
+            result.Logs.Warning($"這一頁有 {group.Count()} 個連結找不到頁面（404），已略過：{string.Join("、", group.Select(item => item.Link))}。");
+        }
+        result.Logs.LeavePage();
         ResolveSubPages(pages);
         return pages;
     }

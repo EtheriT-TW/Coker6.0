@@ -49,7 +49,7 @@ internal sealed class SiteCrawlRenderSession(ISiteCrawlBrowserFactory factory, s
         {
             unavailable = true;
             logger.LogError(ex, "Site crawl browser failed to start for {Host}", uri.IdnHost);
-            result.AddError("無法啟動瀏覽器，由 JS 載入的內容不會被讀取，請查看 MVC 日誌。");
+            result.AddError("無法啟動瀏覽器，由 JS 載入的內容不會被讀取，請查看匯入異常。", ex);
             return null;
         }
 
@@ -63,7 +63,7 @@ internal sealed class SiteCrawlRenderSession(ISiteCrawlBrowserFactory factory, s
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
             logger.LogWarning(ex, "Site crawl failed to render {Url}", uri);
-            result.AddError($"無法以瀏覽器讀取 {uri.PathAndQuery}。");
+            result.AddErrorAt(uri, null, $"無法以瀏覽器讀取 {uri.PathAndQuery}。", ex);
             return null;
         }
     }

@@ -1,5 +1,6 @@
 ﻿using EtheriT.Coker.Application.ArticleTemplates;
 using EtheriT.Coker.Application.Dto;
+using EtheriT.Coker.Application.ImportLogs;
 using EtheriT.Coker.Application.Shared.Dto.ArticleImport;
 using EtheriT.Coker.Application.Shared.Dto.enumType;
 using EtheriT.Coker.Application.Shared.JsonObject;
@@ -21,6 +22,8 @@ public sealed class ArticleImportWriter(
 {
     public const int DescriptionLength = 300;
     private const string HistorySource = "背景匯入文章資料";
+
+    public ImportLogBuffer Logs { get; } = new() { Stage = "建立文章" };
 
     public async Task<ArticleImportConfirmResultDto> WriteAsync(long batchId, Func<int, string, Task> reportProgress)
     {
@@ -86,6 +89,7 @@ public sealed class ArticleImportWriter(
             catch (Exception ex)
             {
                 db.ChangeTracker.Clear();
+                Logs.Error(ex.Message, ex, $"第 {row.RowNumber} 列 {title}");
                 // 新文章已建立但產生內容失敗：刪掉這篇空白文章，避免前台出現沒有內容的文章。
                 if (newArticleId.HasValue) await DiscardArticleAsync(newArticleId.Value, userId);
                 failures.Add(new ArticleImportRowFailureDto(row.RowNumber, title, ex.Message));

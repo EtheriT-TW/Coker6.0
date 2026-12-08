@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Web;
+using EtheriT.Coker.Application.ImportLogs;
 using HtmlAgilityPack;
 using Microsoft.Extensions.Options;
 
@@ -24,7 +25,16 @@ public sealed class SiteDetectResult
     public List<string> Errors { get; } = [];
     public int ErrorCount { get; private set; }
 
+    internal ImportLogBuffer Logs { get; } = new();
+
     public void AddError(string message)
+    {
+        AddMessage(message);
+        Logs.Error(message);
+    }
+
+    // 只顯示在確認畫面，不重複寫匯入紀錄。
+    internal void AddMessage(string message)
     {
         ErrorCount++;
         if (Errors.Count < 20) Errors.Add(message.Length > 350 ? message[..350] : message);

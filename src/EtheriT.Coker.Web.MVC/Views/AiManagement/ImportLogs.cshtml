@@ -1,0 +1,145 @@
+@using EtheriT.Coker.Application.ImportLogs
+@using EtheriT.Coker.Application.Shared.Dto.enumType
+@model ImportLogPage
+@inject EtheriT.Coker.Application.LoginUserData LoginUserData
+@{
+    var websiteId = await LoginUserData.GetWebsiteId();
+    var filter = Model.Filter;
+    var from = filter.From?.ToString("yyyy-MM-dd");
+    var to = filter.To?.ToString("yyyy-MM-dd");
+    string TypeName(BackgroundTaskTypeEnum type) => type == BackgroundTaskTypeEnum.SiteCrawl ? "網站匯入" : "文章匯入";
+    string LevelName(ImportLogLevelEnum level) => level switch { ImportLogLevelEnum.Fatal => "失敗", ImportLogLevelEnum.Error => "錯誤", _ => "警告" };
+    string LevelClass(ImportLogLevelEnum level) => level switch { ImportLogLevelEnum.Fatal => "bg-danger", ImportLogLevelEnum.Error => "bg-warning text-dark", _ => "bg-secondary" };
+}
+<div class="px-4 pb-4">
+    <h1 class="title fw-bold fs-3 mb-3">匯入異常</h1>
+    @if (Model.TaskId != null)
+    {
+        <p><a asp-action="ImportLogs" asp-route-_site="@websiteId">← 回匯入異常</a></p>
+        <section class="card"><div class="card-body">
+            @if (Model.Items.Count == 0)
+            {
+                <p class="mb-0">找不到這次匯入的紀錄，可能已超過 90 天保留期限。</p>
+            }
+            else
+            {
+                <h2 class="fs-5 text-break">@TypeName(Model.Items[0].Type) @Model.Items.Max(x => x.SourceName)</h2>
+                <div class="table-responsive"><table class="table align-middle">
+                    <thead><tr><th class="text-nowrap">等級</th><th class="text-nowrap">時間</th><th class="text-nowrap">階段</th><th>舊站頁面／對象</th><th>問題</th></tr></thead>
+                    <tbody>
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr>
+                            <td><span class="badge @LevelClass(item.Level)">@LevelName(item.Level)</span></td>
+                            <td class="text-nowrap">@item.CreationTime.ToString("yyyy/MM/dd HH:mm:ss")</td>
+                            <td class="text-nowrap">@item.Stage</td>
+                            <td class="text-break">
+                                @if (item.Subject != null)
+                                {
+                                    <div>@item.Subject</div>
+                                }
+                                @if (item.PageUrl != null)
+                                {
+                                    <a href="@item.PageUrl" target="_blank" rel="noopener noreferrer">@item.PageUrl</a>
+                                }
+                                @if (item.Subject == null && item.PageUrl == null)
+                                {
+                                    <span>—</span>
+                                }
+                            </td>
+                            <td class="text-break">
+                                @item.Message
+                                @if (!string.IsNullOrWhiteSpace(item.Detail))
+                                {
+                                    <details class="mt-1"><summary class="text-secondary">技術細節</summary><code class="text-break">@item.Detail</code></details>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table></div>
+            }
+        </div></section>
+    }
+    else
+    {
+        <p class="text-secondary">列出網站匯入、文章匯入時遇到的問題，沒有問題的匯入不會出現在這裡。紀錄保留 90 天。</p>
+        <form asp-action="ImportLogs" method="get" class="row g-2 align-items-end mb-3">
+            <input type="hidden" name="_site" value="@websiteId" />
+            <div class="col-12 col-sm-6 col-lg-auto">
+                <label class="form-label" for="LogType">類型</label>
+                <select id="LogType" name="type" class="form-select">
+                    <option value="">全部</option>
+                    <option value="SiteCrawl" selected="@(filter.Type == BackgroundTaskTypeEnum.SiteCrawl)">網站匯入</option>
+                    <option value="ArticleImport" selected="@(filter.Type == BackgroundTaskTypeEnum.ArticleImport)">文章匯入</option>
+                </select>
+            </div>
+            <div class="col-12 col-sm-6 col-lg-auto">
+                <label class="form-label" for="LogLevel">等級</label>
+                <select id="LogLevel" name="level" class="form-select">
+                    <option value="">全部</option>
+                    <option value="Fatal" selected="@(filter.Level == ImportLogLevelEnum.Fatal)">失敗</option>
+                    <option value="Error" selected="@(filter.Level == ImportLogLevelEnum.Error)">錯誤</option>
+                    <option value="Warning" selected="@(filter.Level == ImportLogLevelEnum.Warning)">警告</option>
+                </select>
+            </div>
+            <div class="col-12 col-sm-6 col-lg-auto">
+                <label class="form-label" for="LogFrom">開始日期</label>
+                <input id="LogFrom" type="date" name="from" class="form-control" value="@from" />
+            </div>
+            <div class="col-12 col-sm-6 col-lg-auto">
+                <label class="form-label" for="LogTo">結束日期</label>
+                <input id="LogTo" type="date" name="to" class="form-control" value="@to" />
+            </div>
+            <div class="col-12 col-lg-auto"><button type="submit" class="btn btn-primary">篩選</button></div>
+        </form>
+        <section class="card"><div class="card-body">
+            @if (Model.Groups.Count == 0)
+            {
+                <p>目前沒有匯入問題。</p>
+            }
+            else
+            {
+                <div class="table-responsive"><table class="table align-middle">
+                    <thead><tr><th class="text-nowrap">時間</th><th class="text-nowrap">類型</th><th>來源</th><th>結果</th><th></th></tr></thead>
+                    <tbody>
+                    @foreach (var group in Model.Groups)
+                    {
+                        <tr>
+                            <td class="text-nowrap">@group.LastTime.ToString("yyyy/MM/dd HH:mm")</td>
+                            <td class="text-nowrap">@TypeName(group.Type)</td>
+                            <td class="text-break">@(group.SourceName == "" ? "—" : group.SourceName)</td>
+                            <td class="text-break">
+                                @if (group.FatalMessage != null)
+                                {
+                                    <div><span class="badge bg-danger">失敗</span> @group.FatalMessage</div>
+                                }
+                                @if (group.Errors > 0)
+                                {
+                                    <span class="badge bg-warning text-dark">@group.Errors 錯誤</span>
+                                }
+                                @if (group.Warnings > 0)
+                                {
+                                    <span class="badge bg-secondary">@group.Warnings 警告</span>
+                                }
+                            </td>
+                            <td class="text-nowrap"><a asp-action="ImportLogs" asp-route-taskId="@group.TaskId" asp-route-_site="@websiteId">查看明細</a></td>
+                        </tr>
+                    }
+                    </tbody>
+                </table></div>
+            }
+            <div class="d-flex flex-wrap gap-3 align-items-center">
+                <span>共 @Model.Total 次匯入 · 第 @Model.Page 頁</span>
+                @if (Model.Page > 1)
+                {
+                    <a asp-action="ImportLogs" asp-route-page="@(Model.Page - 1)" asp-route-type="@filter.Type" asp-route-level="@filter.Level" asp-route-from="@from" asp-route-to="@to" asp-route-_site="@websiteId">上一頁</a>
+                }
+                @if (Model.Page * Model.PageSize < Model.Total)
+                {
+                    <a asp-action="ImportLogs" asp-route-page="@(Model.Page + 1)" asp-route-type="@filter.Type" asp-route-level="@filter.Level" asp-route-from="@from" asp-route-to="@to" asp-route-_site="@websiteId">下一頁</a>
+                }
+            </div>
+        </div></section>
+    }
+</div>

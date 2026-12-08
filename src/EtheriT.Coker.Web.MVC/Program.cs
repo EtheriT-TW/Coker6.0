@@ -225,6 +225,7 @@ builder.Services.AddOptions<SiteCrawlOptions>().BindConfiguration("SiteCrawl")
 builder.Services.AddHttpClient(SiteCrawlHttp.ClientName)
     .ConfigurePrimaryHttpMessageHandler(SiteCrawlHttp.CreateHandler);
 builder.Services.AddScoped<BackgroundTaskService>();
+builder.Services.AddScoped<EtheriT.Coker.Application.ImportLogs.ImportLogService>();
 builder.Services.AddScoped<PageTextBackfillJob>();
 builder.Services.AddScoped<HtmlLegacyAttributeNormalizationJob>();
 builder.Services.AddScoped<CdnProviderIpRangeDownloader>();

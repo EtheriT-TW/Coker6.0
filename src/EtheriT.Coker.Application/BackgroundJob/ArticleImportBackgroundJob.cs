@@ -1,8 +1,10 @@
 ﻿using EtheriT.Coker.Application.ArticleImports;
 using EtheriT.Coker.Application.Common;
+using EtheriT.Coker.Application.ImportLogs;
 using EtheriT.Coker.Application.Shared.Dto.enumType;
 using EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore;
 using Hangfire;
+using Microsoft.EntityFrameworkCore;
 using Newtonsoft.Json;
 
 namespace EtheriT.Coker.Application.BackgroundJob;
@@ -14,7 +16,8 @@ public sealed class ArticleImportBackgroundJob(
     CokerDbContext db,
     ArticleImportProcessor processor,
     ArticleImportWriter writer,
-    ArticleImportFileCleaner cleaner)
+    ArticleImportFileCleaner cleaner,
+    ImportLogService importLogs)
 {
     [AutomaticRetry(Attempts = 0)]
     public async Task Scan(long taskId, long batchId)
@@ -25,14 +28,20 @@ public sealed class ArticleImportBackgroundJob(
 
         // AI 服務與上傳服務都依這裡設定的站台與使用者運作。
         operationContext.Set(task.FK_WebsiteId, task.FK_UserId);
+        var sourceName = "";
         try
         {
+            sourceName = await GetSourceNameAsync(batchId);
             await tasks.UpdateArticleImportProgressAsync(taskId, 5, "正在讀取匯入資料");
             var result = await processor.ProcessAsync(
                 task.FK_WebsiteId,
                 task.FK_UserId,
                 batchId,
-                (progress, message) => tasks.UpdateArticleImportProgressAsync(taskId, progress, message),
+                async (progress, message) =>
+                {
+                    await importLogs.WriteAsync(task, sourceName, processor.Logs);
+                    await tasks.UpdateArticleImportProgressAsync(taskId, progress, message);
+                },
                 () => tasks.IsCancelRequestedAsync(taskId),
                 CancellationToken.None);
 
@@ -47,8 +56,13 @@ public sealed class ArticleImportBackgroundJob(
         }
         catch (Exception ex)
         {
+            processor.Logs.Fatal(ex.Message, ex);
             await CleanupAsync(batchId);
             await tasks.FailAsync(taskId, ex.Message);
+        }
+        finally
+        {
+            await importLogs.WriteAsync(task, sourceName, processor.Logs);
         }
     }
 
@@ -60,12 +74,18 @@ public sealed class ArticleImportBackgroundJob(
             return;
 
         operationContext.Set(task.FK_WebsiteId, task.FK_UserId);
+        var sourceName = "";
         try
         {
+            sourceName = await GetSourceNameAsync(batchId);
             await tasks.UpdateArticleImportProgressAsync(taskId, 5, "正在建立文章");
             var result = await writer.WriteAsync(
                 batchId,
-                (progress, message) => tasks.UpdateArticleImportProgressAsync(taskId, progress, message));
+                async (progress, message) =>
+                {
+                    await importLogs.WriteAsync(task, sourceName, writer.Logs);
+                    await tasks.UpdateArticleImportProgressAsync(taskId, progress, message);
+                });
 
             var message = $"新增 {result.CreatedCount} 篇、更新 {result.UpdatedCount} 篇";
             if (result.ExcludedCount > 0) message += $"，取消 {result.ExcludedCount} 筆";
@@ -74,9 +94,20 @@ public sealed class ArticleImportBackgroundJob(
         }
         catch (Exception ex)
         {
+            writer.Logs.Fatal(ex.Message, ex);
             await tasks.FailAsync(taskId, ex.Message);
         }
+        finally
+        {
+            await importLogs.WriteAsync(task, sourceName, writer.Logs);
+        }
     }
+
+    private async Task<string> GetSourceNameAsync(long batchId)
+        => await db.ArticleImportBatches.AsNoTracking()
+            .Where(b => b.Id == batchId)
+            .Select(b => b.SourceFileName)
+            .FirstOrDefaultAsync() ?? "";
 
     // 失敗或取消：這批下載的圖片都不會用到，移到資源回收桶。清理失敗不影響任務結果。
     private async Task CleanupAsync(long batchId)

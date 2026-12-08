@@ -51,6 +51,7 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
             var key = SiteLayoutScanner.PageKey(page.Url);
             if (!menus.TryGetValue(key, out var menu) || !matched.Add(key)) continue;
             if (handledMenuIds.Contains(menu.Id)) continue; // 列表頁已改用文章匯入目錄元件
+            result.Logs.EnterPage(page.Url, menu.Title);
             try
             {
                 await ImportPageAsync(page, menu, layout, websiteId, recipient, result, checkpoint, token);
@@ -58,12 +59,12 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
             catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
             {
                 logger.LogError(ex, "Site crawl content import failed for menu {MenuId}", menu.Id);
-                result.AddError($"選單「{menu.Title}」的內容匯入失敗，請查看 MVC 日誌。");
+                result.AddError($"選單「{menu.Title}」的內容匯入失敗，請查看匯入異常。", ex);
             }
         }
         foreach (var (key, menu) in menus)
             if (!matched.Contains(key))
-                result.AddError($"選單「{menu.Title}」沒有抓到對應的頁面內容。");
+                result.AddErrorAt(new Uri(menu.SourceUrl!), menu.Title, $"選單「{menu.Title}」沒有抓到對應的頁面內容。");
     }
 
     private async Task ImportPageAsync(SiteLayoutScanner.LayoutPage page, ImportedSiteMenu menu, SiteLayoutSelection layout,
@@ -97,7 +98,7 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
                 if (!saved.Success)
                 {
                     logger.LogWarning("Site crawl empty page save failed for menu {MenuId}: {Reason}", menu.Id, saved.Error);
-                    result.AddError($"選單「{menu.Title}」的暫無資料內容儲存失敗，請查看 MVC 日誌。");
+                    result.AddError($"選單「{menu.Title}」的暫無資料內容儲存失敗，請查看匯入異常。", saved.Error);
                     return;
                 }
                 await menuContent.CompleteAsync(websiteId, menu, write, result);
@@ -122,7 +123,7 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
         if (!response.Success)
         {
             logger.LogWarning("Site crawl content save failed for menu {MenuId}: {Reason}", menu.Id, response.Error);
-            result.AddError($"選單「{menu.Title}」的內容儲存失敗，請查看 MVC 日誌。");
+            result.AddError($"選單「{menu.Title}」的內容儲存失敗，請查看匯入異常。", response.Error);
             return;
         }
 

@@ -1,4 +1,5 @@
 ﻿using EtheriT.Coker.Application.ArticleTemplates;
+using EtheriT.Coker.Application.ImportLogs;
 using EtheriT.Coker.Application.Shared.Dto.ArticleImport;
 using EtheriT.Coker.Application.Shared.Dto.enumType;
 using EtheriT.Coker.Core.Models;
@@ -16,6 +17,8 @@ public sealed class ArticleImportProcessor(
     ArticleImportAiFiller filler)
 {
     public const int MaxImagesPerRow = 12;
+
+    public ImportLogBuffer Logs { get; } = new() { Stage = "AI 整理" };
 
     public async Task<ArticleImportScanResultDto> ProcessAsync(
         long websiteId,
@@ -71,6 +74,7 @@ public sealed class ArticleImportProcessor(
                 {
                     row.Status = ArticleImportRowStatusEnum.Failed;
                     row.Error = Cut(result.Error ?? "AI 處理失敗。", 1000);
+                    Logs.Error(row.Error, subject: $"第 {row.RowNumber} 列");
                 }
                 Touch(row, userId);
             }
@@ -107,6 +111,7 @@ public sealed class ArticleImportProcessor(
                 if (records.Count >= MaxImagesPerRow)
                 {
                     tokens[fileId] = "（圖片太多，未下載）";
+                    Logs.Warning($"「{column}」欄的圖片未下載，每列最多 {MaxImagesPerRow} 張。", subject: $"第 {row.RowNumber} 列");
                     continue;
                 }
 
@@ -131,6 +136,7 @@ public sealed class ArticleImportProcessor(
                         entry.State = EntityState.Detached;
                     records.Add(new ArticleImportImageRecord(name, column, $"drive-{fileId}", null, null, false, Cut(ex.Message, 200)));
                     tokens[fileId] = "（圖片無法下載）";
+                    Logs.Warning($"「{column}」欄的圖片無法下載：{ex.Message}", ex, $"第 {row.RowNumber} 列");
                 }
             }
         }

@@ -148,7 +148,7 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
             // 404 是舊站本身的失效連結（例 superiorlink 型錄 PDF 已被刪除），講清楚不是匯入出錯。
             var source = result.ContentSource ?? SiteLayoutResult.SourceName(null, pageUrl, "頁面");
             var name = Uri.UnescapeDataString(target.Segments.LastOrDefault() ?? target.AbsolutePath);
-            result.AddError(ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }
+            result.AddWarning(ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound }
                 ? $"{source}中的「{name}」在舊站中已無資料。"
                 : $"{source}中的「{name}」無法從舊站下載，連結暫時指向舊站。{ex.Message}");
             return null;
@@ -170,7 +170,7 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         catch (Exception ex) when (!token.IsCancellationRequested &&
             ex is HttpRequestException or InvalidOperationException or OperationCanceledException or ArgumentException)
         {
-            result.AddError($"圖片 {uri.AbsolutePath} 匯入失敗。{ex.Message}");
+            result.AddWarningAt(pageUrl, $"圖片 {uri.AbsolutePath} 匯入失敗。{ex.Message}");
             return false;
         }
     }
@@ -188,7 +188,7 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         catch (Exception ex) when (!token.IsCancellationRequested &&
             ex is HttpRequestException or InvalidOperationException or OperationCanceledException or ArgumentException)
         {
-            result.AddError($"網站 Logo {Uri.UnescapeDataString(url.AbsolutePath)} 匯入失敗。{ex.Message}");
+            result.AddWarningAt(pageUrl, $"網站 Logo {Uri.UnescapeDataString(url.AbsolutePath)} 匯入失敗。{ex.Message}");
             return null;
         }
     }
@@ -291,7 +291,7 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
             }
             catch (InvalidOperationException ex)
             {
-                result.AddError($"{baseUrl.PathAndQuery} 的內嵌圖片匯入失敗。{ex.Message}");
+                result.AddWarning($"{baseUrl.PathAndQuery} 的內嵌圖片匯入失敗。{ex.Message}");
                 return null;
             }
         }
@@ -308,7 +308,7 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         catch (Exception ex) when (!token.IsCancellationRequested &&
             ex is HttpRequestException or InvalidOperationException or OperationCanceledException or ArgumentException)
         {
-            result.AddError($"圖片 {uri.AbsolutePath} 匯入失敗。{ex.Message}");
+            result.AddWarning($"圖片 {uri.AbsolutePath} 匯入失敗。{ex.Message}");
             return null;
         }
     }

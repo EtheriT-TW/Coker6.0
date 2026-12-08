@@ -40,7 +40,7 @@ public sealed class SiteRouteRenamer(CokerDbContext db, LoginUserData user, IWeb
         catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or RegexMatchTimeoutException)
         {
             logger.LogError(ex, "Site crawl route rename failed for website {WebsiteId}", websiteId);
-            result.AddError("改了路徑名稱的選單，站內連到舊網址的連結沒能全部換掉，請查看 MVC 日誌。");
+            result.AddError("改了路徑名稱的選單，站內連到舊網址的連結沒能全部換掉，請查看匯入異常。", ex);
         }
     }
 

@@ -32,14 +32,14 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         catch (Exception ex) when (!token.IsCancellationRequested &&
             ex is HttpRequestException or InvalidOperationException or OperationCanceledException)
         {
-            result.AddError($"無法讀取來源導覽。{ex.Message}");
+            result.AddErrorAt(root, null, $"無法讀取來源導覽。{ex.Message}", ex);
             throw;
         }
         result.ScanComplete = true;
         var (entry, links) = navigation;
         if (links.Count == 0)
         {
-            result.AddError("入口頁沒有辨識到主導覽選單。" + result.FirstPageDiagnostic);
+            result.AddErrorAt(entry, null, "入口頁沒有辨識到主導覽選單。" + result.FirstPageDiagnostic);
             return entry;
         }
         links = SiteMenuSelection.Apply(links, result);
@@ -176,7 +176,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         if (!response.Success)
         {
             logger.LogWarning("Site crawl menu directory bind failed for menu {MenuId}: {Reason}", menu.Id, response.Error);
-            result.AddError($"選單「{menu.Title}」改用選單目錄失敗，請查看 MVC 日誌。");
+            result.AddErrorAt(page.Url, menu.Title, $"選單「{menu.Title}」改用選單目錄失敗，請查看匯入異常。", response.Error);
             result.HandledMenuIds.Remove(menu.Id);
             return;
         }
@@ -663,7 +663,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         if (duplicate) url = null;
         if (!isLocal && url?.AbsoluteUri.Length > 255)
         {
-            state.Result.AddError($"選單「{link.Title}」的外站網址超過 255 字元。");
+            state.Result.AddErrorAt(link.Url, link.Title, $"選單「{link.Title}」的外站網址超過 255 字元。");
             if (link.Children.Count == 0) return null;
             url = null;
         }
@@ -780,7 +780,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             return false;
         if (!string.Equals(dto.RouterName, wanted, StringComparison.OrdinalIgnoreCase) && !state.Routes.Add(wanted))
         {
-            state.Result.AddError($"選單「{dto.Title}」的路徑名稱「{wanted}」已被其他選單使用，改用原本或自動產生的名稱。");
+            state.Result.AddErrorAt(link.Url, link.Title, $"選單「{dto.Title}」的路徑名稱「{wanted}」已被其他選單使用，改用原本或自動產生的名稱。");
             return false;
         }
         dto.RouterName = wanted;
@@ -797,11 +797,11 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             if (updated ? !response.Success : !long.TryParse(response.Message, out id) || id <= 0)
             {
                 logger.LogWarning("Site crawl menu save failed: {Reason}", response.Error);
-                state.Result.AddError($"選單「{dto.Title}」儲存失敗，請查看 MVC 日誌。");
+                state.Result.AddErrorAt(link.Url, link.Title, $"選單「{dto.Title}」儲存失敗，請查看匯入異常。", response.Error);
                 return null;
             }
             if (!response.Success)
-                state.Result.AddError($"選單「{dto.Title}」已建立，但儲存後處理失敗。");
+                state.Result.AddErrorAt(link.Url, link.Title, $"選單「{dto.Title}」已建立，但儲存後處理失敗。", response.Error);
         }
         if (link.Url != null && SiteCrawlHttp.IsAllowed(link.Url, state.Host))
             state.ImportedUrls.Add(SiteLayoutScanner.Normalize(link.Url!).AbsoluteUri);

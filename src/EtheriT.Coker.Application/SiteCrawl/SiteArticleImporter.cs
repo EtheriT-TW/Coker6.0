@@ -254,6 +254,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             await checkpoint();
             try
             {
+                result.Logs.EnterPage(member.ArticleUrl);
                 var page = await scanner.FetchArticleAsync(member.ArticleUrl, key, host, renderer, token);
                 if (page == null)
                 {
@@ -295,6 +296,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             try
             {
                 var member = membership.GetValueOrDefault(key);
+                result.Logs.EnterPage(page.Url, page.Article!.Title);
                 var target = await ResolveArticleAsync(page, member, byTitle, existingIds, claimed, websiteId, result);
                 ids[key] = target;
                 SiteCrawlHtml.RegisterDetail(result, page.Url, member?.ListUrl, isProduct: false, target.Id);
@@ -302,7 +304,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
             {
                 logger.LogError(ex, "Site crawl article save failed for {Url}", page.Url);
-                result.AddError($"文章「{page.Article!.Title}」匯入失敗，請查看 MVC 日誌。");
+                result.AddError($"文章「{page.Article!.Title}」匯入失敗，請查看匯入異常。", ex);
             }
         }
         return ids;
@@ -325,6 +327,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             try
             {
                 var member = membership.GetValueOrDefault(key);
+                result.Logs.EnterPage(page.Url, page.Article!.Title);
                 var query = db.Article.Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted && x.Id == id);
                 var content = query.AsNoTracking().Select(x => new SiteCrawlContentSnapshot(x.Html, x.Css, x.SaveHtml, x.SaveCss));
                 var current = await content.SingleOrDefaultAsync(token);
@@ -354,7 +357,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
             {
                 logger.LogError(ex, "Site crawl article import failed for {Url}", page.Url);
-                result.AddError($"文章「{page.Article!.Title}」匯入失敗，請查看 MVC 日誌。");
+                result.AddError($"文章「{page.Article!.Title}」匯入失敗，請查看匯入異常。", ex);
             }
         }
     }
@@ -416,7 +419,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         if (!response.Success)
         {
             logger.LogWarning("Site crawl article content save failed for {ArticleId}: {Reason}", target.Id, response.Error);
-            result.AddError($"文章「{page.Article!.Title}」的內容儲存失敗，請查看 MVC 日誌。");
+            result.AddError($"文章「{page.Article!.Title}」的內容儲存失敗，請查看匯入異常。", response.Error);
         }
         return response.Success;
     }
@@ -503,6 +506,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
     {
         var menuLists = lists.Where(list => list.Menu != null && !result.HandledMenuIds.Contains(list.Menu.Id)).GroupBy(list => list.Menu!.Id).Select(group => group.First()).ToList();
         if (menuLists.Count == 0) return;
+        result.Logs.LeavePage();
         var directoryTemplate = await FindDirectoryTemplateAsync(kind, websiteId, result, token);
         if (directoryTemplate is not { } found) return;
         var (templateHtml, templateCss) = found;
@@ -511,6 +515,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         {
             await checkpoint();
             var menu = list.Menu!;
+            result.Logs.EnterPage(list.Page.Url, menu.Title);
             handledMenus.Add(menu.Id);
             var sourceHash = SiteCrawlFingerprint.ComputeListSource(list.Page.Content, menu.SourceTitle, kind.PurposeCode, out var intro);
             if (await menuContent.PrepareAsync(websiteId, menu, list.Page, result, token, sourceHash) is not { } write) continue;
@@ -529,7 +534,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             if (!response.Success)
             {
                 logger.LogWarning("Site crawl list page bind failed for menu {MenuId}: {Reason}", menu.Id, response.Error);
-                result.AddError($"選單「{menu.Title}」改用目錄元件失敗，請查看 MVC 日誌。");
+                result.AddError($"選單「{menu.Title}」改用目錄元件失敗，請查看匯入異常。", response.Error);
                 handledMenus.Remove(menu.Id);
                 continue;
             }
@@ -550,6 +555,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         {
             await checkpoint();
             var menu = found!;
+            result.Logs.EnterPage(page.Url, menu.Title);
             handledMenus.Add(menu.Id);
             var sourceHash = SiteCrawlFingerprint.ComputeListSource(page.Content, menu.SourceTitle, "menu-directory", out var intro);
             if (await menuContent.PrepareAsync(websiteId, menu, page, result, token, sourceHash) is not { } write) continue;
@@ -566,7 +572,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             if (!response.Success)
             {
                 logger.LogWarning("Site crawl category page bind failed for menu {MenuId}: {Reason}", menu.Id, response.Error);
-                result.AddError($"選單「{menu.Title}」改用選單目錄失敗，請查看 MVC 日誌。");
+                result.AddError($"選單「{menu.Title}」改用選單目錄失敗，請查看匯入異常。", response.Error);
                 handledMenus.Remove(menu.Id);
                 continue;
             }

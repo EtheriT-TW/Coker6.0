@@ -130,6 +130,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
         public DbSet<UserNotification> Notifications { get; set; }
         public DbSet<ArticleImportBatch> ArticleImportBatches { get; set; }
         public DbSet<ArticleImportRow> ArticleImportRows { get; set; }
+        public DbSet<ImportLog> ImportLogs { get; set; }
         public DbSet<PageTextBackfillState> PageTextBackfillStates { get; set; }
         public DbSet<CdnProviderIpRange> CdnProviderIpRanges { get; set; }
         public DbSet<CdnProviderSyncState> CdnProviderSyncStates { get; set; }
@@ -235,6 +236,12 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
                 o.ToTable("ArticleImportBatches");
                 o.HasIndex(x => new { x.FK_WebsiteId, x.FK_DirectoryId });
                 o.HasIndex(x => x.FK_BackgroundTaskId);
+            });
+            modelBuilder.Entity<ImportLog>(o =>
+            {
+                o.ToTable("ImportLogs");
+                o.HasIndex(x => new { x.FK_WebsiteId, x.FK_BackgroundTaskId });
+                o.HasIndex(x => x.CreationTime);
             });
             modelBuilder.Entity<ArticleImportRow>(o =>
             {

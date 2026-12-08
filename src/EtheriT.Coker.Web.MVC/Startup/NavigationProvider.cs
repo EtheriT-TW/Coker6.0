@@ -144,6 +144,8 @@ namespace EtheriT.Coker.Web.MVC.Startup
                                 Controller="AiManagement", Action="Personal", Icon="person" },
                             new JobMenu { PageName="AiActivity", Enable=false, Title="AI 執行紀錄",
                                 Controller="AiManagement", Action="Activity", Icon="history" },
+                            new JobMenu { PageName="AiImportLog", Enable=false, Title="匯入異常",
+                                Controller="AiManagement", Action="ImportLogs", Icon="receipt_long" },
                             new JobMenu { PageName="AiAssistant", Enable=false, Title="AI 輔助",
                                 IsView=false, PermissionMode=PermissionMode.Execute }
                         }

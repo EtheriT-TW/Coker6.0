@@ -84,8 +84,14 @@ public static partial class BackofficeSandboxChecks
             "Execution history must be marked as observations rather than knowledge or preference.");
         using var payload = JsonDocument.Parse(entries[0].Payload);
         Require(payload.RootElement.EnumerateObject().Select(x => x.Name).Order().SequenceEqual(new[] {
-            "Provider", "Model", "Status", "DurationMs", "StyleVersion", "Tone", "Detail", "KnowledgeVersion", "CurrentFeature" }.Order()),
+            "Provider", "Model", "Status", "DurationMs", "StyleVersion", "Tone", "Detail", "KnowledgeVersion", "CurrentFeature", "EngineVersion", "Tool", "ToolStatus" }.Order()),
             "Only the declared safe execution metadata may be persisted; no prompts, messages, credentials or assets.");
+        var draftRun = AiObservationService.ProjectRun(new AiMemoryEntry { Payload = JsonSerializer.Serialize(first with { Tool = "product.draft", ToolStatus = "draft-collecting" }) });
+        Require(draftRun.EngineTool == "商品建立協助" && draftRun.EngineResult == "圖片與資料整理中",
+            "Image-based draft preparation must be observable as drafting, never recorded as a saved product or an unknown legacy tool.");
+        var createdRun = AiObservationService.ProjectRun(new AiMemoryEntry { Payload = JsonSerializer.Serialize(first with { Tool = "product.draft", ToolStatus = "product-completed" }) });
+        var partialRun = AiObservationService.ProjectRun(new AiMemoryEntry { Payload = JsonSerializer.Serialize(first with { Tool = "product.draft", ToolStatus = "product-partial" }) });
+        Require(createdRun.EngineResult == "商品建立完成" && partialRun.EngineResult == "商品建立部分完成", "Actual workflow completion must be distinguished from a preview or partial failure.");
         var bad = AiObservationService.ProjectRun(new AiMemoryEntry { Payload = """{"Provider":"secret-value"}""" });
         Require(bad.Provider == "無法辨識" && bad.Model == "—", "Invalid observations must not expose arbitrary payload fields.");
     }

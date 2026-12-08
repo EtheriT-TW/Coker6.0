@@ -152,7 +152,9 @@ namespace EtheriT.Coker.Web.MVC.Middleware
             // 已登入：一律初始化本次 Request 的選單與權限
             var navigation = context.RequestServices.GetRequiredService<NavigationProvider>();
 
-            var site = await navigation.BuildAuthorizedSiteAsync();
+            var permissionAction = ResolvePermissionAction(controllerName, actionName);
+            var site = await navigation.BuildAuthorizedSiteAsync(
+                controllerName: controllerName, actionName: permissionAction);
 
             // 供 Sidebar、Layout、View 共用
             context.Items[CokerContextKeys.NavigationSite] = site;
@@ -173,10 +175,16 @@ namespace EtheriT.Coker.Web.MVC.Middleware
                 var menu = navigation.FindJob(
                     site.Jobs,
                     controllerName,
-                    actionName);
+                    permissionAction);
 
                 if (menu == null || !menu.CanVisble)
                 {
+                    // Command endpoints must not masquerade as a successful navigation.
+                    if (!string.Equals(permissionAction, actionName, StringComparison.Ordinal))
+                    {
+                        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                        return;
+                    }
                     var firstMenu = FindFirstVisibleMenu(site.Jobs);
 
                     if (firstMenu == null)
@@ -195,6 +203,17 @@ namespace EtheriT.Coker.Web.MVC.Middleware
 
             await _next(context);
         }
+        internal static string? ResolvePermissionAction(string? controller, string? action) =>
+            string.Equals(controller, "AiManagement", StringComparison.OrdinalIgnoreCase) &&
+            (string.Equals(action, "RefreshKnowledge", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(action, "ReviewKnowledge", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(action, "UpdateKnowledgeGap", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(action, "SuggestKnowledgeGap", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(action, "KnowledgeFormToken", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(action, "KnowledgeGapStatus", StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(action, "ClearInvalidKnowledgeGaps", StringComparison.OrdinalIgnoreCase))
+                ? "Knowledge" : action;
+
         private JobMenu? FindFirstVisibleMenu(IEnumerable<JobMenu> menus)
         {
             foreach (var menu in menus)

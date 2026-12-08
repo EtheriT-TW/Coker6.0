@@ -27,7 +27,10 @@ public static partial class BackofficeSandboxChecks
         Require(unknown.CurrentFeature == "" && unknown.FeatureKnowledge.All(f => f.Key != "Article"),
             "Browser claims about an unauthorized page must not grant or inject a current entity context.");
         var instructions = SystemAiKnowledge.Instructions(new(), context);
-        Require(instructions.Contains(SystemAiKnowledge.Version) && instructions.Contains("店家介紹") && instructions.Contains("沒有導頁") &&
+        var serialized = JsonSerializer.Serialize(context);
+        using var contextJson = JsonDocument.Parse(serialized);
+        Require(instructions.Contains(SystemAiKnowledge.Version) && instructions.EndsWith(serialized, StringComparison.Ordinal) &&
+            contextJson.RootElement.GetProperty("Website").GetProperty("Description").GetString() == "店家介紹" && instructions.Contains("導頁僅能透過本次引擎") &&
             instructions.Contains("商品、文章、規格、訂單或圖片") && !instructions.Contains("Controllers/") && !instructions.Contains("fixture-private-source"),
             "Instructions must include business overview and exact site background while explicitly declaring missing tools and unread business records.");
         Require(SystemAiKnowledge.Features.Select(f => f.Key).Distinct().Count() == SystemAiKnowledge.Features.Count &&

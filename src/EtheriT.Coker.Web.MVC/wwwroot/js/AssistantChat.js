@@ -3,6 +3,7 @@
     var root = document.getElementById("AssistantChat"); if (!root) return;
     var base = root.dataset.apiBase, session = null, messages = [], storageKey = "", busy = false, preparing = false;
     var pending = null, pendingFailed = false, attachments = [];
+    var waitingTimer = null, waitingStartedAt = 0, waitingNode = null;
     var conversationId = null, conversationVersion = null, requestId = null, retrySignature = null;
     var historyPanel = root.querySelector("#AssistantChatHistory"), historyButton = root.querySelector("#AssistantChatHistoryToggle");
     var historyPage = 1, historyRequest = 0, historyAbort = null, historyTimer = null, historyComposing = false, historyCompositionEndedAt = 0;
@@ -75,7 +76,7 @@
                 url: api("/Conversations/" + value.id + "/Attachments/" + turn.requestId + "/" + a.index) }; });
             var user = { role: "user", text: turn.displayText, displayText: turn.displayText,
                 attachmentNames: names, savedFiles: links, images: links.filter(function (a) { return a.mediaType.startsWith("image/"); }) };
-            if (turn.reply != null) messages.push(user, { role: "assistant", text: traditional(turn.reply) });
+            if (turn.reply != null) messages.push(user, { role: "assistant", text: traditional(turn.reply), actions: turn.actions || [] });
             else if (restoreDraft) {
                 pending = user; pendingFailed = !value.responding;
                 prompt.value = turn.displayText; attachments = (turn.draftFiles || []).map(function (a) {
@@ -187,6 +188,27 @@
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
+    function waitingMessage(seconds) {
+        if (seconds < 15) return "正在處理你的訊息…";
+        if (seconds < 45) return "還在等待服務回覆，這次需要多一點時間。";
+        if (seconds < 90) return "等待比平常久一些。你可以先收起小窗；請先不要重新整理頁面。";
+        return "仍未收到完整結果，目前尚未回報成功或失敗，請稍候。";
+    }
+    function updateWaiting() {
+        if (!busy || !waitingNode || !waitingNode.isConnected) return;
+        var seconds = Math.max(0, Math.floor((performance.now() - waitingStartedAt) / 1000));
+        var message = waitingNode.querySelector(".assistant-wait-message"), elapsed = waitingNode.querySelector(".assistant-wait-elapsed");
+        var text = waitingMessage(seconds);
+        if (message.textContent !== text) message.textContent = text;
+        elapsed.textContent = "已等待 " + Math.floor(seconds / 60) + " 分 " + String(seconds % 60).padStart(2, "0") + " 秒";
+    }
+    function startWaiting() {
+        clearInterval(waitingTimer); waitingStartedAt = performance.now();
+        waitingTimer = setInterval(updateWaiting, 1000);
+    }
+    function stopWaiting() {
+        clearInterval(waitingTimer); waitingTimer = null; waitingStartedAt = 0; waitingNode = null;
+    }
     function bubble(message, state) {
         var row = document.createElement("div"); row.className = "assistant-chat-row"; row.dataset.role = message.role;
         var label = document.createElement("div"); label.className = "assistant-chat-label"; label.textContent = message.role === "user" ? "你" : "AI 助理";
@@ -203,15 +225,40 @@
             var thumb = document.createElement("img"); thumb.src = img.url || ("data:" + img.mediaType + ";base64," + img.base64Data);
             thumb.alt = "已附加圖片"; thumb.style.maxWidth = "140px"; thumb.style.maxHeight = "100px"; node.appendChild(thumb);
         });
+        (message.actions || []).slice(0, 5).forEach(function (action) {
+            if (!session) return;
+            if (typeof action.featureKey !== "string" || !/^[A-Za-z0-9_.-]{1,100}$/.test(action.featureKey) || typeof action.title !== "string") return;
+            var button = document.createElement("a"); button.className = "btn btn-sm btn-outline-primary assistant-engine-action";
+            if (action.operation === "product-preview") {
+                var guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+                if (!guid.test(action.draftId || "") || !guid.test(action.draftRevision || "")) return;
+                var preview = new URL(base.replace(/\/AssistantChat$/, "/AssistantProducts") + "/Preview/" + action.draftId, window.location.href);
+                preview.searchParams.set("revision", action.draftRevision); preview.searchParams.set("_site", session.websiteId);
+                button.href = preview.href; button.target = "_blank"; button.rel = "noopener noreferrer"; button.textContent = action.title; node.appendChild(button); return;
+            }
+            var url = new URL(base.replace(/\/AssistantChat$/, "/AssistantEngine") + "/Navigate", window.location.href);
+            var operation = action.operation || "view"; if (!["view", "create"].includes(operation)) return;
+            url.searchParams.set("operation", operation);
+            url.searchParams.set("feature", action.featureKey); url.searchParams.set("websiteId", session.websiteId); url.searchParams.set("_site", session.websiteId);
+            button.href = url.href; button.textContent = action.title; node.appendChild(button);
+        });
         row.append(label, node);
         if (state) { var note = document.createElement("div"); note.className = "assistant-chat-state";
             note.textContent = state; note.dataset.failed = String(pendingFailed); row.appendChild(note); }
         log.appendChild(row);
+        return node;
     }
     function draw() {
         log.replaceChildren(); messages.forEach(function (m) { bubble(m); });
-        if (pending) bubble(pending, pendingFailed ? "傳送失敗，請重新送出" : "已送出，等待回覆");
-        if (busy) bubble({ role: "assistant", text: "正在回覆…" });
+        if (pending) bubble(pending, pendingFailed ? "這次未完成，內容已保留" : "已送出，等待回覆");
+        waitingNode = null;
+        if (busy && waitingStartedAt) {
+            waitingNode = bubble({ role: "assistant", text: "正在處理你的訊息…" });
+            var waitingText = document.createElement("span"); waitingText.className = "assistant-wait-message";
+            var elapsed = document.createElement("small"); elapsed.className = "assistant-wait-elapsed";
+            elapsed.setAttribute("aria-hidden", "true");
+            waitingNode.replaceChildren(waitingText, elapsed); updateWaiting();
+        }
         log.scrollTop = log.scrollHeight;
     }
     function drawAttachments() {
@@ -307,7 +354,7 @@
         var draftFiles = attachments.slice(), text = originalText || "請協助分析附件。";
         var outgoing = { role: "user", text: text, displayText: text, attachmentNames: draftFiles.map(function (a) { return a.name; }), images: draftFiles.filter(function(a) { return a.mediaType.startsWith("image/"); }) };
         pending = outgoing; pendingFailed = false; busy = true; send.disabled = true; prompt.disabled = true; files.disabled = true;
-        prompt.value = ""; resizePrompt(); attachments = []; drawAttachments(); draw(); status.textContent = "AI 正在回覆…";
+        prompt.value = ""; resizePrompt(); attachments = []; startWaiting(); drawAttachments(); draw(); status.textContent = "";
         try {
             if (!await connect(false)) throw new Error(status.textContent);
             var signature = JSON.stringify({ text: text, files: draftFiles });
@@ -328,12 +375,15 @@
             if (result.websiteId !== session.websiteId || typeof result.content !== "string" || !result.content.trim() || result.content.length > 12000) throw new Error("AI 回覆不完整或過長，請縮小問題範圍。");
             conversationId = result.conversationId; conversationVersion = result.version; requestId = null; retrySignature = null;
             outgoing.text = result.userMessage ? result.userMessage.text : text; if (result.userMessage) outgoing.images = result.userMessage.images;
-            messages = messages.concat([outgoing, { role: "assistant", text: traditional(result.content) }]); pending = null;
+            messages = messages.concat([outgoing, { role: "assistant", text: traditional(result.content), actions: result.actions || [] }]); pending = null;
+            stopWaiting(); draw();
             try { await loadConversation(conversationId, false); } catch (_) { /* The completed reply remains visible if history refresh fails. */ }
             status.textContent = convert ? "" : "繁體轉換元件尚未載入，請更新聊天資產後重新整理。"; persist();
             if (!historyPanel.hidden) listHistory(1);
         } catch (error) {
+            stopWaiting();
             pendingFailed = true; prompt.value = originalText; attachments = draftFiles;
+            status.textContent = error.message; draw(); drawAttachments();
             // Refresh the revision after the server released a failed request; keep this draft intact.
             if (conversationId) {
                 try {
@@ -348,7 +398,7 @@
             }
             status.textContent = error.message; persist();
         }
-        finally { busy = false; send.disabled = false; prompt.disabled = false; files.disabled = false; resizePrompt(); drawAttachments(); draw(); if (!panel.hidden && (document.activeElement === document.body || root.contains(document.activeElement))) prompt.focus(); }
+        finally { stopWaiting(); busy = false; send.disabled = false; prompt.disabled = false; files.disabled = false; resizePrompt(); drawAttachments(); draw(); if (!panel.hidden && (document.activeElement === document.body || root.contains(document.activeElement))) prompt.focus(); }
     });
     window.addEventListener("assistant-settings-changed", function () { if (!busy) connect(false); });
     connect(true);

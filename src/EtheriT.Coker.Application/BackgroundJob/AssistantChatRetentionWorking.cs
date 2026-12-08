@@ -26,6 +26,18 @@ public sealed class AssistantChatRetentionWorking(CokerDbContext db, IOptions<As
             if (db.Database.IsRelational()) await query.ExecuteDeleteAsync();
             else { db.RemoveRange(await query.ToListAsync()); await db.SaveChangesAsync(); }
         }
+        // Workflow receipts use the conversation retention horizon. Products and media are never cascade-deleted.
+        var operationCutoff = now.AddDays(-Math.Clamp(options.Value.ConversationDays, 1, 3650));
+        for (var batch = 0; batch < Math.Clamp(options.Value.MaxBatches, 1, 100); batch++)
+        {
+            var query = db.AssistantProductOperations.Where(x => x.UpdatedAtUtc <= operationCutoff &&
+                !db.AssistantChatConversations.Any(c => c.Id == x.ConversationId && (c.ExpiresAtUtc > now || c.ActiveUntilUtc > now)));
+            var ids = await query.OrderBy(x => x.UpdatedAtUtc).Select(x => x.Id).Take(size).ToArrayAsync();
+            if (ids.Length == 0) break;
+            var expired = query.Where(x => ids.Contains(x.Id));
+            if (db.Database.IsRelational()) await expired.ExecuteDeleteAsync();
+            else { db.RemoveRange(await expired.ToListAsync()); await db.SaveChangesAsync(); }
+        }
         for (var batch = 0; batch < Math.Clamp(options.Value.MaxBatches, 1, 100); batch++)
         {
             var ids = await db.AiMemoryEntries.AsNoTracking().Where(x => x.ScopeKind == 2 &&

@@ -1,3 +1,413 @@
+## 2026-12-08 商品工作 EF 設定編譯引用修正
+
+Add-Migration前置編譯出現多筆找不到AssistantProductOperations與CancellationToken成員的錯誤。唯讀核對目前CokerDbContext來源已有DbSet，但現有EF參考組件仍為12/7且確實沒有get_AssistantProductOperations；Core已更新。追查新AssistantProductOperationConfiguration發現User實際宣告在EtheriT.Coker.Web.Core.Models（儘管檔案放Core/Models），新設定只有Core.Models引用，缺少正確User namespace；原AssistantChatConversationConfiguration已有兩個引用。補上相同namespace，保留原DbSet及資料表／外鍵設計，不用替代資料儲存或變更Migration。
+
+BackofficeSandboxAssistantProductChecks沿既有sandbox/assistant-engine接收獨立box，檢查實際EF模型包含AssistantProductOperation、Revision並行設定及真正User／Website外鍵。呼叫端BackofficeSandboxAssistantEngineChecks及原engine-lifecycle案例同步維護。只修改上述設定檔、兩個檢測來源、清單與本文件；未build／test／restore／Migration／更新DB／bundle，不能宣稱34筆錯誤已全部經編譯排除。
+
+使用者可於根目錄手動執行dotnet build src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj，或在VS建置方案；會編譯相依專案、可能還原套件及寫入bin／obj等產物，耗時依環境。編譯成功後再執行既定AddAssistantProductOperations Migration建立指令；本次無新增schema設計及前端修改，不需另改Migration名稱或重跑bundle。
+
+## 2026-12-08 商品小助手：預覽確認後實際建立
+
+本節取代下方同日「附圖新增商品先辨識並整理草稿」的階段限制。product.draft仍先以嚴格結構整理圖文及追問，完整資料才產生十五分鐘有效、綁定商品工作與Revision的預覽。最後一則助理回覆須對上伺服器預覽；自然語言確認以獨立JSON意圖分類，修改／新商品／取消／一般問題分流，模型或照片的OK字樣不能直接授權。商品資料、幣別及規格選項用本站現行設定；不確定資訊與未支援欄位要求仍追問。可維持單一商品，不強迫固定規格名稱。名稱／簡介／說明／型號及版面區段均有長度與結構限制，重複JSON欄位、額外欄位與負值拒絕。
+
+新增AssistantProductOperation Entity／EF設定與DbSet，使用資料庫耐久工作保存不可變確認版本、商品ID、逐照片checkpoint與畫布完成狀態；不手寫Migration。原始圖片只引用同站本人對話中保存的附件雜湊，不複製Base64到工作表。預覽與圖片GET有登入、當前站台本人、新增商品資格、對話未到期、選圖索引與預覽版本檢查，CSP與HTML編碼防止模型文字成為腳本。完整預覽包含全部文案、價格庫存及實際生成的可編輯版面；使用安全Bootstrap結構，不接受模型任意HTML／JS。
+
+AssistantProductCreator沿既有ProductAddUp、Specification.TypeAddUp／SpecAddUp、uploadMediaFiles、SetCoverImage及ImportConten完成真實儲存。商品與規格先同一SQL Serializable交易建立未上架商品，商品ID與工作同交易提交；每張照片獨立交易與checkpoint，重試跳過已成功照片；封面、畫布與最終上架各階段再查當前站台、操作者及有效對話請求。交易在EF ExecutionStrategy內支援既有SQL重試設定。權限不由模型或來源知識授予，新增缺少的規格另驗SpecSetting.CanCreate，名稱重複不任意選ID。畫布、圖片完成之前不開放上架。最終儲存成功才回覆已建立；中途失敗保留商品ID及未完成階段，重試同一件商品。回覆遺失先回傳耐久工作結果，不將已建立商品重新當成草稿寫入。既有商品工作不接受直接更換資料，改既有商品仍經原管理頁；新商品需明確開始另一件。
+
+FileUpload共用服務對單張PNG／JPEG／WebP原圖產生原圖、壓縮圖、縮圖後沿既有SaveImage／FileBindMore流程；尺寸政策與FileListManager一致（顯示圖依寬度500／800／1000及品質50／70／80，縮圖300／90），舊前端三檔不再次產生。SQL交易不涵蓋實體檔案系統：失敗照片可能留下未綁定的實體檔，不能宣稱跨SQL與磁碟完全原子；已成功的照片checkpoint不重傳。商品不會因刪除對話或清理工作而刪除。既有每日對話保留工作增加有界清理：超過對話保留期且沒有有效或執行中對話的商品工作才刪除，不刪商品或媒體。模型／HTTP／SQL／瀏覽器與磁碟故障恢復仍需隔離環境驗收。
+
+沿sandbox/assistant-engine新增BackofficeSandboxAssistantProductChecks實際呼叫Parse／Missing／Control／SamePreview／Canvas及ProductImageVariants，核對完整資料、站台價格選填與幣別精度、庫存、封面、未確定資訊、嚴格JSON與編碼、確認上下文及記憶體圖像三尺寸。沿sandbox/assistant-history增加過期孤立工作清除及有效租約保留；沿sandbox/ai-activity增加完成／部分完成安全狀態投影。未執行，不代表SQL或模型已通過。清單保留原image-product-draft ID改為完整預覽確認與建立的內部人工驗收，另新增image-product-new-spec記錄SpecSetting依賴、撤權及跨站隔離；沒有將人工規格列入自動通過數。
+
+本輪檔案對照（保留同工作區原有其他變更）：
+
+| 檔案 | 本輪修改目的 |
+| --- | --- |
+| Core/Models/AssistantProductOperation.cs | 新增耐久商品工作資料與幣別、確認版本、階段結果 |
+| EntityFrameworkCore/Configurations/AssistantProductOperationConfiguration.cs、EntityFrameworkCore/CokerDbContext.cs | 新表mapping、所有人／站台FK、並行控制與索引、DbSet |
+| Application/FileUpload/ProductImageVariants.cs、FileUploadAppService.cs | 共用單張原圖三尺寸產生並沿標準綁定保存 |
+| Application/BackgroundJob/AssistantChatRetentionWorking.cs | 既有排程分批清理到期孤立商品工作 |
+| MVC/Services/Ai/AssistantProductDraft.cs | 嚴格圖文草稿契約、缺漏判斷、完整摘要與安全畫布 |
+| MVC/Services/Ai/AssistantProductWorkflow.cs | 追問、確認、版本／幣別過期與結果恢復；確認分類只看本次輸入文字，不帶文件擷取內容 |
+| MVC/Services/Ai/AssistantProductCreator.cs | 沿業務服務分段交易建立、逐圖checkpoint、錯誤續作 |
+| MVC/Controllers/api/AssistantProductsController.cs | 所有人及資格保護的完整預覽與照片 |
+| MVC/Controllers/api/AssistantChatController.cs、Services/Ai/AssistantEngine.cs | 商品工作路由、延續與實際執行狀態 |
+| MVC/Services/Ai/AssistantModelTransport.cs | 商品結構輸出的有界token／context預算，其他呼叫保留原預設 |
+| MVC/Program.cs、wwwroot/js/AssistantChat.js | scoped服務註冊與固定本站預覽按鈕，仍需產生min資產 |
+| MVC/Services/Ai/AiObservationService.cs | 安全顯示商品整理、待確認、部分完成、完成與取消 |
+| MVC/Diagnostics/BackofficeSandboxAssistantProductChecks.cs、BackofficeSandboxAssistantEngineChecks.cs | 新增正式草稿／圖片契約斷言並接既有executor |
+| MVC/Diagnostics/BackofficeSandboxAssistantHistoryChecks.cs、BackofficeSandboxAiObservationChecks.cs | 清理租約及實際結果投影斷言 |
+| MVC/Diagnostics/backoffice-cases.json、本文件 | 更新完整流程、新規格依賴與人工／自動驗證界線 |
+
+執行前須由使用者在Repository根目錄建立及套用Migration：
+
+- dotnet ef migrations add AddAssistantProductOperations --project src/EtheriT.Coker.EntityFrameworkCore --startup-project src/EtheriT.Coker.Web.MVC --context CokerDbContext
+- dotnet ef database update --project src/EtheriT.Coker.EntityFrameworkCore --startup-project src/EtheriT.Coker.Web.MVC --context CokerDbContext
+
+第一條產生Migration／Snapshot並可能編譯還原及寫bin／obj；請檢查Migration僅含預期新工作表，避免將既有未套用模型變更一併帶入。第二條改變資料庫schema，未執行。新表不搬移既有商品；未套用前新版聊天與保留工作不可使用。MVC目錄手動npm run create-bundles更新AssistantChat.min.js（實際license前置、yarn && gulp buildDev，可能下載依賴、改lock與大量產物並監看）；再由VS編譯重啟。以上均可能較久，實際時間依環境。此輪僅靜態閱讀、引用、JSON／JS語法與diff檢查，不執行build／test／restore／bundle／Migration／HTTP／模型／DB寫入。
+
+## 2026-12-08 附圖新增商品先辨識並整理草稿
+
+AssistantChatController原工具路由／Feature修正會移除Images，且prepare.create直接可信摘要回覆而略過最終模型，造成附商品照片也只得到表單按鈕。本次RoutingMessages保留最近五則圖文，Feature修正同樣保留本回合圖片；正式答案仍使用原完整chatMessages，沿現有附件驗證、歷史、AssistantModelTransport／Gateway圖片契約與Ollama vision檢查，不增加OCR或外部目的地。
+
+AssistantEngine新增product.draft非寫入工具，優先處理新增／附圖商品資料需求；Tool目標固定ProductList，偽造Article拒絕，Execute仍重新讀本站、版本、開關、角色檢視及CanCreate。ProductDraft有資格才回有限來源Steps／Fields／ServerRules／DescriptionGaps，不帶長測試與原始碼、不提供導頁按鈕，NeedsModelAnswer要求實際進最終圖文模型。無資格blocked保留可信拒絕，不讓模型改寫。若舊路由仍回prepare.create且本回合使用者確有圖片，後端安全轉為draft；只含歷史圖片但本次純文字明確開表單不套這個fallback。prepare.create明確空白表單交接仍保留。
+
+Draft提示區分圖片標示、人工提供、AI文案與不確定項，不猜售價／庫存／模糊成分數字或把背景日期當產品資料。依已提供資訊及來源追問，不固定商品類型／規格，不重問已答內容。Controller避免把整份來源工作流重複塞進草稿提示。此階段僅聊天草稿，不寫入商品／規格／媒體庫／畫布，OK亦不可假稱建立成功；真正確認後交易式建立尚未接入。執行紀錄投影新增商品草稿整理／圖片與資料整理中，不寫成已建立。
+
+BackofficeSandboxAssistantEngineChecks沿sandbox/assistant-engine新增圖片仍在實際路由輸入、舊附圖handoff轉draft、無圖／舊圖不影響明確表單要求、已授權草稿必走模型回答、無新增權block、來源證據／無導頁、錯功能目標拒絕等斷言。AiActivityContracts沿原executor補草稿metadata投影。這些為隔離工具與輸入邊界，未執行、不聲稱實際模型讀圖通過。
+
+清單沿engine-lifecycle／safe-run-metadata更新，新增SystemManagement.AiSettings.image-product-draft內部人工驗收（requiredFeatures AiAssistant／ProductList、無executor、不計自動通過數），以實際照片比對辨識與多輪追問、模糊字不猜、權限撤銷、圖片能力失敗、OK不誤報存檔及無業務寫入。舊聊天窗中無條件新增即導頁的人工步驟改為明確要求空白表單；不移除原ID。
+
+只靜態閱讀、JSON唯一ID、直接引用與diff檢查，未build/test/restore/模型/HTTP/SQL；依AGENTS不自行執行。使用者於VS重新編譯並重啟MVC，或根目錄手動dotnet build src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj（可能自動還原與寫入bin／obj，耗時依環境），再以新對話附上兩張產品照片要求整理資料，確認不只回表單。未改JS、DB schema及Parallel，不需bundle或Migration。此修正完成圖文草稿路徑，不宣稱自動建商品與畫布儲存已完成。
+
+## 2026-12-08 觀測頁補回缺口排除與重比對，修正父層分類
+
+前次移除審核表單時一併移掉了缺口處理入口。Knowledge每筆缺口現在提供「重新比對」「排除此項」（只給CanUpdate）；只有隱藏識別欄位，沒有審核、替代功能或規則編輯。沿Coker.AiManagement.UpdateKnowledgeGap及既有postKnowledgeForm取得新防偽token，不直接fetch、不繞過共用元件。Controller沿CanReview、目前站台／本人、Token與防偽驗證；status與update統一補featureName／featureKey，讓自動重分類後標題與隱藏分類一致。
+
+Knowledge.js共用apply處理按鈕回應與輪詢；操作中停用本筆按鈕、不採用舊輪詢，保存成功toast、排除原位移至歷史，不跳頁。409讀取最新狀態供再操作，不自動覆寫新版本；pagehide終止所有請求。IgnoreOwnGap保留歷史原因並標dismissed，背景ShouldRecheck不重新排入，不更動部署認知、網站設定或其他人的需求。
+
+圖中剩餘缺口仍綁ProductManagement父層，原分類器只重配unclassified，因而沒有用到ProductList來源。NeedsFeatureMatch改按候選定義Parent關係辨識真正父層，父層與未分類都重配到有Action的操作頁或獨立Detailed診斷能力；不是硬編商品關鍵字，也不誤改cart.visibility這類無畫面但有規則的能力。來源已移除的身份不任意重配。現存父層engineering缺口會在同步時重新排比對，即使父層定義本身未改。真正缺少描述仍留工程缺口，不強制結案。
+
+BackofficeSandboxAssistantEngineChecks沿原executor補父層／葉節點／獨立診斷／已刪來源的匹配邊界、父層候選拒絕、父層舊缺口重排，以及正式隔離記憶儲存排除後同步仍dismissed／保留歷史原因／其他操作者不能排除；原舊worker token不能覆寫的斷言保留。清單沿engine-lifecycle與內部人工觀測頁驗收更新ID不變。
+
+只靜態閱讀、JS語法、JSON與diff檢查；未build/test/模型/HTTP/SQL/bundle，不宣稱實際點擊或模型重分類已通過。使用者VS重新編譯重啟MVC，於src/EtheriT.Coker.Web.MVC手動npm run create-bundles（既有license前置及yarn && gulp buildDev，可能下載套件、改lock、大量產物及監看，耗時依環境）。無Migration。手動驗證排除移至歷史、重整後仍排除、重比對可更新父層分類、無更新權不能操作、錯誤不跳頁。
+
+## 2026-12-08 系統認知還原為觀測頁，移除人為版本核准
+
+本節取代先前「版本複核／人工結案」設計。Knowledge只呈現AI已了解的功能用途、操作來源、可回答範圍與具體描述缺口；移除啟用認知、替代功能、維護備註、確認版本與逐項檢測免責文字。功能檢測仍由原診斷頁負責，觀測頁不把來源盤點當成實際操作證明。既有網站及使用者AI設定／權限不變。
+
+AssistantKnowledgeRegistry.Active／Current／Blocker採目前部署定義與依賴，DB觀測快取不再作為核准開關。來源刪除與依賴循環仍阻擋，權限與版本上限仍由AssistantEngine.Available／Filter及業務API逐次檢查；不是把來源知識當作授權。Synchronize遷移舊review／suspended／Replacement／自動說明為目前來源觀測，透過既有DB記憶修訂保留歷史；相同來源不新增能力修訂。保留啟動／每日背景整理，Active不掃Repository、不每次對話重建索引，來源分析仍為部署資源Lazy索引。
+
+舊缺口依主題與來源版本自動排入既有耐久佇列，不需人按確認。完成來源比對：covered且有足夠可引用依據自動resolved，真正不足為engineering；認知結案不增工具／業務操作。未分類歷史先由模型對應已存在Key，拒絕虛構功能，再對照其實際流程；舊AI草稿不當人工需求。只因概述不完整不能新增無主題假缺口。新回報按站台／本人／功能／主題穩定去重，不以整個部署版本建立新key；舊資料不刪，來源變更自動重比對，已忽略／正在處理不覆寫。同來源工程結果不反覆排程，服務失敗至少五分鐘後才允許在後續整理重排。工作保留token租約及同站本人隔離。
+
+AssistantKnowledgeWorking整理完成立即排Scan，原每分鐘回收排程仍在。Knowledge GET只安排既有Scan、不在讀頁面時執行全系統Synchronize或爬碼；手動重新整理認知仍排背景工作。舊ReviewKnowledge POST保留授權與防偽後回410，舊人工complete／engineering命令不可重新建立審核流程。未對外寄通知或建立外部工單。
+
+Knowledge.js沿Coker.AiManagement.KnowledgeGapStatus輪詢本站本人已列出的工作；結果原位更新，resolved移至已處理紀錄，textContent輸出、不跳頁，不提供規則填表。畫面仍引用Knowledge.min.js；來源分析器新增DescriptionGaps給模型及畫面共用，不在View寫死商品缺口。未改模型供應商或DB schema。
+
+BackofficeSandboxAssistantEngineChecks沿原sandbox/assistant-engine移除過時的手動核准斷言，新增live定義自動採用、舊旗標遷移、來源移除／循環依賴、實際儲存的舊審核佇列自動遷移、同來源不重排與未分類匹配拒絕虛構Key。既有網站版本、父層開關、角色檢視／新增權及資料隔離斷言保留。backoffice-cases.json沿engine-lifecycle重寫步驟與預期，觀測頁驗收維持內部人工案例，不加空executor或通過數。
+
+本輪僅靜態閱讀、引用、JSON唯一ID、JavaScript語法與diff檢查；未build/test/restore/bundle/HTTP/模型/SQL，不能宣稱自動排程或模型結果已通過。使用者在VS編譯重啟MVC，並於src/EtheriT.Coker.Web.MVC執行npm run create-bundles；實際會先處理DevExtreme license，主流程yarn && gulp buildDev，可能下載套件、改lock、生成大量資產並持續監看，耗時依環境。無Migration。驗收頁面不再有審核表單，背景自動處理舊缺口、完成後移入歷史，聊天仍按當前站台／角色權限運作。
+
+## 2026-12-08 比對仍列工程補充：舊草稿與來源範圍
+
+確認目前商品分析僅列主要路徑且Limits概括動態規格／價格／圖片未展開；背景比對又將舊AI建議作confirmedNote傳入，容易擴大一般新增流程需求。AssistantGapVerification.OperatorContext排除既有AI建議前綴草稿（不刪資料），真正人工說明以operatorContext保留。提示分一般新增主要路徑與明確要求的細部限制，不能因全部業務分支未展開就認定一般流程不存在，也不強制covered。
+
+BackofficeWorkflowCatalog根據現有來源標記補入規格價格庫存傳遞、站台價格選填與無庫存管理時null儲存規則；規格template required標Conditional，不再呈現成永遠必填。各描述僅在對應標記存在時加入，保留無法解析來源與未展開圖片限制的真實邊界，來源版本升v2。加來源片段供工程追溯。來源變更須依既有認知版本審核流程複核，不自動啟用。
+
+比對結果遇needs-review／definition-changed／not-indexed改待複核功能版本，不列工程缺描述；畫面增加對應功能狀態錨點，由使用者主動查看。來源真正缺少、模型判定未涵蓋仍保留工程補充，不掩蓋。更新舊紀錄需重新比對，不宣稱已完成任何實際新增操作。
+
+BackofficeSandboxWorkflowChecks沿product-workflow加入真實打包來源規格／價格／庫存與獨立template欄位回歸；AssistantEngine沿既有executor加入舊草稿排除／人工文字保留。清單維持原ID。僅靜態閱讀、JSON與diff檢查，未build/test/模型/HTTP/SQL；此次未改JS或schema，不需bundle或Migration。使用者重新編譯重啟MVC、更新認知後先複核商品列表新版本，再重新比對需求；實際模型判定仍需驗證。
+
+## 2026-12-08 認知需求改為人工確認與工程描述補充
+
+Knowledge待辦移除產生建議／捨棄草稿操作，改由重新比對需求啟動既有耐久背景工作。AssistantGapVerification回傳契約改成outcome（covered／engineering）與150字摘要；來源具備且無阻擋才可待確認已涵蓋，模型不能直接宣告verified或結案。已涵蓋呈現固定白話確認句；不足描述交工程師補充，不泛列下一步、不請操作人員爬JS或整理規則。既有失敗安全分類及背景租約／版本衝突保留。
+
+Registry新增ConfirmOwnGap：僅允許待確認的狀態、同站本人、合法key／Token；結案再核對部署定義＋來源流程指紋及當前阻擋狀態，來源變更須重比對。人工完成使用human-confirmed，與既有自動resolved及操作測試verified區別；不新增工具能力。判斷不符合或缺描述可確認列內部engineering工作，保留需求、工程缺口、關聯功能及版本。不是外部工單／通知，不假稱自動轉交人員。工程補齊後按重新比對再送確認。沒有新增資料表，沿既有DB記憶JSON與修訂，舊待補資料重新比對才取得新結果。
+
+Knowledge.cshtml將分類／摘要及選填補充收合，提供可展開的已辨識流程（不呈現來源路徑），依狀態顯示確認結案或工程待補按鈕。Knowledge.js沿Coker.AiManagement既有請求，無頁面跳轉，儲存toast、輪詢更新按鈕；修改內容後不准用舊分析結案。仍引用Knowledge.min.js，不手改generated資產。
+
+BackofficeSandboxAssistantEngineChecks沿sandbox/assistant-engine增加有效／非法模型判斷，以及真實隔離記憶儲存的人工結案、來源過期／併發／跨站拒絕與工程待補轉換，清單沿原engine-lifecycle。只靜態閱讀、JSON／JS語法及diff檢查；未build/test/模型/HTTP/DB寫入，未執行新增斷言。使用者手動編譯重啟MVC並在MVC目錄執行npm run create-bundles（實際precreate-bundles處理license，主流程yarn && gulp buildDev；可能下載套件、變更lock及大量產物並監看，耗時依環境），之後重測確認。無Migration。
+
+## 2026-12-08 需求建議接入已掃描來源認知
+
+SuggestKnowledgeGap原只提供key/name，且提示固定要求需要補充，故商品已有來源流程仍要求人工列欄位。現在按已保存的FeatureKey讀取認知狀態／阻擋原因，AssistantGapSuggestions.Input附BackofficeWorkflowCatalog.AiEvidence（與驗證使用相同來源投影），含部署指紋、步驟、欄位、服務限制、分析範圍與非執行證明。只為合法目前關聯功能提供來源，不自動猜分類借用來源；改分類後提示先確認分類再重生建議。模型提示分已知／尚缺／下一步，優先現行來源、辨識舊AI備註，不要求人工重整已知JS/API。固定「詳細規則仍需確認」改依當前鏈結狀態說明。草稿仍須確認，不能授權或自動結案。
+
+BackofficeSandboxAssistantEngineChecks沿原executor新增實際商品來源輸入及未分類／非法分類隔離斷言；清單沿AiManagement.Knowledge.engine-lifecycle維護。只做靜態閱讀、JSON及diff檢查；未build/test/模型呼叫/bundle/DB寫入。重新編譯並重啟MVC後，於已關聯商品列表的待辦重按產生AI建議，確認具體列出已有流程／必填規則，缺漏限來源尚未展開項，不擴張行銷搜尋需求；模型輸出仍需實測，不宣稱已通過。此次無JS或schema變更，不需bundle／Migration。
+
+## 2026-12-08 補齊需求分類階段的契約回歸
+
+最新保存結果（2026-12-08 11:04 UTC+8）已執行前次修正，失敗移至planning斷言。追查CanvasAiIntent發現RuntimeContext情境先呼叫獨立intent分類，既有fixture將其捕捉但前次僅排除UiMessageReview，因此誤當plan；不是模型或連線問題。
+
+BackofficeSandboxAiPlannerChecks依實際context辨識三階段：plan須有Scope，intent須有InitializerTargets及SelectedAncestors，ui-review沿UiMessageReview。每次呼叫必須恰落一個階段，各階段都須有覆蓋；intent核對多語分類及禁止操作契約、真實owner與祖先結構，且不含HTML、核定計畫、來源知識與重試回饋。LastPlanContext／LastPlanSystem同步只取plan，保留原規劃與語言審查安全斷言。沿provider-contracts既有executor更新清單，不略過失敗。
+
+只靜態檢查來源、JSON及diff；未執行build／test／bundle／Migration，不能宣稱執行通過。正式服務未修改。使用者編譯並重啟MVC後按「複測未通過項目」驗證；此次無前端資產或資料庫變更。
+
+## 2026-12-08 畫布規劃與回覆語言審查測試分流
+
+唯讀讀取最新本站檢測結果，provider-contracts最後失敗定位AiCanvasPlannerChecks末尾systems.All斷言，不是上游連線或新的背景中斷；該輪已跑完57頁。fixture捕捉所有模型請求，末尾卻要求每次含user's language與ValidationFeedback，混入LocalizePlanMessage的專用ui-review。正式程式明確在ui-review排除規劃／重試指令，原斷言與這項安全設計相反。
+
+只修改Diagnostics/BackofficeSandboxAiPlannerChecks.cs：先確認systems/context成對且非空，再按UiMessageReview分階段。規劃／重新規劃保留原跨語言與ValidationFeedback契約；語言審查新增獨立斷言，必須FINAL UI LANGUAGE PASS／Do not return operations，Html=null、History空、無ValidationFeedback／ResourceKnowledge／RejectedProposal，ApprovedPlan只保留摘要／動作metadata，html及styles/textStyles為空。不刪除檢測或放寬正式畫布修改防護。backoffice-cases.json沿SystemManagement.AiSettings.provider-contracts（原executor）補同一回歸規格。
+
+此次不改正式生成流程、供應商、模型、DB或前端。只做靜態閱讀、最新錯誤比對、JSON及diff檢查，未build、test、bundle、模型、SQL或HTTP操作。使用者於Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"（可能還原套件並寫bin/obj，耗時依環境），重啟後可按複測未通過項目驗證此案例；無bundle／Migration。未執行斷言，不宣稱已通過。
+
+## 2026-12-08 Windows結果替換被拒絕的實際回歸
+
+唯讀讀取本站新結果Errors，已取得SystemDiagnostics.Backoffice.background-storage的實際UnauthorizedAccessException：FileSystem.MoveFile／BackofficeResultStore.SaveAsync，在DiagnosticsBackgroundRegression保留舊快照reader時重現。先前只有Read|Delete加Move(overwrite)不足以支援這個Windows情境；此節修正該實際保存失敗，不清空或修改既有結果。
+
+BackofficeResultStore.OpenSnapshot維持FileAccess.Read，分享改ReadWrite|Delete；不給reader寫入權。PublishSnapshot對既有目的檔採File.Replace(temporary,path,null)，首次則File.Move，不用Delete後Move、不略過錯誤、不改資料夾權限。仍是同目錄暫存檔與完整JSON原子發佈，保存失敗仍由背景工作中止並留內部原因，避免偽裝成功。
+
+DiagnosticsBackgroundSandboxChecks保留可重現的開啟reader→正式SaveAsync→讀舊完整快照／新完整快照斷言，另確認reader不可寫。backoffice-cases.json沿原background-storage／sandbox/diagnostics-background維護回歸要求，未新增空測試。此輪未執行測試，不能宣稱Windows修正已在使用者環境驗證通過；需重跑同一案例確認。
+
+僅靜態讀取既有錯誤紀錄、來源／直接引用、JSON及diff檢查；未build、restore、test、bundle、SQL或HTTP寫入。使用者於Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"（可能還原套件並寫bin/obj，耗時依環境），重啟後重新檢測。無JS與schema變更，不需bundle或Migration。
+
+## 2026-12-08 兩項斷言失敗與背景中斷診斷
+
+唯讀檢查本站49本人1的App_Data/BackofficeDiagnostics/49-1.json，定位兩筆實際Errors：authorized-system-context的Instructions斷言失敗，以及source-inventory的文章／標籤／目錄鏈結斷言失敗。舊結果未保存整批中斷例外，因此不能以這兩筆直接判定18/57中斷原因，未修改或清除該結果檔。
+
+BackofficeSandboxAssistantSystemChecks原用未跳脫中文比對JsonSerializer輸出的JSON，造成文字編碼誤判；改為核對提示確實附上完整序列化context，並解析JSON驗證店家介紹，保留權限／未讀取資料／來源不洩漏斷言。BackofficeSourceInventory原讓服務／DTO扇出先耗盡每頁48份限制，唯讀追蹤可見文章缺Article/AddUp請求來源，雖然Article服務存在；改按來源類型優先處理View→頁面JS→Coker請求→API→Service→DTO，不增加上限或移除鏈結斷言。再以唯讀來源追蹤可定位文章／標籤／目錄的新增請求與服務；這不是編譯後執行器通過。BackofficeSandboxWorkflowChecks失敗資訊補功能及API／service旗標，只保存在內部Errors。
+
+另在BackofficeResultStore找到Windows讀寫競態風險：Load原File.ReadAllTextAsync的讀取分享方式可能擋住Save的File.Move覆蓋，頁面輪詢同時保存就可能中斷整批。改成FileStream讀取允許Read|Delete，JSON從固定舊handle讀到完整快照，新查詢讀新版，仍使用既有暫存檔原子替換。這是獨立可重現的原始碼問題，但缺舊例外，不能宣稱就是本次中斷根因。
+
+DiagnosticsBackgroundJob將頁面runner層的非取消例外轉成該頁BasicFailed與CasesSkipped，保留內部錯誤後繼續下一頁；不將未跑操作標通過。權限及範圍檢查仍在外層每頁執行，未放寬；取消、逾時、計畫不一致與保存失敗仍中止。DiagnosticsWork新增內部FailureStage／FailurePage／InternalError，記錄下次中斷的精確位置，Status API沿既有明確投影不回傳這些欄位。對外訊息只區分權限無法確認、計畫、保存與瀏覽器環境，不露原始碼或例外。
+
+DiagnosticsBackgroundSandboxChecks沿既有sandbox/diagnostics-background新增正式FailedPage轉換、不可修改原計畫／不可外洩錯誤、內部中斷資訊保存，以及在獨立暫存目錄持有正式OpenSnapshot讀取handle時原子替換的回歸斷言。backoffice-cases.json維護原authorized-system-context／source-inventory／background-storage案例，未新增文字空案例或修改客戶資料。
+
+僅做靜態閱讀、唯讀檢測錯誤／來源追蹤、JSON與diff檢查；未build、test、bundle、HTTP或SQL寫入，未執行新增斷言。請使用者在Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"（可能還原套件與產生bin/obj，耗時依環境），重啟後重新檢測。此次不需bundle或Migration。若仍中斷，新的內部階段與例外可進一步定位，舊通用訊息無法回推。
+
+## 2026-12-08 全後台來源初始化與文章／標籤／目錄鏈結
+
+本節擴充先前僅ProductList的適配器：BackofficeSourceInventory依整份嵌入檢測清單（本次63頁）及NavigationProvider部署選單入口初始化來源索引，非測試登錄的選單也做有界盤點；仍保留原功能檢測「尚未登錄」提醒，不能用來源索引取代案例。Shared workflow.For先用既有商品專用分析，再用共用盤點，不逐功能增加人工映射。Synchronize啟動／每日／手動更新先觸發全部索引；第一次讀盤點頁也會初始化，同一部署Lazy快取，編譯部署後由新的來源重建，不在每次對話掃Repository。
+
+MVC csproj封裝Controllers、Views、來源JS、Services、Application與Shared的C#及共用分析器。排除min/vendor/devextreme、Grapes大包與bin/obj；單檔512KB、每頁48份來源上限。一般部署也能盤點，不要求Repository存在；來源路徑只由部署資源索引／檢測清單／程式中的固定連結建立，不接收使用者或模型路徑。讀View script/Partial與慣例腳本，追Coker模組、JS靜態API網址、DevExtreme View的Load/Insert/UpdateUrl、API注入的Service與DTO名稱，連到Application／Shared；API／Service優先避免DTO數量淹沒主鏈。這是靜態、模式式索引，不能承諾動態URL／反射／委派或所有業務分支都已解析。
+
+欄位解析包含HTML placeholder／aria-label／附近中文label、required／maxlength、disabled與Razor條件，另讀DevExtreme AddFor Caption。沒有required宣告只表示未擷取到，不表示可空白；服務的中文Message／Error是可能的條件訊息，尚未逐按鈕定位，不可當所有操作共同規則。這次沒有改文章／標籤／目錄原有保存邏輯。盤點保留API與Service鏈結內部證據，頁面只顯示功能名、來源數／狀態、欄位與規則數，不顯示原始碼路徑、CaseId、方法名或內部識別。
+
+Views/SystemDiagnostics/Backoffice新增來源初始化盤點卡，開始測試前即能查看，依Model.Pages的目前站台版本／功能篩選，不用平台身分擴大本站適用功能。_BackofficeResults對所有功能顯示對應來源資訊，不再硬編商品標題。已連結與待補追蹤是來源覆蓋狀態，非通過數；缺檔、過大或分析上限保留提醒。既有ScopeStamp／SourceVersions機制延伸到各功能，舊來源結果不能冒充新版結果。
+
+AI knowledge.lookup在工具重新驗權後取得所選功能來源；不是只在商品頁放來源。一般上下文只放目前有權功能頁來源，避免一次將全後台塞進模型；待補需求背景驗證用各workflow自己的PageId讀同站本人歷史，不沿用ProductList固定ID。來源分析與操作能力契約分開，這次沒有把所有功能來源版本硬加到操作契約來一律停用既有工具；原商品來源契約保留，來源指紋持續影響檢測證據版本。來源盤點不授權新操作、不發布模型規則、不把完整後台當作已實測。
+
+新增sandbox/workflow-inventory，綁SystemDiagnostics.Backoffice.source-inventory：實際讀整份部署清單並核對所有頁都有來源盤點，文章Article/AddUp→ArticleAppService.AddUp、標籤Tag/TagAddUp→TagAppService.TagAddUp、目錄Directory/AddUp→DirectoryAppService.AddUp必須有請求與服務鏈結；通用欄位限制／動態性、不支援名稱不可當路徑亦有斷言。已登錄executor但尚未執行，不列通過。文章／標籤／目錄與系統認知原案例只維護來源及人工驗收，沒有新增空案例沖銷缺口。
+
+修改／新增：Diagnostics/BackofficeSourceInventory.cs（共用盤點）、BackofficeWorkflowCatalog.cs（全功能For與有界AI evidence）、BackofficeSandboxWorkflowChecks.cs與BackofficeSandboxChecks.cs（executor）、backoffice-cases.json（案例與來源）；MVC csproj（部署來源資源）；Views/SystemDiagnostics/Backoffice.cshtml與_BackofficeResults.cshtml（來源覆蓋）；Services/Ai/AssistantKnowledgeRegistry.cs（初始化觸發）、AssistantEngine.cs（選定功能lookup）、AssistantGapVerification.cs（功能歷史與文案泛化）。保留其他既有修改，不清DB、不產生Migration、不自動執行全功能測試。
+
+僅靜態來源／直接引用、C#字串跳脫、JSON／唯一Id／來源與diff檢查。沒有build、restore、test、bundle、模型、SQL、HTTP或瀏覽器驗收，無法宣稱63頁全部鏈結或已可交付測試通過。使用者於Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"重新封裝來源，可能還原依賴、增大部署資源及寫bin/obj，首次初始化可能較久，耗時依專案而定。無JS與schema變更，本次不需bundle或Migration。重啟先看來源初始化卡再跑後台功能檢測，包含全功能來源初始化案例，最後更新功能認知並對文章／標籤／目錄需求重送驗。
+
+## 2026-12-08 商品新增來源流程、規則與檢測證據共用
+
+本輪完成商品新增這一條流程的來源分析器，不宣稱全後台通用掃描。BackofficeWorkflowCatalog透過MVC csproj封裝目前View、頁面JS、Coker Product請求、API、ProdAddUpDto、ProductAppService及分析器本身的原始碼，部署後不需要Repository或任意讀檔。以既定程式模式辨識開空白新增表單→畫面validity→Coker請求→API→商品服務→媒體後續階段；從原始HTML屬性擷取中文placeholder／aria-label、required、maxlength與動態／disabled條件，從服務guard擷取拒絕訊息。完整來源及已實作測試定義一起算SHA256，來源移除／模式變更不沿用舊完整宣告。這是有界靜態辨識，不執行程式、不遍歷任意目錄、不接收模型給定路徑。
+
+_View BackofficeResults在商品列表顯示易懂的操作步驟、畫面欄位宣告、服務限制及分析範圍，不露原始碼路徑、CaseId或內部識別。可取得名稱必填／150字、簡介必填／3000字；這是畫面宣告，不能混作後端強制或所有動態條件。價格選填、動態規格、媒體限制及其他服務分支明示尚未完整展開。流程提到媒體是商品儲存後另一階段，不假裝商品服務成功就是全部操作成功。
+
+既有backoffice-cases仍是唯一檢測清單，分析器讀取真正綁定executor的商品案例步驟／預期，不另建人工維護規則表。新增sandbox/product-workflow與ProductManagement.ProductList.source-workflow，實際斷言部署來源鏈結、required／maxlength、服務guard、商品核心executor，以及缺來源／欄位長度變更／不支援功能的結果。BackofficeTestCatalog.ScopeStamp納入來源指紋，BackofficeResultStore保存SourceVersions；舊結果缺來源版本或來源不同不採為新版證據。此結果仍為原本私有站台本人檔案，不另落規格或偏好JSON。
+
+AssistantGapVerification接同一份來源流程、規則、部分可追溯片段及商品核心／規格檢測步驟；讀取本站本人歷史只投影時間、case標題／狀態，同來源且case executor／steps／expected一致才附上。不把歷史當作目前站台設定重新測過，不傳歷史Errors／原始堆疊或其他人資料。找到主要鏈結後可給具體依據並進待人工驗證，仍不自認已完成；沒有需求專屬實測就不標verified。一般聊天的SystemAiKnowledge／AssistantEngine也只對目前可用ProductList加入同一份有界來源資料，維持權限與站台篩選。來源／分析器變動納入ProductList認知指紋，需更新功能認知並對新版本複核；不因掃描而自動核准操作。
+
+修改Diagnostics/BackofficeWorkflowCatalog.cs、BackofficeSandboxWorkflowChecks.cs、BackofficeSandboxChecks.cs、BackofficeTestCatalog.cs、BackofficeResultStore.cs、backoffice-cases.json；MVC csproj與Views/SystemDiagnostics/_BackofficeResults.cshtml；Services/Ai/AssistantCapabilityCatalog.cs、AssistantGapVerification.cs、AssistantEngine.cs、SystemAiKnowledge.cs。只有掃描與證據串接，不改商品原有UI、API或資料保存規則，不自動執行檢測，不在客戶DB新增後刪除。
+
+僅來源／直接引用、JSON／唯一Id與diff靜態檢查；未build、test、bundle、模型、SQL／HTTP或瀏覽器驗收。需使用者於Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"（可能還原套件與寫bin/obj，耗時依環境），以將當前來源封裝並重啟。不需本次bundle或Migration。由使用者在檢測頁執行商品相關檢測、查看流程後，再更新功能認知／複核並將原需求送驗；來源掃描成功不列為商品完整功能通過。
+
+## 2026-12-08 背景驗證失敗：本機JSON契約與摘要換行
+
+截圖只能證明背景工作已執行並保存failed，舊程式把設定、連線、逾時、上游狀態及格式例外全部改成同一訊息，無法由既有failed紀錄還原根因。源碼發現兩個缺陷：AssistantModelTransport在self路徑丟失structured旗標，Parallel AiChatRequest.JsonOutput又有JsonIgnore，Ollama一般聊天未啟用format=json；AssistantGapVerification.Parse拒絕包含正常換行的合法摘要。
+
+MVC AssistantModelTransport傳jsonOutput=structured，結構請求要求成功回應的X-Assistant-Json-Contract=1，否則回明確json-contract原因，不假裝舊Gateway已支援。Parallel.Core/Models/AiChatRequest.cs只開放布林JsonOutput選格式，OutputSchema、ContextWindowTokens、MaxOutputTokens仍JsonIgnore；Gateway/Controllers/AiController.cs對一般JSON請求回契約標頭，沿既有OllamaProvider將JsonOutput映射format=json，不改預設模型與資源配置、驗權或圖片／畫布限制。這兩個Parallel原始碼檔也須重新編譯啟動。
+
+AssistantGapVerification允許摘要字串的換行／Tab，其餘控制字元、350字上限、重複／額外JSON欄位仍拒絕。失敗依階段／狀態碼分開保存可讀訊息：Gateway需更新、設定、授權、限流、逾時、連線、上游拒絕、JSON封裝或摘要格式、無效scope及認知比對。只記safe stage/code，不記APIKey、原始例外、模型全文或請求內容。狀態仍failed，不自動重送；舊失敗資訊不足無法反推，更新後需由使用者再次送驗。
+
+Diagnostics/BackofficeSandboxAssistantEngineChecks沿sandbox/assistant-engine補正常換行摘要及安全原因區分，backoffice-cases.json維護原ID與executor及structured契約／舊Gateway／錯誤／非結構聊天／畫布不擴權人工情境。未執行斷言、Gateway/Ollama或SQL／HTTP驗收，不能宣稱實際根因已定位或模型已通過。
+
+只做靜態閱讀、JSON與diff檢查；未build、restore、test、bundle、呼叫模型或操作DB。此次無JS與schema變更，不需bundle或Migration。使用者於MVC Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"；於D:/Ai整合/Parallel手動dotnet build "src/Parallel.Gateway/Parallel.Gateway.csproj"。兩者可能還原套件與寫bin/obj，耗時依環境，需重啟MVC與Gateway後對該筆重新確認送驗。
+
+## 2026-12-07 人工確認後自動AI驗證與需求背景
+
+Knowledge頁移除處理狀態選單，改唯讀與結果文字。保存／重試按「確認並送交AI驗證」，同一AJAX介面保存確認時間、確認Id，固定queued；client status不再決定結果。允許明確ignore指令，忽略停止採用需求並以Token使舊worker失效。舊版手動狀態仍可讀，但沒有確認時間的紀錄不加入助理背景；沿既有JSON增加選填欄位，不改Entity／schema，不需Migration。
+
+AssistantGapVerification以IAiMemoryStore的本站本人需求為持久outbox；請求後排scan，Hangfire每分鐘補掃20筆queued或逾五分鐘verifying，處理前CAS claim→verifying，兩分鐘模型逾時。服務重啟／排程enqueue失敗可由queued恢復；同版重複worker不重複開始，舊結果CAS不能覆蓋新確認／忽略。來源指紋於完成前比對。失敗標failed可人工重新送驗，不自動宣稱成功。Job參數只有site/person/key/confirmation，金鑰不進queue；WebsiteAiSettingsService新增內部GetForWebsiteAsync供伺服器scope讀設定，仍由HTTP GetAsync驗目前站台。
+
+AI取得確認摘要／備註、選定功能的部署用途／關係、詳細來源旗標、認知狀態與阻擋原因；JSON只准summary，狀態由伺服器決定。沒有可核對詳細規則或功能阻擋→needs-input（待補充），有詳細規則仍未跑需求對應的HTTP／瀏覽器或業務檢測→needs-manual（待人工驗證），模型／格式失敗→failed。此輪不允許AI自稱passed，不產生新的可執行規則或實作未知欄位工具；verified保留供未來真正證據流程，沒有走形式上驗證就變完成。背景不假設HTTP登入，不讀商品／文章／訂單等客戶業務內容；只檢查scope帳號／站台有效，沒有把該分析當成目前操作者操作授權。實際工具仍由AssistantEngine每次完整驗權。
+
+新增KnowledgeGapStatus GET沿Knowledge維護權與本站本人。前端Coker共用元件查詢，四秒輪詢只改狀態／結果／版本，不改手動輸入；使用confirmationId識別同一次提交，其他分頁重送版本不同時不自動進位Token。隱藏頁暫停、完成停止、離頁取消，保持原地操作。確認後AssistantEngine Context與routing會取得本站本人最多五筆、目前可用功能的已確認需求摘要與驗證狀態；排除忽略與未確認舊紀錄，不帶其他人資料或完整備註。提示明確區別需求與系統規則，不增加任何權限或能力。
+
+修改Services/Ai/AssistantKnowledgeRegistry.cs、AssistantGapVerification.cs、WebsiteAiSettingsService.cs、SystemAiKnowledge.cs、AssistantEngine.cs；Controllers/AiManagementController.cs、Controllers/api/AssistantChatController.cs；Middleware/AuthenticationMiddleware.cs、Program.cs、Startup/RecurringJobInitializationService.cs；Views/AiManagement/Knowledge.cshtml及CokerCore/AiManagement.js、AiManagement/Knowledge.js。沿Diagnostics/BackofficeSandboxAssistantEngineChecks與sandbox/assistant-engine補queued強制、新確認Token、私有背景／忽略排除、舊worker不能覆寫與模型不可自認passed斷言；backoffice-cases.json沿原Id與executor補背景工作、排程、輪詢及權限／站台／故障人工驗收。
+
+尚未執行斷言、Hangfire、模型、SQL、HTTP或瀏覽器驗證。僅靜態、JS語法、JSON／唯一ID與diff檢查，不聲稱工作已在使用者環境跑過。需使用者於Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"（可能還原套件及產生bin/obj），MVC目錄手動npm run create-bundles（授權檢查、yarn && gulp buildDev，可能下載依賴、改lock、重建資產與監看），耗時依環境。重啟後確認Hangfire Server運作，再強制重新整理送驗；無Migration或清空資料。
+
+## 2026-12-07 已確認防偽失敗：送出前更新Token
+
+使用者回應已明確code=antiforgery_failed，確認由框架防偽驗證拒絕，尚未執行Action。尚不能由截圖區分Cookie被其他頁替換、登入身分變動、過期頁面或其他因素，不宣稱已定位到特定Cookie根因。本次Coker共用請求每次送出前先向目前MVC登入身分取得配對Token，避免持續沿用舊頁Token。
+
+Controllers/AiManagementController新增KnowledgeFormToken GET，沿平台管理者、Knowledge檢視／編輯權及目前網站檢查，使用IAntiforgery.GetAndStoreTokens產生由框架驗證的Token及欄位／Header名稱，沿Controller NoStore回應；不讀寫待辦或業務資料。Middleware明確映射到Knowledge權限。CokerCore/AiManagement.js統一postKnowledgeForm兩階段，Token GET成功且網站一致才送一次原業務POST；請求副本取代表單Token並以同一新Token設Header，其他欄位、站台Header與頁面表單不改，不儲存Token或自動重送。Deferred保留done／fail／always／abort契約，離頁可中止目前階段。Token取得失敗不送業務請求。
+
+仍保留ValidateAntiForgeryToken、權限、防偽錯誤JSON、目前站台／本人及待辦並行Token；新防偽Token不是取得授權或覆蓋新資料的途徑。前端兩個POST timeout原值保留，Token階段15秒上限。Diagnostics沿現有路由斷言補KnowledgeFormToken，backoffice-cases.json補Token端點驗權與no-store、舊Token恢復、取消／錯誤停止、只送一次及409不可繞過人工規格。未執行HTTP／Cookie／模型／SQL驗收。
+
+只做靜態來源、JS語法、JSON及diff檢查，未build、test、bundle或操作DB。需使用者在Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"（可能還原套件並產生bin/obj）；MVC目錄手動npm run create-bundles（授權檢查、yarn && gulp buildDev，可能下載套件、更新lock、重建資產及監看），耗時依環境。重啟後強制重新整理驗收同筆原地儲存。不需Migration。
+
+## 2026-12-07 空白400的安全識別
+
+使用者已確認空白Response及表單包含AntiforgeryField／網站49／Key／Token／分類／摘要／狀態／備註。僅憑這些仍無法證明Cookie、Token身分及驗證結果，不能認定根因已修復。新增Services/Ai/KnowledgeAntiforgeryResultFilter.cs，只以框架IAntiforgeryValidationFailedResult判斷確定防偽失敗，仍維持400並回安全JSON code=antiforgery_failed。IAlwaysRunResultFilter可處理授權階段短路結果，普通BadRequest不改。不記錄或顯示Token、Cookie或原始例外，不移除／略過ValidateAntiForgeryToken。
+
+Controllers/AiManagementController.cs僅SuggestKnowledgeGap／UpdateKnowledgeGap掛TypeFilter，不影響其他端點。確定防偽拒絕時記錄不含敏感內容的端點警告，以利檢查本機Visual Studio輸出。Diagnostics/BackofficeSandboxAssistantEngineChecks沿sandbox/assistant-engine新增真實框架防偽失敗與普通400的Normalize斷言，backoffice-cases.json登錄來源與防偽短路HTTP人工驗收。尚未執行，不代表已確認使用者該筆請求的真實防偽狀態。
+
+只完成來源／框架本機XML API參考、JSON與diff靜態檢查，未build、test、HTTP或DB操作。沒有JS或schema變更，本次不用再bundle或Migration。使用者需於Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"（可能還原套件、寫bin/obj，耗時依環境），重新啟動再驗收。若仍400但無此code，需繼續追蹤實際Action是否進入及其他前置驗證，不把所有400當作防偽。
+
+## 2026-12-07 待辦儲存失敗：表單防偽與錯誤辨識
+
+使用者截圖只呈現AJAX fail的舊通用訊息，尚無Network狀態及回應，不能確定根因或宣稱已修復實際儲存。靜態確認CokerCore/Default.js在共用Bundle載入時擷取x-xsrf-token，Program.cs設定同一HeaderName及AntiforgeryField；認知表單已帶自己的防偽欄位。CokerCore/AiManagement.js針對這兩個表單請求複製共用Header、只移除x-xsrf-token並明確使用application/x-www-form-urlencoded，由表單Token驗證；不更動其他共用Header、站台Header、防偽設定或伺服器限制。
+
+同一元件新增errorMessage，優先使用安全的JSON message/error，區分parsererror（可能回登入／舊版頁面）、逾時及400／401／403／404／409／5xx，保留結果可能已寫入的不確定性，不自動重送、不顯示原始HTML／堆疊或Token。頁面Knowledge.js統一透過該元件顯示建議與儲存錯誤。backoffice-cases.json沿原Knowledge人工規格補舊Header與新表單Token、缺防偽拒絕及各錯誤回應驗收。
+
+只做靜態閱讀、JS語法、JSON及diff檢查；未執行測試、bundle、HTTP儲存或DB操作，仍待使用者提供Network狀態與Response確認實際根因。此次僅修改JS來源與檢測文件，需使用者於MVC目錄手動npm run create-bundles（授權檢查、yarn && gulp buildDev；可能下載相依、改lock及大量資產／啟動監看，耗時依環境）。若上一版Controller尚未編譯，仍需先完成前輪建議的編譯／重啟；本次未自行執行。不需Migration。
+
+## 2026-12-07 待辦儲存不再跳頁
+
+使用者截圖是UpdateKnowledgeGap原先TempData／RedirectToAction導頁的結果；本次將儲存也改為Coker共用請求。wwwroot/js/CokerCore/AiManagement.js新增UpdateKnowledgeGap（共用Header、表單防偽、JSON、30秒逾時），Controllers/AiManagementController.cs該Action回JSON結果／錯誤，不寫TempData或Redirect。平台與修改權、防偽、本站本人及並行Token檢查保留。
+
+Services/Ai/AssistantKnowledgeRegistry.UpdateOwnGap回傳實際memory.WriteAsync成功Token，Controller回傳裁切後摘要／備註、功能名稱與狀態標題。wwwroot/js/AiManagement/Knowledge.js攔截該筆表單submit，成功更新隱藏Token、欄位、summary與草稿狀態，不重建表單／details、不導航／重整／scrollIntoView／focus。連續儲存或生成可直接沿用新版本。失敗保留全部內容，逾時或格式異常不假稱未寫入，不自動重送。其他待辦內容不變。
+
+wwwroot/js/CokerCore/sweet.js增加共用toast，使用Swal文字欄位、top-end、2200ms自動消失、無確認按鈕及returnFocus=false，不鎖住畫面或移動焦點；儲存成功與錯誤使用該元件。先前整頁儲存驗收由本節原地流程取代，其他更新／複核／清除表單未改動。
+
+Diagnostics/BackofficeSandboxAssistantEngineChecks沿既有編輯斷言追加回傳Token等於實際保存的新Token；backoffice-cases.json更新原Knowledge案例與來源，補連續儲存、位置／其他草稿保持、防偽／撤權／跨站／409、失敗／逾時結果不明、重送抑制及純文字通知規格。未執行這些斷言或HTTP／瀏覽器驗收，清單不是通過數。
+
+僅完成來源閱讀、直接引用、JS語法、JSON及diff靜態檢查。未build、test、bundle或操作DB，無schema變更。請使用者於Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"，可能還原套件並寫bin/obj；MVC目錄手動npm run create-bundles，含授權檢查及yarn && gulp buildDev，可能下載相依、改lock、產生大量資產與監看，耗時依環境。重啟並強制重新整理後驗收原地儲存與連續編輯。不需Migration。
+
+## 2026-12-07 Coker 共用請求與原地 AI 建議
+
+本節取代先前建議生成整頁POST回傳流程。新增wwwroot/js/CokerCore/AiManagement.js，Coker.AiManagement.SuggestKnowledgeGap統一管理網址、POST表單序列化、共用Data.Header、JSON回應與130秒前端逾時，bundles.json明確納入CokerCore.min.js；頁面沒有自行ajax或fetch。wwwroot/js/AiManagement/Knowledge.js只負責每筆待辦UI，按鈕改type=button，透過共用元件呼叫，保留防偽表單欄位。View引用既有流程產生的Knowledge.min.js，不直接引用來源。
+
+SuggestKnowledgeGap改為純JSON結果／錯誤，成功核對Key與Token並只回分類摘要備註及伺服器產生的參考說明；權限、防偽、本人站台、生成後再驗權與Token保留，沒有DB寫入。移除過時ViewData草稿與AssistantGapDraft，Knowledge頁不再重新呈現整頁草稿。按鈕只禁用目前表單、15秒後顯示等待提示，成功就地預填並保留處理狀態，失敗保留所有原值。捨棄以記憶體快照還原首次生成前內容、不跳頁；其他待辦與位置不變。離頁中止前端請求，不自動重送模型。確認採用仍走原本需驗權與Token的儲存動作，此次未改儲存為AJAX。
+
+AssistantGapSuggestions提示改白話需要補充／下一步／確認方式，禁止無需求依據的API／資料庫／同步建議及功能Key術語，不照抄舊助理無入口說法。候選分類限實際有Action的頁面入口，入口已登錄不代表欄位規則已驗證。仍採嚴格三欄JSON驗證與人工確認，模型實際文案品質尚未測試，不宣稱已解決幻覺。
+
+維護Controllers/AiManagementController.cs、Services/Ai/AssistantGapSuggestion.cs、Views/AiManagement/Knowledge.cshtml、上述兩個JS與bundles.json。backoffice-cases.json沿原Knowledge人工規格補Coker Header／防偽、同列更新、捲動／其他草稿保持、連點與等待、失敗／登入頁／逾時、Token不匹配、重複生成捨棄與既有儲存；原sandbox/assistant-engine解析斷言保留。未新增未實作的自動通過數。
+
+只靜態檢查來源、JS語法、JSON／唯一ID與diff。未build、test、bundle、呼叫模型或DB。需由使用者在Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"確認C#／Razor，可能還原套件與寫bin/obj。另於src/EtheriT.Coker.Web.MVC手動npm run create-bundles（授權檢查後yarn && gulp buildDev），可能下載相依、更新lock、重建大量資產及啟動監看；兩者耗時依環境，可能較長，本次未執行。不需Migration，完成後重新啟動並強制重新整理頁面驗收。
+
+## 2026-12-07 認知待辦 AI 建議草稿
+
+Knowledge待辦新增產生AI建議→可編輯預填→確認採用並儲存／捨棄。生成依本站設定共用AssistantModelTransport（既有Ollama Gateway及外部供應商），不新增供應商或金鑰。這是Knowledge維護者的明確生成操作，沿平台管理者與Knowledge檢視／編輯權，獨立於匯入開關與聊天使用Execute；不放寬一般聊天權限。傳送前畫面告知摘要／備註會送至本站AI設定服務。只使用已儲存本站本人需求與功能Key／名稱，未儲存手動修改須先存檔，不送聊天、他站、他人內容或程式碼。最多兩分鐘單次請求，無自動重試。
+
+新增Services/Ai/AssistantGapSuggestion.cs：固定三個JSON字串欄位feature／topic／note，候選功能白名單與unclassified、長度／控制字元／深度限制，拒絕重複與額外欄位。草稿備註由伺服器加AI建議待確認前綴。模型不可提交狀態、SQL、URL或工具；分類與建議是推測，功能定義參考由伺服器顯示，不把模型自稱依據當作規則已驗證。沒有讀取商品表單驗證邏輯，不能宣稱新增規則或具備能力。
+
+Controllers/AiManagementController新增SuggestKnowledgeGap：防偽、大小限制、平台／編輯權、網站本人與Token檢查；生成後再查權限、身分及版本。成功只在這次ViewData放草稿，Knowledge顯式指定View名稱以支援POST返回，沒有DB寫入。失敗回原頁可讀提示，原需求不變。Middleware/AuthenticationMiddleware對該命令沿Knowledge權限。Views/AiManagement/Knowledge.cshtml顯示預填與捨棄，狀態保持原值，確認採用仍走既有UpdateOwnGap與並行Token驗證；草稿沒有被自動發布或保存到系統知識。
+
+Diagnostics/BackofficeSandboxAssistantEngineChecks沿sandbox/assistant-engine補實際Parse與命令路由斷言（正常、未知、重複、額外狀態、空白、超長、非JSON及unclassified），backoffice-cases.json維護原ID／executor與新增來源，補供應商／HTTP、失敗與撤權、切站、Token、XSS及確認／捨棄人工規格。未執行隔離斷言、模型請求或瀏覽器驗收。
+
+僅靜態閱讀、直接引用、JSON及Git diff檢查；未build、test、restore、bundle、Migration或DB操作。沒有schema與JS／CSS變更，不需Migration或bundle。請使用者於Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"確認C#／Razor，可能還原套件及產生bin/obj，耗時依環境，重啟後驗收生成與人工確認。
+
+## 2026-12-07 認知待辦與無效紀錄清除
+
+AssistantKnowledgeRegistry判定無效為未分類或無分類，且需求摘要、處理備註均空白。來源功能已移除不視為無效；有內容的未分類也保留。RecordGap不再新建空白未分類，Page與OwnGaps不列該類舊資料。背景Synchronize與有平台／Knowledge修改權的手動清除使用DeleteInvalidGaps，依Id分批500筆刪除無效entry及其revisions；並行Token衝突拒絕，不涉及聊天、商品或其他記憶。這是原始碼實作，Codex未執行資料清除。沿用現有JSON欄位新增選填Note，不需schema或Migration。
+
+Knowledge頁將跨站共用分類數字命名為「系統需求分類統計」，另顯示本站本人最近25筆有效需求，可改功能、摘要100字、狀態（待處理／處理中／待驗證／結案／忽略）與500字備註。只取得本人的scope，不顯示別人的主題或備註；寫入檢查Key、功能白名單、Token及網站本人。結案不代表增加工具或驗證能力，總待辦僅計未結案；重複回報保留人工整理，已結案可重開，處理中狀態保留。功能更新不自動解決有摘要或備註的需求。Controller新增UpdateKnowledgeGap／ClearInvalidKnowledgeGaps，沿Knowledge頁的中介層路由與原平台／編輯權、防偽、站台檢查。
+
+修改：Services/Ai/AssistantKnowledgeRegistry.cs、Controllers/AiManagementController.cs、Middleware/AuthenticationMiddleware.cs、Views/AiManagement/Knowledge.cshtml；Diagnostics/BackofficeSandboxAssistantEngineChecks.cs沿sandbox/assistant-engine補空回報不保存、舊無效entry與修訂刪除、有效／移除功能保留、編輯保存、跨站／舊Token拒絕及重複回報；backoffice-cases.json沿既有案例追加斷言與表單人工規格，並維護本文件。沒有新增空白自動案例。未執行斷言，不宣稱SQL、HTTP或瀏覽器通過。
+
+只做靜態與diff／JSON檢查。未build、test、bundle、Migration或操作DB。使用者可於Repository根目錄手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"確認C#／Razor，可能還原相依與寫bin/obj，耗時依環境。未改JS／CSS來源，不需本次bundle。重啟後在隔離環境驗收清除與編輯；清除屬實際刪除無效紀錄及其修訂，不是僅隱藏。
+
+## 2026-12-07 認知更新／複核誤導向訂單
+
+AuthenticationMiddleware原以RefreshKnowledge／ReviewKnowledge查找獨立選單，找不到時在進Controller前導向第一可見頁面，更新與複核均未執行。新增明確ResolvePermissionAction白名單，只對AiManagement這兩個命令使用Knowledge頁面權限初始化及檢查，不修改實際Action。缺頁面檢視資格回403，不假裝完成後導到訂單；Controller原平台管理者、修改權、防偽與目前站台檢查保留。未放寬未知Action或其他Controller。
+
+沿sandbox/assistant-engine在BackofficeSandboxAssistantEngineChecks新增真實路由解析的斷言並更新backoffice-cases.json。表單與HTTP副作用驗收屬內部人工規格，須確認有效更新返回本站系統認知、背景同步完成後商品列表複核可保存，以及無權、防偽、跨站與舊版本拒絕。商品待複核不等於商品頁不存在；更新不自動核准版本，須在商品列表的「調整狀態與複核」確認此版本並儲存。
+
+只做靜態閱讀、直接引用、JSON與diff檢查；未build、test、bundle、DB或HTTP操作。沒有schema與前端資產變更，不需Migration或bundle。由使用者在Repository根目錄手動執行dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"驗證C#，可能還原套件並寫bin/obj，耗時依環境。
+
+## 2026-12-07 未開放 AI 與權限頁隔離
+
+原始碼確認共用聊天室無條件載入Session，該授權以Welcome/Index重建選單並寫入按站台／本人共用的ThePermission快取，可能覆蓋權限頁的fallback。403本身是正常拒絕，沒有證據顯示它會直接中斷Bootstrap；未連線或操作線上站台，不能宣稱已重現線上所有點擊失效。
+
+Views/Shared/_AssistantChat.cshtml依本次MVC Request的AiAssistant Execute資格才輸出聊天室與資產，未開放站台不再發Session。Controllers/api/AssistantChatController.cs的聊天、設定、偏好與上下文選單查詢，以及Controllers/api/AssistantEngineController.cs的導頁檢查，改用BuildAuthorizedSiteAsync(false)且從回傳選單判斷資格，不改寫頁面權限快取。未放寬父層、功能開放、Execute、View或Edit限制。沒有DB變更，不需Migration。
+
+Diagnostics/BackofficeSandboxAssistantEngineChecks.cs沿sandbox/assistant-engine追加子功能停用及View不可替代Execute的純規則斷言；backoffice-cases.json更新既有engine-lifecycle與PowerManagement.Index.website，後者保留內部人工規格，不計自動通過數。手動在隔離站驗證無AI時網站／角色／成員抽屜、無修改權限制，以及有AI時並行Session與GetPermission仍回目前頁面權限；包含缺少Referer的fallback。這些不等於瀏覽器或SQL驗證通過。
+
+本次只做來源／直接引用、JSON與diff靜態檢查，未build、test、bundle、Migration或線上操作。建議手動於Repository根目錄執行dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"驗證C#與Razor，可能還原套件並產生bin/obj，耗時依環境。此次沒有修改JS／CSS來源，不需因此重新bundle；部署需包含重新編譯的Razor與Controller。若抽屜仍無法打開，需再取得Console例外、GetPermission實際回應與Bootstrap資產版本確認另一問題，不能僅以Session403下結論。
+
+## 2026-12-07 等待提示、穩定工具版本與精確阻擋原因
+
+使用者截圖第二張已有後端回覆，問題是把版級、權限、功能狀態與認知複核混成「可能受限制」，無法採取下一步。源碼另確認商品／文章／購物車版本含MVC組件MVID：任何重新編譯都可能使認知失效。此為設計問題，本節取代先前以MVID保守判斷的說明。
+
+AssistantCapabilityCatalog改用明確且穩定的ProductContract／ArticleContract／CartContract；名稱、路由、依賴、版級與檢測關聯仍納入來源指紋。功能／工具契約改變時維護者須同步調整對應契約版本與檢測，一般編譯不再造成待複核。未自動核准舊紀錄：舊MVID資料與新契約仍有一次差異，使用者需更新功能認知並對顯示待複核的能力確認此版本。沒有清空資料或新Migration。
+
+Registry.Active及Blocker共用FindBlocker規則，可回報真正阻擋的功能／依賴與原因：未登錄、來源指紋改變、待複核、停用、實驗、下架、來源缺失或依賴循環。來源以同一指紋恢復時不再永久停在source-missing，而是進review，仍不自動開放。商品／文章查詢採固定工具目標，即使模型遺漏Feature或指向另一功能，也先驗證正確目標；不把模型欄位缺失混當成權限不足。
+
+ExplainUnavailable重新取得目前站台版級、功能開放及授權路徑，依序區分版級不適用、本站功能未開放、無檢視權及能力阻擋。認知阻擋可對有資格者提供系統認知入口或有效替代入口；沒有資格不提供。Blocked工具結果由後端直接回覆，不讓模型重寫成模糊結論；執行紀錄只顯示白名單原因。助理使用權、獨立開關、帳號／站台與助理認知總阻擋亦分開回報。沒有放寬任何版級、生命週期、檢視／新增權或審核條件。
+
+聊天等待新增本地計時，不產生額外模型請求：前15秒「正在處理訊息」、15秒後「還在等待服務」、45秒後提示可收起小窗但不要重整、90秒後說明尚未收到完整結果。只描述經過時間與未收到結果，不宣稱已完成權限檢查、正在查DB或顯示假百分比。使用performance.now單調計時，每秒只更新等待數字（aria-hidden），文字只在階段改變時更新；不重繪整段對話、不強制捲動、不保存進歷史。每次送出只有一個計時器，成功、失敗及finally均停止；成功先顯示回覆再更新歷史，失敗先顯示未完成並保留內容，不一律叫使用者重送。計時只改善等待回饋，不代表模型推論速度已改善。
+
+修改檔案（相對src/EtheriT.Coker.Web.MVC）：Services/Ai/AssistantCapabilityCatalog.cs（穩定契約版號）；Services/Ai/AssistantKnowledgeRegistry.cs（共用阻擋判斷與來源恢復）；Services/Ai/AssistantEngine.cs（固定目標、確定原因、即時資格與Blocked結果）；Controllers/api/AssistantChatController.cs（可信阻擋直回及Session／Chat權限訊息）；Services/Ai/AiObservationService.cs（安全原因名稱）；wwwroot/js/AssistantChat.js、wwwroot/css/assistant-chat.css（等待計時／文案與收尾）、Views/Shared/_AssistantChat.cshtml（按需說明）；Diagnostics/BackofficeSandboxAssistantEngineChecks.cs（父依賴／來源更新／複核／恢復、固定目標、穩定版本與明確回覆斷言）；Diagnostics/backoffice-cases.json（原有案例）；本文件。
+
+保留engine-lifecycle／sandbox/assistant-engine ID與綁定，追加父依賴精確狀態、各生命週期原因、指紋差異與複核區分、相同來源恢復仍須複核、固定商品／文章查詢目標、Blocked結果不模糊、工具版本不含MVID。assistant-chat-window內部人工規格補0／15／45／90秒等待、關閉重開不重送、成功／錯誤／連續送出的計時收尾、不保存等待文字、版級／功能／權限／認知各層驗收與舊資料一次更新確認。沒有執行斷言或將人工規格列為通過。
+
+只完成來源與直接引用、JS語法、JSON／唯一ID／來源／executor及Git diff靜態檢查；未build、test、bundle、Migration、連模型、SQL或瀏覽器驗證。無法從截圖判定目前DB的確切阻擋，更新後會依實際條件回覆，不宣稱已確認使用者實際權限或認知狀態。
+
+由使用者手動在Repository根目錄執行dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"，確認C#／Razor／DI，可能還原套件並寫bin/obj。在MVC目錄執行npm run create-bundles，既有流程包含授權檢查、yarn && gulp buildDev，可能下載相依、更新lock、重建大量資產及啟動監看；兩者耗時依環境，可能較長，本次未執行。重啟後先更新一次功能認知，再確認商品等顯示待複核的能力，之後一般重新編譯不再反覆失效。使用同一句新增商品需求驗收實際原因與表單交接。
+
+## 2026-12-07 修正新增商品需求停在認知缺口
+
+使用者已收到AI回覆，問題是routing將「尚未支援代填／寫入」誤當成「無法確認商品功能」，只回固定缺口文字，沒有下一步。新增prepare.create非寫入工具：ProductList具有有效檢視與新增權時，提供create交接按鈕，導頁端點重新檢查目前站台、登入、助理資格、能力狀態與CanCreate後，使用既有ProductList#0入口開空白新增表單。已確認ProductList.js的HashDataEdit在#0時清理表單、讀取規格選項、初始化表單並MoveToContent，不直接儲存商品。本次不修改商品表單或新增服務。
+
+routing提供CanCreate／CanEdit並明示新增商品應選prepare.create、Feature必填ProductList；已知功能缺少寫入工具也保留Feature。以最新需求為準，不把舊助理「沒有能力」當成系統事實。knowledge.gap遺漏Feature且存在可辨識功能時，最多再做一次無圖片的結構化修正，只用最後使用者訊息；不強迫猜功能，也不重試業務操作，原五分鐘總預算維持。一般對話最壞可達三次模型呼叫，實際模型路由與速度尚未驗證。
+
+已辨識功能的缺口回覆補功能名稱與可用入口，不再只回「無依據」。待複核／停用的情況說明具體阻擋，有系統認知資格才提供維護入口；不繞過生命週期限制。AssistantEngineAction增加選填Operation預設view，舊JSON與歷史相容；前端只接受view／create，伺服器create僅支援ProductList且重新驗新增權，未知operation拒絕，其他功能不套商品#0。開表單不等於代填或新增完成，必須由使用者按既有儲存。
+
+修改檔案（相對src/EtheriT.Coker.Web.MVC）：Services/Ai/AssistantEngine.cs（路由、交接規則及下一步回覆）；Controllers/api/AssistantChatController.cs（直接回可信交接摘要、一次功能辨識修正）；Controllers/api/AssistantEngineController.cs（operation白名單／新增權與#0導頁）；wwwroot/js/AssistantChat.js（歷史動作帶operation）；Services/Ai/AiObservationService.cs（安全顯示交接與form-ready）；Services/Ai/SystemAiKnowledge.cs與Views/Shared/_AssistantChat.cshtml（能力說明）；Diagnostics/BackofficeSandboxAssistantEngineChecks.cs（真實交接規則與權限回歸）；Diagnostics/backoffice-cases.json（既有案例步驟／預期）；本文件。沒有Entity／Mapping／schema變更，不需新增Migration。
+
+沿sandbox/assistant-engine補有新增權提供create動作、無新增權／無檢視／停用拒絕、不支援功能不可誤用商品入口、JSON工具契約與routing資格斷言。沿assistant-chat-window人工驗收補新舊對話重現、最多一次修正、按鈕至空白表單、點擊前撤權、operation偽造、待複核提示與未儲存不建立商品。保留案例ID，不新增人工通過數。未執行隔離斷言或SQL／HTTP／模型／瀏覽器驗收。
+
+只做來源、JS語法、JSON／綁定及Git diff靜態檢查；未build、test、bundle、Migration或操作DB。Repository根目錄由使用者手動dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"，可能還原套件及寫bin/obj；MVC目錄手動npm run create-bundles（授權檢查、yarn && gulp buildDev，可能下載相依、更新lock與大量資產／監看）。兩者耗時依環境，可能較長，本次未執行。重啟後讓背景更新完成；組件版本改變可能使商品能力待複核，需由平台管理者在系統認知確認，再驗收本次需求。
+
+## 2026-12-07 後台助理引擎：能力生命週期、差異更新與唯讀工具
+
+系統背景版本升為system-overview-v2，舊v1執行紀錄仍保留原版本標記。
+
+本輪實作先完成規劃的能力登錄／生命週期、認知與檢測關聯、背景差異同步、對話觸發補查、即時權限篩選、唯讀查詢／購物車診斷及安全導頁。不是宣稱整個後台已分析完成，也沒有接入商品填表、規格寫入、文章保存、確認寫入或發布；這些仍是後續階段。未知欄位／操作不猜測，未接入的要求記錄缺口，不冒充已新增資料。
+
+資料使用既有AiMemoryEntries及AiMemoryRevisions：系統ScopeKind=0、Feature=assistant-engine、Category=capability保存目前能力與不可變修訂；synchronization保存完成檢查時間；ScopeKind=2的knowledge-gap保存本站本人需求分類、最多100字主題、版本、狀態與次數。這是既有通用記憶儲存的正式用途，沿用唯一索引及Token並行控制，不另外落地JSON檔或記憶體，不需要新Entity／schema／Migration。聊天回合的JSON新增選填Actions，舊歷史仍可讀；既有90／30天清理不會刪除這些認知與缺口。原有Migration／Designer／Snapshot未修改，也未清空任何資料。
+
+能力定義共用NavigationProvider的普通、系統認知與平台檢測定義，每次產生新物件，不混入本站開放或個人授權；getMenus沿用相同定義，未複製另一套選單。穩定ID、名稱、入口、父層、版本適用性、概述與關聯形成來源指紋。既有嵌入功能檢測清單以Controller／Action關聯真正綁定的sandbox executor；只表示覆蓋關聯，不代表通過。普通入口一律是overview，不能因八個舊概述而冒充詳細規則；購物車是目前明確登錄的診斷規則。
+
+生命週期active／experimental／suspended／retired與認知overview／verified／review／source-missing分開。首次部署定義依程式登錄，verified只表示有明確維護規則，不是瀏覽器驗證。定義變更立即因指紋不符而不可用，同步後進review；父層或依賴停用同樣停止工具。來源移除保存source-missing，不擅自認定業務已下架；維護者可加註停用／下架與替代功能。狀態影響AI引擎，不代替原有網站功能授權或更動商品資料。不同版本的來源不能由舊複核表單覆蓋。商品／文章查詢及購物車採保守MVC組件MVID版本：重新編譯可能讓這三項待複核，即使只是其他MVC變更；由平台管理者確認部署後的版本。不是自動理解所有原始碼，也未自動追蹤所有Public端原始碼變動；購物車來源規則改版須同步維護診斷定義與檢測。
+
+觸發：RecurringJobInitializationService在ApplicationStarted後註冊固定ID AssistantKnowledgeSync（每日伺服器當地02:10），並安排一次背景同步；既有重試流程保留。手動按鈕安排同一同步工作；DisableConcurrentExecution避免同時執行，沒有差異不新增能力修訂，失敗由Hangfire處理重試。登入不掃描。對話knowledge.lookup／knowledge.gap只補查目前部署定義，依站台本人／能力版本／需求主題去重記錄，不任意讀主機或自動把模型推論發布成規則。沒有具體主題的已知缺口，只有明確規則已有效時才可解決；含具體需求主題的缺口不因一般概述或廣泛規則而自動解決。來源仍缺失或非結構化原始碼分析尚未接入時保留待補，不假稱背景能自行補出不存在的能力。
+
+聊天先呼叫供應商共用的結構化工具選擇，再執行固定白名單：none、knowledge.lookup、knowledge.gap、diagnose.cart、navigate.feature、query.products、query.articles。不是中文關鍵字分派，模型不能加入站台／身分／URL／SQL／任意工具。格式不合法或重複欄位拒絕，不自動重送推論。一般問答／查詢可能有選擇與回覆兩次模型呼叫；購物車、導頁與缺口直接回傳工具的可信摘要，避免模型重寫診斷結論。整體五分鐘逾時及圖文限制保留，routing不傳圖片、最終內容分析才使用圖片；外部routing採JsonObject，Ollama沿現有Gateway契約與提示。沒有加入新供應商或額外金鑰設定。
+
+每次選擇後重建授權選單及網站版級上限，重新讀取能力狀態、AI助理Execute權、父層、獨立助理開關、帳號／網站有效性；平台身分不能擴大網站版本。工具執行核對原請求站台／本人及登入Token的站台，切站衝突拒絕。查詢必須有對應檢視權，商品／文章SQL只投影最多10筆本站未刪資料的名稱、識別與顯示狀態，不讀HTML、規格、價格或他站。助理設定權不等於使用權，唯讀權不等於寫入權。現有權限服務的即時撤權與HTTP／多程序實際行為仍待驗收，隔離斷言不能宣稱完整管線已通過。
+
+購物車依據：Public/Controllers/PageController.cs約1000行以Website.Level判ShoppingEnable；Application/WebMenu/WebMenuApplication.checkHasShoppingCar限定本站、未刪、未下架的購物車PageType；Public頁首Layout_1／7／8檢查ShoppingEnable、HasShoppingCar及storeBuyState的noPay。非購物版正常結束，不讀設定；購物版另外要求HeaderSettings及StoreSet的檢視資格才讀取選單與設定，販售值沿既有IStoreSetAppService解析有效值與預設，沒有有效回傳值則unknown而不猜測。條件符合只回needs-front-check；未取得指定前台頁、頁首是否隱藏、客製版型、其他舊版型使用的HeaderViewModel、CSS與瀏覽器結果，不能當成前台已正常。此次沒有修改Public版型或購物行為。
+
+導頁動作只保存FeatureKey及按鈕標題，歷史可恢復。點擊api/AssistantEngine/Navigate時重新驗目前站台、助理使用權／開關、能力狀態與目標檢視權；目的網址由目前授權定義及Url.Action產生，不接受模型URL。有檢視資格但助理已下架／待複核的功能只說明狀態，不執行工具；替代功能也須目前可用且有檢視資格。普通連結沿用瀏覽器與既有未儲存提醒，不強制忽略離頁確認。無法存取時拒絕，不能用舊歷史繞過撤權或下架。
+
+系統認知頁限平台管理者與對應檢視／編輯權：顯示功能名稱、概述、依賴／相關功能、覆蓋檢測數、狀態、修訂與備註；可更新、複核、設實驗／停用／下架、指定替代功能。維護POST均防偽、核對站台與版本，不顯示原始碼路徑、Controller／Action或executor ID。缺口頁只顯示按功能彙總，不顯示店家／操作者／私有需求；AI執行紀錄頁另顯示本站本人最近25筆待補主題。主題可能源自對話，但有長度限制且不進共用知識。執行metadata新增能力版本、白名單工具與結果，不包含查詢文字、業務回傳值或附件，舊紀錄明示未記錄。
+
+修改檔案（相對src/EtheriT.Coker.Web.MVC）：
+
+| 檔案 | 用途 |
+| --- | --- |
+| Services/Ai/AssistantCapabilityCatalog.cs（新增） | 共用定義、來源指紋、依賴／相關功能、實際executor關聯。 |
+| Services/Ai/AssistantKnowledgeRegistry.cs（新增） | DB登錄／修訂、有效性、複核、來源缺失、缺口、同步及checkpoint。 |
+| Services/Ai/AssistantEngine.cs（新增） | 結構化工具契約、權限篩選、唯讀查詢、診斷與補查。 |
+| Services/Ai/AssistantModelTransport.cs（新增） | Ollama／既有外部供應商共用routing及回覆傳輸，保留圖片契約。 |
+| Controllers/api/AssistantEngineController.cs（新增） | 點擊時重新授權並產生導頁網址。 |
+| Controllers/api/AssistantChatController.cs | 引擎流程、工具動作保存與metadata。 |
+| Controllers/AiManagementController.cs | 認知查詢、更新／複核POST及本站本人缺口查詢。 |
+| Services/Ai/AssistantConversationStore.cs | 選填回合Actions，舊JSON相容。 |
+| Services/Ai/SystemAiKnowledge.cs | 更新提示中的唯讀與導頁能力邊界。 |
+| Services/Ai/AiObservationService.cs | 安全工具名稱、結果與能力版本投影。 |
+| Startup/NavigationProvider.cs | 抽出同一份新物件功能定義，版級規則供內部關聯。 |
+| Startup/RecurringJobInitializationService.cs | 啟動後／每日同步註冊。 |
+| Program.cs | 新服務DI。 |
+| Views/AiManagement/Knowledge.cshtml | 認知狀態／關聯／維護與缺口彙總。 |
+| Views/AiManagement/Activity.cshtml | 工具觀測及本人待補主題。 |
+| Views/Shared/_AssistantChat.cshtml | 按需說明更新。 |
+| wwwroot/js/AssistantChat.js、wwwroot/css/assistant-chat.css | 導頁按鈕、歷史恢復及權限失效防護。 |
+| Diagnostics/BackofficeSandboxAssistantEngineChecks.cs（新增） | 真實Registry與純工具規則的獨立InMemory斷言，未執行。 |
+| Diagnostics/BackofficeSandboxChecks.cs | executor綁定。 |
+| Diagnostics/BackofficeSandboxAssistantSystemChecks.cs | 提示能力邊界回歸調整。 |
+| Diagnostics/BackofficeSandboxAiObservationChecks.cs | metadata欄位白名單調整。 |
+| Diagnostics/backoffice-cases.json | 新引擎案例、原聊天／認知／觀測人工規格及來源。 |
+
+新增AiManagement.Knowledge.engine-lifecycle／sandbox/assistant-engine：穩定識別及新物件、來源指紋、同步不重複修訂、父層／停用／下架／實驗／舊版本、來源變更立即失效與待複核、來源缺失可註記下架、依站台本人及主題隔離去重、有效規則才能解缺口、本人能看到不同主題而全域彙總不洩露、版本父層／檢視與Execute篩選、非法工具／偽造站台URLSQL／重複JSON欄位、購物車各層結果及不冒充瀏覽器通過。另更新ai-system-context與ai-activity已有executor契約，更新人工的權限／防偽、啟動與每日／手動同步、Ollama與外部服務、慢回應期間撤權／切站、歷史導頁、非購物站及各設定原因。保留未變更案例ID；人工review不列自動通過數。
+
+本輪只做來源閱讀、直接引用、JS語法解析、清單JSON／唯一ID／來源／executor及Git diff靜態檢查。未執行build、test、bundle、Migration、模型呼叫、SQL、實際排程或瀏覽器驗收，也未清除既有資料。不宣稱C#編譯、模型工具選擇、SQL權限或端到端已通過。
+
+使用者在Repository根目錄手動執行：
+
+```powershell
+dotnet build "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj"
+```
+
+確認C#／Razor與DI；可能還原套件、寫入bin/obj，實際時間依環境，可能超過30秒。
+
+在src/EtheriT.Coker.Web.MVC手動執行：
+
+```powershell
+npm run create-bundles
+```
+
+既有流程先檢查DevExtreme授權，再yarn && gulp buildDev；可能下載相依、更新lock、產生大量資產與啟動監看，耗時可能較長。本次沒有產生min檔，View仍引用既有流程的min.js／min.css。
+
+重新啟動MVC並讓Hangfire主機執行後，到AI管理／系統認知確認首次登錄與時間。既有資料上更新時，檢查商品、文章、購物車的待複核狀態並確認版本；先以不同權限帳號及非購物／購物測試站驗收。問「前台為什麼看不到購物車」「搜尋某商品」「帶我去文章管理」，確認資料範圍、原因、入口與執行紀錄；再做撤權、切站、下架、缺防偽、舊表單、模型JSON失敗與歷史按鈕驗收。商品填表／確認寫入仍是後續階段，不把唯讀工具視為已完成業務新增。
+
 ## 2026-12-07 歷史左側欄與關鍵字搜尋
 
 歷史不再覆蓋整個聊天視窗：760px以上展開260px左側欄，聊天維持440px，選取後列表保留並以aria-current／底色標示目前對話；新對話也保留桌面側欄。窄螢幕使用左側抽屜與遮罩，選取後收合；抽屜開啟時背景聊天inert、Tab循環、Escape／關閉返回焦點，變更尺寸亦更新焦點。無結果且只有一頁時隱藏分頁，刪掉末頁最後項目回前頁。

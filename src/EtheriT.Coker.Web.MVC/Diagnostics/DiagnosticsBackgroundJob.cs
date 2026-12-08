@@ -7,6 +7,20 @@ namespace EtheriT.Coker.Web.MVC.Diagnostics;
 public sealed class DiagnosticsBackgroundJob(IServiceScopeFactory scopes, DiagnosticsWorkStore store,
     ILogger<DiagnosticsBackgroundJob> logger)
 {
+    internal static string InterruptedMessage(string stage) => stage switch
+    {
+        "authorization" => "無法確認目前檢測權限，背景檢測已停止；請確認登入、權限及服務狀態。",
+        "plan" => "檢測範圍或檢測計畫無法確認，背景檢測已停止；請重新載入頁面。",
+        "browser" => "瀏覽器檢測環境無法使用，背景檢測已停止；已保存結果仍保留。",
+        "save-results" => "無法保存檢測結果，背景檢測已停止；請檢查儲存空間與服務狀態。",
+        _ => "背景檢測環境發生錯誤，已停止並保留完成結果，請聯絡系統維護人員。"
+    };
+    internal static BackofficePageExecution FailedPage(BackofficeTestPage page, Exception error) => new(
+        page with { BasicStatus = BackofficeTestStatus.Failed, BasicMessage = "此頁檢測未能完成，其他頁面將繼續檢測。",
+            Cases = page.Cases.Select(test => test with { Status = BackofficeTestStatus.Skipped,
+                ResultMessage = "本頁檢測執行失敗，尚未確認此項結果；請稍後複測。" }).ToList() },
+        new Dictionary<string, string> { [page.Id] = error.ToString() });
+
     [Queue("diagnostics")]
     [AutomaticRetry(Attempts = 0)]
     [DisableConcurrentExecution(3600)]
@@ -18,6 +32,7 @@ public sealed class DiagnosticsBackgroundJob(IServiceScopeFactory scopes, Diagno
         lifetime.CancelAfter(TimeSpan.FromMinutes(45));
         using var polling = new CancellationTokenSource();
         var watcher = WatchCancellation();
+        var failureStage = "starting"; string? failurePage = null;
         await using var browserSession = new PublicBrowserSession();
         try
         {
@@ -34,6 +49,7 @@ public sealed class DiagnosticsBackgroundJob(IServiceScopeFactory scopes, Diagno
                 await using var scope = scopes.CreateAsyncScope();
                 var services = scope.ServiceProvider;
                 services.GetRequiredService<BackgroundOperationContext>().Set(websiteId, userId);
+                failureStage = "authorization";
                 var login = services.GetRequiredService<LoginUserData>();
                 if (!await login.IsPlatformAdministrator())
                     throw new InvalidOperationException("Diagnostics authorization was revoked.");
@@ -42,6 +58,7 @@ public sealed class DiagnosticsBackgroundJob(IServiceScopeFactory scopes, Diagno
                 pageTimeout.CancelAfter(TimeSpan.FromMinutes(3));
                 var token = pageTimeout.Token;
                 var index = work.Targets[position];
+                failureStage = "plan"; failurePage = null;
                 PublicPageResult? publicResult = null;
                 BackofficePageExecution? backofficeResult = null;
                 if (work.PublicScan)
@@ -76,11 +93,23 @@ public sealed class DiagnosticsBackgroundJob(IServiceScopeFactory scopes, Diagno
                     var plan = await plans.BackofficeAsync();
                     if (plan.ScopeStamp != work.Stamp || index < 0 || index >= plan.Pages.Count)
                         throw new InvalidOperationException("Diagnostics scope changed.");
-                    backofficeResult = await services.GetRequiredService<DiagnosticsPageRunner>()
-                        .BackofficeAsync(websiteId, plan.Pages[index], token, browserSession);
+                    failurePage = plan.Pages[index].Id; failureStage = "page-execution";
+                    try
+                    {
+                        backofficeResult = await services.GetRequiredService<DiagnosticsPageRunner>()
+                            .BackofficeAsync(websiteId, plan.Pages[index], token, browserSession);
+                    }
+                    catch (Exception pageError) when (pageError is not OperationCanceledException)
+                    {
+                        // The scope/authorization checks above still fail closed. A page-specific execution error
+                        // must remain visible without turning every later applicable page into NotRun.
+                        logger.LogWarning(pageError, "Page diagnostics execution failed for {Page}", failurePage);
+                        backofficeResult = FailedPage(plan.Pages[index], pageError);
+                    }
                 }
                 // Serialize result commits with enqueue/reset/stop. A deleted or stale
                 // worker must never overwrite the next run's freshly reset results.
+                failureStage = "save-results";
                 using (var connection = store.Connect())
                 using (store.Lock(connection, websiteId, userId))
                 {
@@ -96,7 +125,7 @@ public sealed class DiagnosticsBackgroundJob(IServiceScopeFactory scopes, Diagno
                             new[] { backofficeResult.Page }, backofficeResult.Errors);
                     store.Save(connection, websiteId, userId, latest with { Completed = position + 1 });
                 }
-                if (publicResult?.StopRun == true) throw new InvalidOperationException("Browser diagnostics unavailable.");
+                if (publicResult?.StopRun == true) { failureStage = "browser"; throw new InvalidOperationException("Browser diagnostics unavailable."); }
             }
             store.Update(websiteId, userId, runId, latest => latest with
             { State = latest.CancelRequested ? "Stopped" : "Completed", Message = latest.CancelRequested
@@ -118,7 +147,8 @@ public sealed class DiagnosticsBackgroundJob(IServiceScopeFactory scopes, Diagno
         {
             logger.LogWarning(error, "Background diagnostics failed for site {Site}", websiteId);
             store.Update(websiteId, userId, runId, latest => latest with
-            { State = "Interrupted", Message = "背景檢測中斷，請確認權限、功能範圍與檢測環境後重新檢測；已保存結果仍保留。" });
+            { State = "Interrupted", Message = InterruptedMessage(failureStage),
+                FailureStage = failureStage, FailurePage = failurePage, InternalError = error.ToString() });
         }
         finally
         {

@@ -1,3 +1,5 @@
+using Hangfire;
+using EtheriT.Coker.Web.MVC.Services.Ai;
 using EtheriT.Coker.Application.BackgroundJob;
 
 namespace EtheriT.Coker.Web.MVC.Startup;
@@ -15,6 +17,12 @@ public sealed class RecurringJobInitializationService(
                 // 解析相依服務也可能觸發 SQL 初始化，必須納入每次重試的保護範圍。
                 using var scope = scopeFactory.CreateScope();
                 scope.ServiceProvider.GetRequiredService<BackgroundJobService>().InitializeJobs();
+                scope.ServiceProvider.GetRequiredService<IRecurringJobManager>().AddOrUpdate<AssistantKnowledgeWorking>(
+                    "AssistantKnowledgeSync", job => job.SynchronizeAsync(), Cron.Daily(2, 10),
+                    new RecurringJobOptions { TimeZone = TimeZoneInfo.Local });
+                scope.ServiceProvider.GetRequiredService<IRecurringJobManager>().AddOrUpdate<AssistantGapVerification>(
+                    "AssistantGapVerification", job => job.Scan(), Cron.Minutely(), new RecurringJobOptions { TimeZone = TimeZoneInfo.Local });
+                scope.ServiceProvider.GetRequiredService<IBackgroundJobClient>().Enqueue<AssistantKnowledgeWorking>(job => job.SynchronizeAsync());
             },
             (delay, token) => Task.Delay(delay, token),
             logger,

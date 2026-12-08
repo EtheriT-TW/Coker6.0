@@ -752,6 +752,98 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                     b.ToTable("AssistantChatConversations", (string)null);
                 });
 
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.AssistantProductOperation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ApprovedRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("CanvasSaved")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(12)");
+
+                    b.Property<string>("DataJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("LastReply")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid?>("LastRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PhotosJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("PreviewExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("PreviewRevision")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("PreviewText")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long?>("ProductId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("SettingsHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(24)");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UploadedJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("WebsiteId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("WebsiteId", "ProductId");
+
+                    b.HasIndex("ConversationId", "WebsiteId", "UserId", "CreatedAtUtc");
+
+                    b.ToTable("AssistantProductOperations", (string)null);
+                });
+
             modelBuilder.Entity("EtheriT.Coker.Core.Models.AuditLog", b =>
                 {
                     b.Property<long>("Id")
@@ -11200,6 +11292,21 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                 });
 
             modelBuilder.Entity("EtheriT.Coker.Core.Models.AssistantChatConversation", b =>
+                {
+                    b.HasOne("EtheriT.Coker.Web.Core.Models.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EtheriT.Coker.Core.Models.Website", null)
+                        .WithMany()
+                        .HasForeignKey("WebsiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.AssistantProductOperation", b =>
                 {
                     b.HasOne("EtheriT.Coker.Web.Core.Models.User", null)
                         .WithMany()

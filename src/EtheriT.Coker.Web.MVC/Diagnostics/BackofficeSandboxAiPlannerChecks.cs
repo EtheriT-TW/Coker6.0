@@ -28,9 +28,11 @@ public static partial class BackofficeSandboxChecks
         const string original = "<div id='gallery' class='imageList' data-edit-template='template'><a id='item' href='/brand' data-link-type='link'><img id='logo' src='/logo.png' data-src='/logo.png'></a><a id='item2' href='/other'><img id='logo2' src='/logo.png'></a></div>";
         const string stylePlan = """{"editMode":"style","html":"","styles":[{"selector":"#gallery","properties":{"display":"grid","grid-template-columns":"repeat(5, minmax(0, 1fr))"}},{"selector":"#item","properties":{"width":"100%"}}],"textStyles":[],"summary":"已調整圖片排列","clarification":""}""";
         var contexts = new List<JsonElement>();
-        JsonElement LastPlanContext() => contexts.Last(context => !context.TryGetProperty("UiMessageReview", out _));
+        bool IsIntentContext(JsonElement context) => context.TryGetProperty("InitializerTargets", out _) && context.TryGetProperty("SelectedAncestors", out _);
+        bool IsPlanningContext(JsonElement context) => context.TryGetProperty("Scope", out _) && !context.TryGetProperty("UiMessageReview", out _) && !IsIntentContext(context);
+        JsonElement LastPlanContext() => contexts.Last(IsPlanningContext);
         var systems = new List<string>();
-        string LastPlanSystem() => systems[contexts.FindLastIndex(context => !context.TryGetProperty("UiMessageReview", out _))];
+        string LastPlanSystem() => systems[contexts.FindLastIndex(IsPlanningContext)];
         Func<int, HttpResponseMessage> respond = _ => Reply(stylePlan);
         var http = new ModelListFixture((request, call) => {
             using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
@@ -625,7 +627,42 @@ public static partial class BackofficeSandboxChecks
         respond = _ => Reply(JsonSerializer.Serialize(new { editMode = "content", html = systemLink.Replace("data-link-value=''", "data-link-value='javascript:alert(1)'"), summary = "完成", styles = Array.Empty<object>() }));
         Require((await service.Generate(metadataRequest, default)).Status == 422 && http.Calls == start + 3,
             "Pending-link compatibility must not admit executable destinations hidden in system metadata.");
-        Require(systems.All(s => s.Contains("user's language") && s.Contains("ValidationFeedback")),
-            "The selected editor must consistently use the language-independent planning contract.");
+        Require(systems.Count == contexts.Count && systems.Count > 0,
+            "Every captured model call must have both its system contract and its input context.");
+        var calls = systems.Zip(contexts, (system, context) => new { System = system, Context = context }).ToArray();
+        var planning = calls.Where(call => IsPlanningContext(call.Context)).ToArray();
+        var intent = calls.Where(call => IsIntentContext(call.Context)).ToArray();
+        var languageReview = calls.Where(call => call.Context.TryGetProperty("UiMessageReview", out _)).ToArray();
+        Require(planning.Length + intent.Length + languageReview.Length == calls.Length &&
+            calls.All(call => (IsPlanningContext(call.Context) ? 1 : 0) + (IsIntentContext(call.Context) ? 1 : 0) +
+                (call.Context.TryGetProperty("UiMessageReview", out _) ? 1 : 0) == 1),
+            "Every captured call must belong to exactly one known phase: intent, planning or UI review.");
+        Require(intent.Length > 0 && intent.All(call =>
+            call.System.Contains("Classify the current user intent only") &&
+            call.System.Contains("Understand any language and follow-ups using History") &&
+            call.System.Contains("Do not invent a count, implement operations") &&
+            !call.System.Contains("ValidationFeedback") &&
+            call.Context.GetProperty("InitializerTargets").GetArrayLength() > 0 &&
+            call.Context.GetProperty("SelectedAncestors").ValueKind == JsonValueKind.Array &&
+            call.Context.GetProperty("History").ValueKind == JsonValueKind.Array &&
+            !call.Context.TryGetProperty("Html", out _) &&
+            !call.Context.TryGetProperty("ApprovedPlan", out _) &&
+            !call.Context.TryGetProperty("ValidationFeedback", out _) &&
+            !call.Context.TryGetProperty("ResourceKnowledge", out _)),
+            "Intent classification must remain multilingual and classification-only, with actual initializer ownership but no editable plan, page HTML or replanning feedback.");
+        Require(planning.Length > 0 && planning.All(call => call.System.Contains("user's language") && call.System.Contains("ValidationFeedback")),
+            "Every planning/replanning call must retain the language-independent editing and validation-feedback contract.");
+        Require(languageReview.Length > 0 && languageReview.All(call =>
+            call.System.Contains("FINAL UI LANGUAGE PASS") && call.System.Contains("Do not return operations") &&
+            !call.System.Contains("ValidationFeedback") &&
+            call.Context.GetProperty("Html").ValueKind == JsonValueKind.Null &&
+            call.Context.GetProperty("History").GetArrayLength() == 0 &&
+            !call.Context.TryGetProperty("ValidationFeedback", out _) &&
+            !call.Context.TryGetProperty("ResourceKnowledge", out _) &&
+            !call.Context.TryGetProperty("RejectedProposal", out _) &&
+            call.Context.GetProperty("ApprovedPlan").GetProperty("html").GetString() == "" &&
+            call.Context.GetProperty("ApprovedPlan").GetProperty("styles").GetArrayLength() == 0 &&
+            call.Context.GetProperty("ApprovedPlan").GetProperty("textStyles").GetArrayLength() == 0),
+            "UI wording review must remain a separate message-only contract with no page HTML, history, source knowledge, retry feedback or editable operations.");
     }
 }

@@ -16,12 +16,15 @@ public sealed record AiObservedMemory(string Name, string Scope, string Source, 
 public sealed record AiObservedRun(string Provider, string Model, int Status, long DurationMs,
     long StyleVersion, string Tone, string Detail, DateTime UpdatedAtUtc)
 {
+    public string EngineTool { get; init; } = "舊紀錄（未記錄工具）";
+    public string EngineResult { get; init; } = "—";
+    public string EngineVersion { get; init; } = "—";
     public string KnowledgeVersion { get; init; } = "舊紀錄（未記錄系統知識）";
     public string CurrentFeature { get; init; } = "未確認目前操作頁面";
 }
 public sealed record AiObservationPage<T>(IReadOnlyList<T> Items, int Page, int Total, int PageSize = 25);
 public sealed record AssistantRunMetadata(string Provider, string Model, int Status, long DurationMs,
-    long StyleVersion, string Tone, string Detail, string? KnowledgeVersion = null, string? CurrentFeature = null);
+    long StyleVersion, string Tone, string Detail, string? KnowledgeVersion = null, string? CurrentFeature = null, string? EngineVersion = null, string? Tool = null, string? ToolStatus = null);
 public sealed record AiShopProfile(string Title, string Organization, string Locale, string? Description);
 
 // Read projections intentionally never return Payload, source code, message text or credentials.
@@ -126,7 +129,10 @@ public sealed class AiObservationService(CokerDbContext db, Microsoft.Extensions
                 value.Status is >= 100 and <= 599 && value.DurationMs >= 0 && value.StyleVersion >= 0)
                 return new(value.Provider, value.Model, value.Status, value.DurationMs, value.StyleVersion,
                     ToneName(value.Tone), DetailName(value.Detail), entry.UpdatedAtUtc) {
-                        KnowledgeVersion = value.KnowledgeVersion == SystemAiKnowledge.Version ? value.KnowledgeVersion : "舊紀錄（未記錄系統知識）",
+                        EngineTool = value.Tool switch { "none" => "一般對話", "knowledge.lookup" => "功能說明", "knowledge.gap" => "認知補查", "diagnose.cart" => "購物車診斷", "navigate.feature" => "功能導頁", "prepare.create" => "新增表單交接", "product.draft" => "商品建立協助", "query.products" => "商品查詢", "query.articles" => "文章查詢", _ => "舊紀錄（未記錄工具）" },
+                        EngineResult = value.ToolStatus switch { "edition-unavailable" => "網站版本不適用", "feature-disabled" => "本站功能未開放", "view-denied" => "沒有檢視權", "not-indexed" => "能力尚未登錄", "definition-changed" => "能力定義已更新", "suspended" => "助理能力已停用", "experimental" => "助理能力實驗中", "source-missing" => "來源缺失", "invalid-dependency" => "依賴需修正", "unverified" => "認知未確認", "unknown-target" => "目標未辨識", "not-applicable" => "正常不適用", "retired" => "已下架", "restricted" or "unavailable" => "目前不可用", "condition-unmet" => "必要條件未滿足", "needs-front-check" => "需進一步前台檢查", "needs-review" or "unknown" => "待補認知", "read" => "已查詢", "navigation-ready" => "已提供入口", "form-ready" => "已提供新增表單入口", "draft-collecting" or "product-collecting" => "圖片與資料整理中", "product-ready" => "等待確認商品預覽", "product-partial" => "商品建立部分完成", "product-completed" => "商品建立完成", "product-cancelled" => "商品建立已取消", "overview-only" or "reference" => "已提供參考", "needs-input" => "待補查詢名稱", "no-tool" => "未執行工具", _ => "—" },
+                        EngineVersion = value.EngineVersion != null && System.Text.RegularExpressions.Regex.IsMatch(value.EngineVersion, @"\A[a-f0-9]{64}\z") ? value.EngineVersion[..12] : "—",
+                        KnowledgeVersion = (value.KnowledgeVersion == SystemAiKnowledge.Version || value.KnowledgeVersion == "system-overview-v1") ? value.KnowledgeVersion : "舊紀錄（未記錄系統知識）",
                         CurrentFeature = SystemAiKnowledge.Features.FirstOrDefault(f => f.Key == value.CurrentFeature)?.Name ?? "未確認或尚無詳細概述的功能"
                     };
         }

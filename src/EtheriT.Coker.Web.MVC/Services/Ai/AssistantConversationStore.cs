@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace EtheriT.Coker.Web.MVC.Services.Ai;
 
 public sealed record AssistantSavedTurn(Guid RequestId, string DisplayText, AiMessage User,
-    AssistantAttachment[] Files, string? Reply, DateTime CreatedAtUtc);
+    AssistantAttachment[] Files, string? Reply, DateTime CreatedAtUtc, AssistantEngineAction[]? Actions = null);
 public sealed record AssistantConversationPage(object[] Items, int Page, bool HasMore);
 public sealed record AssistantConversationLease(Guid ConversationId, Guid RequestId, Guid Version,
     AiMessage[] Messages, string? CachedReply);
@@ -179,7 +179,7 @@ public sealed class AssistantConversationStore(IServiceScopeFactory scopes, IOpt
         return new(id, requestId, row.ConcurrencyToken, messages, null);
     }
 
-    public async Task<Guid> Finish(long site, long person, AssistantConversationLease lease, string? reply, CancellationToken token)
+    public async Task<Guid> Finish(long site, long person, AssistantConversationLease lease, string? reply, CancellationToken token, AssistantEngineAction[]? actions = null)
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<CokerDbContext>();
@@ -189,7 +189,7 @@ public sealed class AssistantConversationStore(IServiceScopeFactory scopes, IOpt
         if (reply != null)
         {
             if (string.IsNullOrWhiteSpace(reply) || reply.Length > 12000) throw new AssistantHistoryException(422, "AI 回覆過長或不完整，請縮小問題範圍。");
-            row.TranscriptJson = JsonSerializer.Serialize(Turns(row).Select(x => x.RequestId == lease.RequestId ? x with { Reply = reply } : x), Json);
+            row.TranscriptJson = JsonSerializer.Serialize(Turns(row).Select(x => x.RequestId == lease.RequestId ? x with { Reply = reply, Actions = actions } : x), Json);
             row.UpdatedAtUtc = DateTime.UtcNow; row.ExpiresAtUtc = row.UpdatedAtUtc.AddDays(RetentionDays);
         }
         row.ActiveRequestId = null; row.ActiveUntilUtc = null; row.ConcurrencyToken = Guid.NewGuid();

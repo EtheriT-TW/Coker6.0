@@ -38,6 +38,27 @@ builder.Services.AddHttpClient();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        // 登入頁是一般表單送出，空白的 429 會變成瀏覽器錯誤頁。
+        if (context.HttpContext.Request.Path.StartsWithSegments("/Account/Login"))
+        {
+            context.HttpContext.Response.ContentType = "text/plain; charset=utf-8";
+            await context.HttpContext.Response.WriteAsync(
+                "登入嘗試過於頻繁，請等待一分鐘後返回上一頁再試。",
+                cancellationToken);
+        }
+    };
+    options.AddPolicy("platform-login", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+            }));
     options.AddPolicy("backoffice-reauthentication", context =>
         RateLimitPartition.GetFixedWindowLimiter(
             context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -59,7 +80,7 @@ builder.Services.AddCokerBackofficeAuthentication(
     enableJwtBearer: false,
     configureCookie: options =>
     {
-        options.LoginPath = "/Home/AccessDenied";
+        options.LoginPath = "/Account/Login";
         options.AccessDeniedPath = "/Home/AccessDenied";
         options.Events.OnRedirectToLogin = context =>
         {
@@ -87,6 +108,7 @@ builder.Services.AddCokerBackofficeAuthentication(
 
 builder.Services.AddScoped<IBackofficeSessionValidator, PlatformBackofficeSessionValidator>();
 builder.Services.AddSingleton<PlatformReauthenticationTicketService>();
+builder.Services.AddScoped<PlatformSignInService>();
 builder.Services.AddScoped<PlatformReauthenticationService>();
 builder.Services.AddScoped<PlatformAuthorizationService>();
 builder.Services.AddScoped<IAuthorizationHandler, PlatformAccessHandler>();

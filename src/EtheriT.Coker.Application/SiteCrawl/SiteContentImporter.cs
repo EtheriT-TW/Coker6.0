@@ -76,7 +76,8 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
             layout.FooterPage.Footer, layout.FooterPage.Url);
 
         result.ContentSource = SiteLayoutResult.SourceName(menu.Title, page.Url, "頁面");
-        var built = page.Article != null && SiteImportTemplates.HasGallery(page.Content!)
+        var useGallery = page.Article != null && SiteImportTemplates.HasGallery(page.Content!);
+        var built = useGallery
             ? await gallery.BuildAsync(PrepareContent(page.Content!), page.Url, websiteId, isArticle: false,
                 page.SubTitle ?? MenuPageTitle(page, menu), result, checkpoint, token)
             : await BuildPageAsync(page, ownBanner, ownFooter, recipient, result, checkpoint, token);
@@ -107,8 +108,9 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
         }
 
         await checkpoint();
-        // 沒套樣板的頁面一律用 container 包起來（使用者 2026-12-07 要求）；樣板自己有 container。
-        if (!built.UsedTemplate) built = built with { Html = $"<div class=\"container\">{built.Html}</div>" };
+        // 沒套樣板的頁面一律用 container 包起來（使用者 2026-12-07 要求）；樣板自己有 container，
+        // 一般頁面在 BuildPageAsync 包（頁尾要留在外面），這裡只處理相簿沒套成樣板的頁面。
+        if (useGallery && !built.UsedTemplate) built = built with { Html = $"<div class=\"container\">{built.Html}</div>" };
         var css = ownBanner ? built.Css + "\n" + HideGlobalBanner : built.Css;
         if (!await menuContent.CanWriteAsync(websiteId, menu, write, built.Html, css, result, token, hideGlobalFooter: ownFooter)) return;
         var response = await webMenu.importConten(new MenuSaveContenDto
@@ -134,21 +136,19 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
         SiteFormRecipient recipient, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
     {
         var wrapper = HtmlNode.CreateNode("<div></div>");
+        var container = HtmlNode.CreateNode("<div class=\"container\"></div>");
+        wrapper.AppendChild(container);
         if (ownBanner && page.Banner != null)
         {
             // 頁面自己的版頭（例 superiorlink 首頁輪播和內頁不同）是腳本讀出的輪播時，轉成新站輪播，不要變成一疊圖片。
             var banner = HtmlNode.CreateNode("<div></div>");
             banner.AppendChild(page.Banner.CloneNode(true));
             SiteSwiperMarkup.ConvertCarousels(banner);
-            foreach (var child in banner.ChildNodes.ToArray()) wrapper.AppendChild(child);
+            foreach (var child in banner.ChildNodes.ToArray()) container.AppendChild(child);
         }
-        foreach (var child in PrepareContent(page.Content!).ChildNodes.ToArray()) wrapper.AppendChild(child.CloneNode(true));
-        if (ownFooter && page.Footer != null)
-        {
-            var footer = page.Footer.CloneNode(true);
-            SiteLegacyBootstrap.Convert(footer);
-            wrapper.AppendChild(footer);
-        }
+        foreach (var child in PrepareContent(page.Content!).ChildNodes.ToArray()) container.AppendChild(child.CloneNode(true));
+        // 頁尾不用 container 包（使用者 2026-12-07 要求）。
+        if (ownFooter && page.Footer != null) wrapper.AppendChild(PrepareFooter(page.Footer));
 
         var forms = SiteFormConverter.Extract(wrapper, recipient);
         var css = await html.CleanAsync(wrapper, page.Url, result, allowIframes: true, checkpoint, token);
@@ -190,6 +190,15 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
         foreach (var loading in node.SelectNodes(LoadingStateSelector) ?? Enumerable.Empty<HtmlNode>())
             loading.RemoveClass(LoadingStateClass);
         SiteSwiperMarkup.ConvertCarousels(node);
+        SiteLegacyBootstrap.Convert(node);
+        return node;
+    }
+
+    // 舊站頁尾最外層常自帶 container（例 dingyu9989 #foot.container），拿掉讓頁尾滿版；裡面的 container 是內容排版，保留。
+    internal static HtmlNode PrepareFooter(HtmlNode footer)
+    {
+        var node = footer.CloneNode(true);
+        node.RemoveClass("container");
         SiteLegacyBootstrap.Convert(node);
         return node;
     }

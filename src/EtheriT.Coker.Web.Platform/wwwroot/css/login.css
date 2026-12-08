@@ -1,0 +1,49 @@
+/* 顏色變數與 .brand-mark 來自 site.css */
+.login-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+
+.login-shell { width: min(880px, 100%); display: grid; grid-template-columns: 5fr 6fr; overflow: hidden; background: #fff; border: 1px solid var(--platform-line); border-radius: 18px; box-shadow: 0 20px 50px rgba(23, 32, 51, .08); }
+
+.login-intro { display: flex; flex-direction: column; justify-content: space-between; gap: 40px; padding: 48px 40px; color: #fff; background: linear-gradient(155deg, #3165ec, #1b3a94); }
+.login-intro .brand-mark { width: 48px; height: 48px; color: #1f43aa; background: #fff; box-shadow: none; font-size: 22px; }
+.login-intro p { margin: 0; }
+.login-intro-title { font-size: 40px; font-weight: 800; line-height: 1.1; }
+.login-intro .login-intro-copy { margin-top: 8px; font-size: 16px; }
+
+.login-panel { min-width: 0; padding: 48px 44px; }
+.login-panel h1 { margin: 0; font-size: 26px; }
+.login-hint { margin: 8px 0 28px; color: var(--platform-muted); font-size: 14px; }
+
+.login-error { margin-bottom: 20px; padding: 11px 14px; border-radius: 10px; color: #a61b2b; background: #fdecee; font-size: 14px; }
+.login-error.validation-summary-valid { display: none; }
+.login-error ul { margin: 0; padding: 0; list-style: none; }
+.login-setup { margin: -8px 0 20px; font-size: 14px; }
+
+.login-field { margin-bottom: 18px; }
+.login-field label { display: block; margin-bottom: 7px; font-size: 14px; font-weight: 600; }
+.login-input { width: 100%; height: 46px; padding: 0 14px; border: 1px solid #cbd2de; border-radius: 10px; color: var(--platform-ink); background: #fff; font: inherit; font-size: 16px; }
+.login-input:focus { border-color: var(--platform-primary); outline: 3px solid var(--platform-primary-soft); }
+.login-input.input-validation-error { border-color: #c9283b; }
+.login-field-error { color: #a61b2b; font-size: 13px; }
+
+.login-password { position: relative; }
+.login-password .login-input { padding-right: 68px; }
+.login-toggle { position: absolute; inset: 5px 5px 5px auto; padding: 0 12px; border: 0; border-radius: 7px; color: var(--platform-primary); background: transparent; font: inherit; font-size: 14px; cursor: pointer; }
+.login-toggle:hover { background: var(--platform-primary-soft); }
+
+.login-submit { width: 100%; height: 48px; margin-top: 8px; border: 0; border-radius: 10px; color: #fff; background: var(--platform-primary); font: inherit; font-weight: 700; cursor: pointer; transition: background .15s; }
+.login-submit:hover { background: #1f43aa; }
+.login-submit:disabled { opacity: .65; cursor: default; }
+.login-toggle:focus-visible, .login-submit:focus-visible, .login-panel a:focus-visible { outline: 3px solid #9db5f7; outline-offset: 2px; }
+
+.login-panel a { color: var(--platform-primary); }
+.login-panel a:hover { text-decoration: underline; }
+.login-forget { display: inline-block; margin-top: 20px; font-size: 14px; }
+
+@media (max-width: 767px) {
+  .login-page { padding: 16px; }
+  .login-shell { grid-template-columns: minmax(0, 1fr); }
+  .login-intro { flex-direction: row; align-items: center; justify-content: flex-start; gap: 16px; padding: 22px 24px; }
+  .login-intro-title { font-size: 22px; }
+  .login-intro .login-intro-copy { margin-top: 2px; font-size: 14px; }
+  .login-panel { padding: 30px 24px; }
+}

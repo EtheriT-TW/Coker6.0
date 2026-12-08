@@ -1,0 +1,24 @@
+@using System.Globalization;
+@using EtheriT.Coker.Application.Shared.Dto.Product;
+@using EtheriT.Coker.Application.Shared.i18n;
+@*
+    商品頁伺服器端預先輸出的公開售價與庫存狀態（非會員現金價，與 Product JSON-LD 同一份資料）。
+    放在前端渲染時會先清空的容器內，讓不執行 JavaScript 的搜尋引擎與 AI 爬蟲也能讀到；
+    JS 載入後由版型腳本覆蓋為完整的價格選項。顯示規則與 Layout_2.js 的 showPrice 一致。
+*@
+@{
+    var productSeo = ViewBag.ProductSeoData as ProductSeoDataDto;
+    string buyState = ViewBag.storeBuyState ?? "";
+    bool isLogin = ViewBag.isLogin == true;
+    bool showPrice = buyState == "Pay" || buyState == "noPay" || (buyState == "menberPay" && isLogin);
+    int decimalDigits = ViewBag.PriceCurrencyDecimalDigits is int digits ? digits : 0;
+    string currencySymbol = ViewBag.PriceCurrencySymbol ?? "NT$";
+}
+@if (showPrice && productSeo?.PublicPrice is decimal price)
+{
+    <p class="product-server-price w-100 mb-2">
+        <span>@L.get("QuickCartPriceLabel")</span>
+        <span class="text-danger fw-bold">@currencySymbol@price.ToString("N" + decimalDigits, CultureInfo.InvariantCulture)</span>
+        <span>・@(productSeo.IsAvailable ? L.get("ProdInStock") : L.get("ProdEmpty"))</span>
+    </p>
+}

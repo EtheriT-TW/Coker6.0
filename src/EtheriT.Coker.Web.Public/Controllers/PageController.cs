@@ -814,6 +814,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     [model.SafeHtml, resolvedPageTitle, model.locale], () => Task.FromResult(analyze()),
                     cached => cached.TextParts != null && cached.DirectoryIds != null));
             ViewData["Description"] = seoDescription;
+            ViewBag.CatalogPrefill = await BuildCatalogPrefillAsync(model, view, siteId, defaultData.OrgName);
             ViewBag.GA4 = model.storeSet.GA4;
             ViewBag.GTM = model.storeSet.GTM;
             ViewBag.GoogleAds = model.storeSet.GoogleAds;
@@ -875,6 +876,10 @@ namespace EtheriT.Coker.Web.Public.Controllers
                 RemoveNullStructuredDataValues(productStructuredData);
 
                 ViewBag.ProductStructuredDataProductId = productSeoData.Id;
+                // 商品頁版型用同一份公開資料預先輸出簡介、料號、售價與庫存，JS 載入後再覆蓋為完整互動內容。
+                ViewBag.ProductSeoData = productSeoData;
+                // 頁面上的主圖用站內相對路徑（與 JS 載入後相同），避免本機或子站使用正式網域的絕對網址而載入失敗。
+                ViewBag.ProductImageUrl = model.PageData.ImageUrl;
                 ViewBag.ProductStructuredDataJson = JsonConvert.SerializeObject(
                     productStructuredData,
                     Formatting.None,
@@ -1371,6 +1376,52 @@ namespace EtheriT.Coker.Web.Public.Controllers
             return Regex.Replace(sku.Trim(), @"\s+", "-");
         }
 
+
+        /// <summary>
+        /// 分類頁目錄第一頁由伺服器先查好，畫面輸出可讀清單並把同一份資料交給 JS，首次載入不再重抓。
+        /// 使用者帶排序／篩選／分頁條件進站時不預先輸出，維持 JS 原流程。
+        /// </summary>
+        private async Task<List<CatalogPrefillItem>> BuildCatalogPrefillAsync(
+            PageViewModel model,
+            string view,
+            long siteId,
+            string? orgName)
+        {
+            var output = new List<CatalogPrefillItem>();
+            if (!string.Equals(view, "Index", StringComparison.OrdinalIgnoreCase) ||
+                !CatalogPrefill.CanPrefill(Request.Query))
+            {
+                return output;
+            }
+
+            var frames = CatalogPrefill.FindFrames(htmlProcessor, siteId, model.SafeHtml, model.ParentSafeHtml);
+            foreach (var frame in frames)
+            {
+                try
+                {
+                    var result = await directoryAppService.GetReleInfo(frame.Option);
+                    if (result?.ReleInfos == null || result.ReleInfos.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    output.Add(new CatalogPrefillItem
+                    {
+                        FrameId = frame.FrameId,
+                        Option = frame.Option,
+                        Result = result,
+                        Cards = CatalogPrefill.BuildCards(result, orgName)
+                    });
+                }
+                catch
+                {
+                    // 預先輸出失敗時交回 JS 原本的 API 載入，不影響頁面。
+                }
+            }
+
+            return output;
+        }
+
         private string BuildCanonicalPageUrl(
             PageViewModel model,
             bool isHomePage,
@@ -1386,12 +1437,15 @@ namespace EtheriT.Coker.Web.Public.Controllers
             }
 
             var pageView = model.PageData?.PageView ?? string.Empty;
+            // 網址規則集中於 PublicUrlRules，與 Sitemap、後台診斷及 AI 助理的網址解析一致。
             var relativeUrl = pageView switch
             {
-                "Article" => $"{model.orgName}/search/article/{model.PageData!.Id}",
-                "Product" => $"{model.orgName}/search/product/{model.PageData!.Id}",
-                "Techcert" => $"{model.orgName}/search/techcert/{model.PageData!.Id}",
-                _ => $"{model.orgName}/{model.PageData?.CurrentUrl?.TrimStart('/') ?? string.Empty}"
+                "Article" => PublicUrlRules.ArticlePath(model.orgName, model.PageData!.Id),
+                "Product" => PublicUrlRules.ProductPath(model.orgName, model.PageData!.Id),
+                "Techcert" => PublicUrlRules.TechnicalCertificatePath(model.orgName, model.PageData!.Id),
+                _ => string.IsNullOrWhiteSpace(model.PageData?.CurrentUrl?.Trim('/'))
+                    ? $"{model.orgName}/"
+                    : PublicUrlRules.MenuPath(model.orgName, model.PageData!.CurrentUrl!)
             };
             var canonicalUrl = new Uri(rootUri, relativeUrl).AbsoluteUri;
 

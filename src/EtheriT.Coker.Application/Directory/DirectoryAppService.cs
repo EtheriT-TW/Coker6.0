@@ -413,12 +413,15 @@ namespace EtheriT.Coker.Application.Directory
                 return new List<DirectoryGetDataDto>();
             }
 
-            return await db.Directory
+            var directories = await db.Directory
                 .AsNoTracking()
                 .Where(e =>
                     directoryIds.Contains(e.Id) &&
                     !e.IsDeleted &&
                     e.FK_WebsiteId == websiteId)
+                .ToListAsync();
+
+            var output = directories
                 .Select(e => new DirectoryGetDataDto
                 {
                     Id = e.Id,
@@ -427,8 +430,57 @@ namespace EtheriT.Coker.Application.Directory
                     Type = e.Type,
                     Visible = e.Visible
                 })
-                .ToListAsync();
+                .ToList();
+
+            // 只有目錄本身沒寫描述時才會用到商品名稱，這裡只查一個商品目錄，避免拖慢頁面。
+            var productDirectory = directories
+                // 頁面上的商品目錄不論 Visible（選單顯示設定）都會列出商品，這裡同樣不看 Visible。
+                .Where(e => (DirectoryTypeEnum)e.Type == DirectoryTypeEnum.商品)
+                .OrderBy(e => e.Id)
+                .FirstOrDefault();
+            if (productDirectory != null)
+            {
+                try
+                {
+                    var siteIds = await db.MappingWebsiteRelationship
+                        .Where(e => e.FatherId == websiteId && !e.IsDeleted)
+                        .Select(e => e.Id)
+                        .ToListAsync();
+                    siteIds.Add(websiteId);
+                    var candidateIds = await GetDirectoryContentCandidateIdsAsync(
+                        productDirectory, DirectoryTypeEnum.商品, siteIds);
+                    if (candidateIds.Count > 0)
+                    {
+                        var now = DateTime.Now;
+                        // 搜尋引擎以訪客身分瀏覽，固定用訪客權限挑選商品。
+                        var query = db.Prods.AsNoTracking()
+                            .Where(x => candidateIds.Contains(x.Id))
+                            .Where(x => !x.IsDeleted && x.Visible && !x.RemovedFromShelves)
+                            .Where(x => siteIds.Contains(x.FK_WebsiteId))
+                            .Where(x => x.permanent || (now >= x.StartTime && now <= x.EndTime));
+                        query = ApplyFrontProductViewPermission(query, websiteId, null);
+                        var titles = await query
+                            .OrderByDescending(x => x.Id)
+                            .Select(x => x.Title)
+                            .Take(SeoSampleItemCount)
+                            .ToListAsync();
+                        var target = output.First(e => e.Id == productDirectory.Id);
+                        target.SampleItemTitles = titles
+                            .Where(title => !string.IsNullOrWhiteSpace(title))
+                            .Select(title => title!)
+                            .ToList();
+                    }
+                }
+                catch
+                {
+                    // 預設描述只是輔助資訊，查詢失敗時退回不含商品名稱的版本。
+                }
+            }
+
+            return output;
         }
+
+        private const int SeoSampleItemCount = 3;
 
         private async Task<DirectoryReleInfoGetDto> TechCertReleInfo(DirectoryReleInfoInputDto dto)
         {

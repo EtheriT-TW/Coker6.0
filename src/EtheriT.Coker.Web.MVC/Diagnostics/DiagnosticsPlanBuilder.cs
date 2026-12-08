@@ -1,3 +1,4 @@
+using EtheriT.Coker.Application.Shared.Common;
 using EtheriT.Coker.Application.Shared.Dto.enumType.WebMenu;
 using EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore;
 using EtheriT.Coker.Web.MVC.Startup;
@@ -65,37 +66,37 @@ public sealed class DiagnosticsPlanBuilder(NavigationProvider navigation, CokerD
                     : menu.PageType == PageTypeEnum.購物車 && features.Contains("OrderList");
                 if (!supported) continue;
                 if (string.IsNullOrWhiteSpace(menu.RouterName) || !System.Text.RegularExpressions.Regex.IsMatch(menu.RouterName, @"^[\p{L}\p{N}_-]+$")) continue;
-                var uri = new Uri(root, Uri.EscapeDataString(site.OrgName) + "/" + Uri.EscapeDataString(menu.RouterName));
+                var uri = new Uri(root, PublicUrlRules.MenuPath(site.OrgName, menu.RouterName));
                 allowedLinks.Add(uri.GetLeftPart(UriPartial.Path).TrimEnd('/'));
                 if (menu.PageType == PageTypeEnum.一般頁面) targets.Add(new(menu.Title ?? "網站頁面", uri.AbsoluteUri));
             }
         }
         if (features.Contains("Article"))
         {
-            allowedLinks.Add("detail-prefix:" + new Uri(root, Uri.EscapeDataString(site.OrgName) + "/search/article/").AbsoluteUri);
+            allowedLinks.Add("detail-prefix:" + new Uri(root, PublicUrlRules.DetailPrefix(site.OrgName, PublicUrlKind.Article)).AbsoluteUri);
             var now = DateTime.Now;
             var ids = await db.Article.AsNoTracking().Where(row => row.FK_WebsiteId == websiteId && row.Visible && !row.RemovedFromShelves
                 && (row.permanent || (row.StartTime < now && row.EndTime > now)))
                 .OrderBy(row => row.Id).Select(row => new { row.Id, row.Title }).Take(3).ToListAsync(token);
-            targets.AddRange(ids.Select(row => new PublicTarget("文章：" + row.Title, new Uri(root, Uri.EscapeDataString(site.OrgName) + "/search/article/" + row.Id).AbsoluteUri)));
+            targets.AddRange(ids.Select(row => new PublicTarget("文章：" + row.Title, new Uri(root, PublicUrlRules.ArticlePath(site.OrgName, row.Id)).AbsoluteUri)));
         }
         if (features.Contains("ProductList"))
         {
-            allowedLinks.Add("detail-prefix:" + new Uri(root, Uri.EscapeDataString(site.OrgName) + "/search/product/").AbsoluteUri);
+            allowedLinks.Add("detail-prefix:" + new Uri(root, PublicUrlRules.DetailPrefix(site.OrgName, PublicUrlKind.Product)).AbsoluteUri);
             var now = DateTime.Now;
             var ids = await db.Prods.AsNoTracking().Where(row => row.FK_WebsiteId == websiteId && row.Visible && !row.RemovedFromShelves
                 && (row.permanent || (row.StartTime <= now && row.EndTime > now)))
                 .OrderBy(row => row.Id).Select(row => new { row.Id, row.Title }).Take(3).ToListAsync(token);
-            targets.AddRange(ids.Select(row => new PublicTarget("商品：" + row.Title, new Uri(root, Uri.EscapeDataString(site.OrgName) + "/search/product/" + row.Id).AbsoluteUri)));
+            targets.AddRange(ids.Select(row => new PublicTarget("商品：" + row.Title, new Uri(root, PublicUrlRules.ProductPath(site.OrgName, row.Id)).AbsoluteUri)));
         }
         if (features.Contains("TechnicalCertificate"))
         {
-            allowedLinks.Add("detail-prefix:" + new Uri(root, Uri.EscapeDataString(site.OrgName) + "/search/techcert/").AbsoluteUri);
+            allowedLinks.Add("detail-prefix:" + new Uri(root, PublicUrlRules.DetailPrefix(site.OrgName, PublicUrlKind.TechnicalCertificate)).AbsoluteUri);
             var now = DateTime.Now;
             var ids = await db.TechnicalCertificates.AsNoTracking().Where(row => row.FK_WebsiteId == websiteId && row.Disp_opt
                 && (row.Permanent || ((!row.StartDate.HasValue || row.StartDate <= now) && (!row.EndDate.HasValue || row.EndDate >= now))))
                 .OrderBy(row => row.Id).Select(row => new { row.Id, row.Title }).Take(3).ToListAsync(token);
-            targets.AddRange(ids.Select(row => new PublicTarget("技術證照：" + row.Title, new Uri(root, Uri.EscapeDataString(site.OrgName) + "/search/techcert/" + row.Id).AbsoluteUri)));
+            targets.AddRange(ids.Select(row => new PublicTarget("技術證照：" + row.Title, new Uri(root, PublicUrlRules.TechnicalCertificatePath(site.OrgName, row.Id)).AbsoluteUri)));
         }
         targets = targets.DistinctBy(target => target.Url).ToList();
         allowedLinks.UnionWith(targets.Select(target => new Uri(target.Url).GetLeftPart(UriPartial.Path).TrimEnd('/')));

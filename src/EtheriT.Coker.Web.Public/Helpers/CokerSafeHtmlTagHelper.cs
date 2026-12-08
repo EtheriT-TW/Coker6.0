@@ -70,6 +70,10 @@ namespace EtheriT.Coker.Web.Public.Helpers
         [HtmlAttributeName("generated-html-suffix")]
         public string GeneratedHtmlSuffix { get; set; } = string.Empty;
 
+        // 分類頁目錄第一頁的伺服器端清單；只在輸出時插入，不進入清洗／快取產物。
+        [HtmlAttributeName("catalog-prefill")]
+        public IReadOnlyCollection<CatalogPrefillItem>? CatalogPrefillItems { get; set; }
+
         public override async Task ProcessAsync(TagHelperContext context, TagHelperOutput output)
         {
             output.TagName = null;
@@ -119,7 +123,7 @@ namespace EtheriT.Coker.Web.Public.Helpers
                 verifiedContent, verifiedParentContent, ContentWrapperClass, LazyLoadImages, BreadcrumbHtml,
                 RewriteUploadPaths, UploadParentOrgNames, GeneratedHtmlSuffix);
             // 子內容與父選單都在後端完成 hash 驗證後，才組合並輸出 HTML。
-            output.Content.SetHtmlContent(rendered.Html);
+            output.Content.SetHtmlContent(CatalogPrefill.Inject(rendered.Html, CatalogPrefillItems));
         }
     }
 }

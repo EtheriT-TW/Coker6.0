@@ -76,6 +76,7 @@ namespace EtheriT.Coker.Application.Shared.i18n
         public static string QuickCartViewProduct { get; } = "View full product details";
         public static string QuickCartProductImage { get; } = "Product image";
         public static string QuickCartPriceLabel { get; } = "Price";
+        public static string ProdInStock { get; } = "In stock";
         public static string QuickCartUnnamedSpec { get; } = "Unnamed option";
         public static string QuickCartPricePlan { get; } = "Price options";
         public static string QuickCartCannotPurchase { get; } = "Currently unavailable";

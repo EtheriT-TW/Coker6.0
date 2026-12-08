@@ -15,5 +15,7 @@ namespace EtheriT.Coker.Application.Shared.Dto.Directory
         public string? ArticleTemplateKey { get; set; }
         public List<TagGetSelectedDto> TagDatas { get; set; } = new List<TagGetSelectedDto>();
         public List<TagGetSelectedDto> ReverseTagDatas { get; set; } = new List<TagGetSelectedDto>();
+        /// <summary>SEO 用：商品目錄前台可見的前幾個商品名稱，供頁面沒寫描述時產生預設描述。</summary>
+        public List<string> SampleItemTitles { get; set; } = new List<string>();
     }
 }

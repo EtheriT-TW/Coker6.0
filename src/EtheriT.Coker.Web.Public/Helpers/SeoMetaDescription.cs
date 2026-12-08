@@ -13,6 +13,7 @@ namespace EtheriT.Coker.Web.Public.Helpers
         private const int MaximumManualDescriptionLength = 320;
         private const int MaximumCandidateCount = 100;
         private const int MinimumCandidateLength = 20;
+        private const int MaximumSampleItemTitleLength = 40;
 
         public static async Task<string> BuildAsync(
             IHtmlProcessor htmlProcessor,
@@ -207,33 +208,49 @@ namespace EtheriT.Coker.Web.Public.Helpers
             string pageTitle,
             string? locale)
         {
+            // 頁面常同時有側邊「選單」目錄與真正列商品／文章的目錄，優先用內容目錄。
+            // 內容目錄只要放在頁面上就會列出商品／文章（不看 Visible，Visible 是選單顯示用），所以不以 Visible 排除。
             var directory = directories?
-                .Where(item => item.Visible)
-                .OrderBy(item => item.Id)
+                .Where(item => item.Visible || IsContentDirectory(item))
+                .OrderBy(item => IsContentDirectory(item) ? 0 : 1)
+                .ThenBy(item => item.Id)
                 .FirstOrDefault();
             if (directory == null)
             {
                 return string.Empty;
             }
 
-            var title = NormalizePlainText(directory.Title);
-            if (string.IsNullOrWhiteSpace(title))
-            {
-                title = pageTitle;
-            }
-
+            var directoryTitle = NormalizePlainText(directory.Title);
             var directoryDescription = NormalizePlainText(directory.Description);
-            if (!IsWeakDescription(directoryDescription, title))
+            if (!IsWeakDescription(
+                    directoryDescription,
+                    string.IsNullOrWhiteSpace(directoryTitle) ? pageTitle : directoryTitle))
             {
                 return directoryDescription;
             }
 
+            // 範本句優先用頁面名稱（例如「MOTUL 化學品」），目錄元件標題常是「商品選單」這類通用名稱。
+            var title = string.IsNullOrWhiteSpace(pageTitle) ? directoryTitle : pageTitle;
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                return string.Empty;
+            }
+
             var isChinese = IsChineseLocale(locale);
+            var sampleItems = (directory.SampleItemTitles ?? new List<string>())
+                .Select(ShortenItemTitle)
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(3)
+                .ToList();
             return (DirectoryTypeEnum)directory.Type switch
             {
                 DirectoryTypeEnum.文章 => isChinese
                     ? $"本頁提供「{title}」相關文章目錄，包含最新消息、公告及相關內容。"
                     : $"Browse articles, news, announcements, and related content in {title}.",
+                DirectoryTypeEnum.商品 when sampleItems.Count > 0 => isChinese
+                    ? $"本頁提供「{title}」相關商品，包括{string.Join("、", sampleItems)}等，可線上查看商品規格、價格並選購。"
+                    : $"Shop {title}, including {string.Join(", ", sampleItems)}. View product details, specifications, and prices online.",
                 DirectoryTypeEnum.商品 => isChinese
                     ? $"本頁提供「{title}」相關商品目錄、產品介紹與選購資訊。"
                     : $"Browse products, product details, and shopping information in {title}.",
@@ -244,6 +261,26 @@ namespace EtheriT.Coker.Web.Public.Helpers
                     ? $"本頁提供「{title}」相關內容與資訊。"
                     : $"Browse content and information related to {title}."
             };
+        }
+
+        private static bool IsContentDirectory(DirectoryGetDataDto directory)
+        {
+            return (DirectoryTypeEnum)directory.Type is DirectoryTypeEnum.商品 or DirectoryTypeEnum.文章;
+        }
+
+        /// <summary>商品名稱常帶「｜賣點」等長尾字，預設描述只取主要名稱。</summary>
+        private static string ShortenItemTitle(string? value)
+        {
+            var text = NormalizePlainText(value);
+            var cut = text.IndexOfAny(new[] { '｜', '|' });
+            if (cut > 0)
+            {
+                text = text.Substring(0, cut).Trim();
+            }
+
+            return text.Length <= MaximumSampleItemTitleLength
+                ? text
+                : text.Substring(0, MaximumSampleItemTitleLength).TrimEnd();
         }
 
         private static bool IsWeakDescription(string description, string title)

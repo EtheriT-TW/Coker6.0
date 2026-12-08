@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EtheriT.Coker.Application.Shared.Ai;
+using EtheriT.Coker.Application.Shared.Common;
 using EtheriT.Coker.Application.Shared.Dto.enumType;
 using EtheriT.Coker.Web.MVC.Services.Ai;
 using EtheriT.Coker.Web.MVC.Startup;
@@ -285,6 +286,25 @@ public static partial class BackofficeSandboxChecks
         Require(AssistantEngine.TargetFeature(new("query.products", null, "x")) == "ProductList" &&
             AssistantEngine.TargetFeature(new("query.articles", "ProductList", "x")) == "Article",
             "Fixed query tools must resolve their actual target even when model Feature is missing or wrong.");
+        Require(AssistantEngine.ParsePlan("""{"Tool":"url.resolve","Feature":null,"Query":"https://www.example.com/C8SHOP/search/product/35769"}""").Tool == "url.resolve" &&
+            AssistantEngine.TargetFeature(new("url.resolve", "Article", "x")) == null &&
+            AssistantEngine.UrlFeature(PublicUrlKind.Product) == "ProductList" && AssistantEngine.UrlFeature(PublicUrlKind.Article) == "Article" &&
+            AssistantEngine.UrlFeature(PublicUrlKind.Menu) == "CustomPage" && AssistantEngine.UrlFeature(PublicUrlKind.Home) == "CustomPage",
+            "URL resolution takes the user's URL as Query; the server, not the model, decides the target feature.");
+        Require(PublicUrlRules.TryParse("https://www.example.com/C8SHOP/search/product/35769?psid=1", out var productUrl) &&
+            productUrl is { Kind: PublicUrlKind.Product, Id: 35769, OrgName: "C8SHOP", RouterName: "search" } &&
+            PublicUrlRules.TryParse("/C8SHOP/HONDA_Products_1/product/2", out var nestedUrl) && nestedUrl is { Kind: PublicUrlKind.Product, Id: 2, RouterName: "HONDA_Products_1" } &&
+            PublicUrlRules.TryParse("/C8SHOP/search/article/7", out var articleUrl) && articleUrl.Kind == PublicUrlKind.Article &&
+            PublicUrlRules.TryParse("/C8SHOP/search/techcert/3", out var certUrl) && certUrl.Kind == PublicUrlKind.TechnicalCertificate &&
+            PublicUrlRules.TryParse("/C8SHOP/Brandstory", out var menuUrl) && menuUrl is { Kind: PublicUrlKind.Menu, RouterName: "Brandstory" } &&
+            PublicUrlRules.TryParse("https://www.example.com/", out var homeUrl) && homeUrl.Kind == PublicUrlKind.Home &&
+            PublicUrlRules.TryParse("/C8SHOP", out var siteHomeUrl) && siteHomeUrl is { Kind: PublicUrlKind.Home, OrgName: "C8SHOP" } &&
+            !PublicUrlRules.TryParse("/upload/a.jpg", out _) && !PublicUrlRules.TryParse("/api/Product/GetMainDisplayOne", out _) &&
+            !PublicUrlRules.TryParse("javascript:alert(1)", out _) && !PublicUrlRules.TryParse("C8SHOP/Brandstory", out _) &&
+            PublicUrlRules.ProductPath("C8SHOP", 35769) == "C8SHOP/search/product/35769" &&
+            PublicUrlRules.DetailPrefix("C8SHOP", PublicUrlKind.Article) == "C8SHOP/search/article/" &&
+            PublicUrlRules.MenuPath("C8SHOP", "/Brandstory") == "C8SHOP/Brandstory" && PublicUrlRules.MenuPath("", "Brandstory") == "Brandstory",
+            "Front URL generation and parsing share one rule set: canonical detail, nested detail, menu, home, and reserved paths.");
         foreach (var reason in new[] { "edition-unavailable", "feature-disabled", "view-denied", "not-indexed", "definition-changed", "needs-review", "retired", "suspended", "experimental", "source-missing" })
         {
             var blocked = AssistantEngine.BlockedResult("prepare.create", "商品列表", reason, []);

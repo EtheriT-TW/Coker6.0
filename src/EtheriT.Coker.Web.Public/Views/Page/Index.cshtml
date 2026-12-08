@@ -75,6 +75,14 @@
     }
 }
 
+@{
+    var catalogPrefill = ViewBag.CatalogPrefill as List<EtheriT.Coker.Web.Public.Helpers.CatalogPrefillItem>;
+}
+@if (catalogPrefill != null && catalogPrefill.Count > 0)
+{
+    @* 與 /api/Directory/GetReleInfo 相同的資料，boot.js 首次載入直接使用，不再重抓。 *@
+    <script type="application/json" id="coker-catalog-prefill">@Json.Serialize(catalogPrefill.ToDictionary(item => item.FrameId, item => item.Result))</script>
+}
 <Content id="main">
     @if (Model.PageData.LayoutType == 6)
     {
@@ -96,7 +104,8 @@
                              rewrite-upload-paths="@Model.RewriteUploadPaths"
                              upload-org-name="@Model.UploadOrgName"
                              upload-parent-org-names="@Model.UploadParentOrgNames"
-                             breadcrumb-html="@breadcrumbBlockHtml"></coker-safe-html>
+                             breadcrumb-html="@breadcrumbBlockHtml"
+                             catalog-prefill="@catalogPrefill"></coker-safe-html>
         </div>
     }
     else
@@ -121,7 +130,8 @@
                          rewrite-upload-paths="@Model.RewriteUploadPaths"
                          upload-org-name="@Model.UploadOrgName"
                          upload-parent-org-names="@Model.UploadParentOrgNames"
-                         breadcrumb-html="@breadcrumbBlockHtml"></coker-safe-html>
+                         breadcrumb-html="@breadcrumbBlockHtml"
+                         catalog-prefill="@catalogPrefill"></coker-safe-html>
     }
 </Content>
 @if (ViewBag.ShowSwitchPage && Model.PageData != null && Model.PageData.holdPage == HoldPageNameEnum.Article)

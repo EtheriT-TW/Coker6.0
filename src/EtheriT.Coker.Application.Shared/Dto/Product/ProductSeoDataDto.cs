@@ -10,6 +10,10 @@ namespace EtheriT.Coker.Application.Shared.Dto.Product
         public long Id { get; set; }
         public string Title { get; set; } = string.Empty;
         public string? ItemNo { get; set; }
+        /// <summary>商品簡介原文（逐行），供商品頁伺服器端預先輸出，讓不執行 JS 的爬蟲可讀。</summary>
+        public string? Introduction { get; set; }
+        /// <summary>商品規格說明原文（逐行），供商品頁伺服器端預先輸出。</summary>
+        public string? Description { get; set; }
         public decimal? PublicPrice { get; set; }
         public bool IsAvailable { get; set; }
         public List<ProductSeoVariantDto> Variants { get; set; } = new();

@@ -2791,18 +2791,25 @@ namespace EtheriT.Coker.Application.Product
                 Id = product.Id,
                 Title = product.Title ?? string.Empty,
                 ItemNo = product.ItemNo,
+                Introduction = product.Introduction,
+                Description = product.Description,
                 PublicPrice = selected?.Price,
                 IsAvailable = selected?.IsAvailable == true,
                 Variants = variants
             };
         }
 
+        private const int MinimumStandaloneSeoDescriptionLength = 50;
+
         private string BuildProductSeoDescription(Prod prod)
         {
             var title = NormalizeSeoText(htmlProcessor.text(stringHandler.HtmlDecode(prod.Title ?? "")));
             var description = NormalizeSeoText(htmlProcessor.text(stringHandler.HtmlDecode(prod.Description ?? "")));
 
-            if (!IsWeakSeoDescription(description, title))
+            // 規格說明夠長才單獨使用；太短（常只有製造日期、出貨提醒）時補上商品名稱與簡介，
+            // 讓搜尋結果看得出是什麼商品。弱描述門檻（IsWeakSeoDescription）不變。
+            if (!IsWeakSeoDescription(description, title) &&
+                description.Count(char.IsLetterOrDigit) >= MinimumStandaloneSeoDescriptionLength)
             {
                 return description;
             }

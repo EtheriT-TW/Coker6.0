@@ -312,11 +312,17 @@ function SwiperInit(obj) {
             const $alts = [];
             const $class = [];
 
-            $(Id).find(".swiper-slide img").each(function () {
-                $images.push($(this).attr("src"));
-                $alts.push($(this).attr("alt") || "");
+            $(Id).find(".swiper-slide img, .swiper-slide iframe, .swiper-slide video").each(function () {
+                const $slide = $(this).closest(".swiper-slide");
+                const isMedia = $(this).is("iframe, video");
 
-                if ($(this).closest(".swiper-slide").hasClass("backstageType")) {
+                // 影片 slide 只用影片封面當縮圖，避免一張 slide 產生多張縮圖、與主輪播順序錯開
+                if (!isMedia && $slide.find("iframe, video").length > 0) return;
+
+                $images.push(isMedia ? getSlideMediaPoster(this) : $(this).attr("src"));
+                $alts.push($(this).attr(isMedia ? "title" : "alt") || "");
+
+                if ($slide.hasClass("backstageType")) {
                     $class.push("backstageType");
                 } else {
                     $class.push("");
@@ -1093,9 +1099,11 @@ function SwiperInit(obj) {
                         if (buildingPictureSlides) return;
                         if (!reuseIosPictureImage) loadPictureImages(this);
                         var activeSlide = $(this.slides[this.activeIndex]);
-                        $header_text.text(reuseIosPictureImage
+                        const activeTitle = reuseIosPictureImage
                             ? activeSlide.find('[data-picture-alt]').attr('data-picture-alt')
-                            : activeSlide.find("img").attr("alt"));
+                            : activeSlide.find("img").attr("alt");
+                        // 影片 slide 沒有 img，標題改取對應縮圖的 alt，避免停留在前一張的標題
+                        $header_text.text(activeTitle || $(pictureSwiperThumbs.slides[this.activeIndex]).find("img").attr("alt") || "");
                     },
                     slideChangeTransitionStart: function () {
                         if (buildingPictureSlides) return;
@@ -1174,27 +1182,37 @@ function SwiperInit(obj) {
                 var $images = [];
                 var seenItems = new Set();
                 var clickedIndex = -1;
-                $self.find(".templatecontent img,.swiper-slide img").filter(function () {
+                $self.find(".templatecontent img,.swiper-slide img,.swiper-slide iframe,.swiper-slide video").filter(function () {
                     return $(this).closest('.swiper-thumbs').length === 0;
                 }).each(function () {
                     var obj = {};
                     var $a = $(this).parents("a");
                     var link = $a.data("link") || "";
-                    var ratio = $a.data("ratio") || "9x16";
-                    var start_time = $a.data("start_time") || 0;
+                    const isIframe = $(this).is("iframe");
+                    const isMedia = isIframe || $(this).is("video");
+                    // 新版輪播編輯器的影片直接輸出 iframe／video，沒有外層 <a data-link>
+                    var ratio = isMedia ? ($(this).data("ratio") || "16x9") : ($a.data("ratio") || "9x16");
+                    var start_time = (isMedia ? $(this).data("start_time") : $a.data("start_time")) || 0;
                     var keep_time = $(this).data("keep_time") || 5;
                     keep_time = keep_time * 1000;
-                    obj['src'] = sourcePictureLazyImages.getSource(this) || $(this).attr("src");
+                    obj['src'] = isMedia
+                        ? getSlideMediaPoster(this)
+                        : (sourcePictureLazyImages.getSource(this) || $(this).attr("src"));
                     obj['fullSrc'] = $a.attr('data-full-src') || obj['src'];
                     obj['mediumSrc'] = $a.attr('data-medium-src') || '';
-                    obj['alt'] = typeof ($(this).attr("alt")) == "undefined" ? "" : $(this).attr("alt");
+                    obj['alt'] = $(this).attr(isMedia ? "title" : "alt") || "";
                     const isRealImageLoaded = $(this).attr("src") === obj['src'] && this.naturalWidth > 0;
                     const imageWidth = isRealImageLoaded ? this.naturalWidth : Number($(this).attr('width'));
                     const imageHeight = isRealImageLoaded ? this.naturalHeight : Number($(this).attr('height'));
-                    obj['thumbnailRatio'] = imageWidth > 0 && imageHeight > 0 ? imageWidth / imageHeight : 1.5;
+                    obj['thumbnailRatio'] = isMedia ? 16 / 9 : imageWidth > 0 && imageHeight > 0 ? imageWidth / imageHeight : 1.5;
 
                     let item = null;
-                    if (link.startsWith("https://www.youtube.com") || link.startsWith("https://www.facebook.com")) item = { type: "iframe", src: link, ratio: ratio, startTime: start_time, keepTime: keep_time };
+                    if (isMedia) {
+                        const mediaSrc = getSlideMediaSource(this);
+                        if (!mediaSrc) return;
+                        item = { type: isIframe ? "iframe" : "video", src: mediaSrc, ratio: ratio, startTime: start_time, keepTime: keep_time };
+                    }
+                    else if (link.startsWith("https://www.youtube.com") || link.startsWith("https://www.facebook.com")) item = { type: "iframe", src: link, ratio: ratio, startTime: start_time, keepTime: keep_time };
                     else if (isVideoFile(link)) item = { type: "video", src: link, ratio: ratio, startTime: start_time, keepTime: keep_time };
                     else item = {
                         type: "image",
@@ -1789,6 +1807,22 @@ function SameHeight($swiper) {
         var $slide = $(this);
         $slide.css("min-height", height);
     });
+}
+
+/* 取得輪播 slide 內 iframe／video 的影片網址（切換 slide 時 iframe 的 src 會被清空並暫存到 data-src） */
+function getSlideMediaSource(media) {
+    const $media = $(media);
+    return $media.attr("src") || $media.data("src") || $media.find("source").attr("src") || "";
+}
+
+/* 取得輪播 slide 內影片的封面圖：後台設定的封面 > video 的 poster > YouTube 預設縮圖 > 系統預設圖 */
+function getSlideMediaPoster(media) {
+    const $media = $(media);
+    const poster = $media.closest(".swiper-slide").attr("data-coker-poster") || $media.attr("poster");
+    if (poster) return poster;
+
+    const youtubeId = getSlideMediaSource(media).match(/youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})/);
+    return youtubeId ? `https://img.youtube.com/vi/${youtubeId[1]}/hqdefault.jpg` : "/images/defaultImage/video.jpg";
 }
 
 const isVideoFile = function (url) {

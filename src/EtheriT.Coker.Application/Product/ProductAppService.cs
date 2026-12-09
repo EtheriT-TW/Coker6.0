@@ -18,6 +18,7 @@ using EtheriT.Coker.Application.Shared.Dto.Import;
 using EtheriT.Coker.Application.Shared.Dto.Product;
 using EtheriT.Coker.Application.Shared.Dto.Processor;
 using EtheriT.Coker.Application.Shared.Dto.Role;
+using EtheriT.Coker.Application.Shared.Common;
 using EtheriT.Coker.Application.Shared.Dto.Tag;
 using EtheriT.Coker.Application.Shared.Dto.TechnicalCertificate;
 using EtheriT.Coker.Application.Shared.Dto.WebMenu;
@@ -949,7 +950,8 @@ namespace EtheriT.Coker.Application.Product
             DataSourceLoadOptions loadOptions,
             string? pids,
             string? tagIds,
-            bool excludeUnavailable = false)
+            bool excludeUnavailable = false,
+            string? brand = null)
         {
             try
             {
@@ -1002,6 +1004,40 @@ namespace EtheriT.Coker.Application.Product
                     baseQuery = baseQuery.Where(p => matchedProductIds.Contains(p.Id));
                 }
 
+                // 品牌過濾：none＝未綁定品牌標籤、multiple＝多個不同品牌、數字＝指定品牌標籤 Id。
+                var brandFilter = (brand ?? string.Empty).Trim().ToLowerInvariant();
+                if (brandFilter.Length > 0)
+                {
+                    var brandAssociations =
+                        from ta in db.Tag_Associates.AsNoTracking()
+                        join t in db.Tags.AsNoTracking() on ta.FK_TId equals t.Id
+                        where ta.Type == TagAssociateTypeEnum.商品
+                           && !ta.IsDeleted && !t.IsDeleted && t.IsBrand
+                        select new
+                        {
+                            ProdId = ta.FK_AId,
+                            TagId = t.Id,
+                            Name = (t.BrandName == null || t.BrandName.Trim() == "") ? t.Title : t.BrandName
+                        };
+
+                    if (brandFilter == "none")
+                    {
+                        baseQuery = baseQuery.Where(p => !brandAssociations.Any(a => a.ProdId == p.Id));
+                    }
+                    else if (brandFilter == "multiple")
+                    {
+                        var multipleBrandIds = brandAssociations
+                            .GroupBy(a => a.ProdId)
+                            .Where(g => g.Select(a => a.Name).Distinct().Count() > 1)
+                            .Select(g => g.Key);
+                        baseQuery = baseQuery.Where(p => multipleBrandIds.Contains(p.Id));
+                    }
+                    else if (long.TryParse(brandFilter, out var brandTagId))
+                    {
+                        baseQuery = baseQuery.Where(p => brandAssociations.Any(a => a.ProdId == p.Id && a.TagId == brandTagId));
+                    }
+                }
+
                 var baseResult = await DataSourceLoader.LoadAsync(baseQuery, loadOptions);
 
                 var pageRows = ((IEnumerable<object>)baseResult.data).Cast<ProductListBase>().ToList();
@@ -1025,6 +1061,12 @@ namespace EtheriT.Coker.Application.Product
                         g => g.Key,
                         g => string.Join("、", g.Select(x => x.TagName).Distinct().OrderBy(n => n))
                     );
+                var brandTagMap = await LoadProductBrandTagsAsync(pageIds);
+                var siteDefaultBrandName = await db.Websites
+                    .AsNoTracking()
+                    .Where(e => e.Id == webid)
+                    .Select(e => e.DefaultBrandName)
+                    .FirstOrDefaultAsync();
                 // 最小圖的路徑/檔名
                 var imageMap = await fileUploadAppService.GetMinImageMapAsync(pageIds);
 
@@ -1102,6 +1144,9 @@ namespace EtheriT.Coker.Application.Product
 
                     imageMap.TryGetValue(p.Id, out var imgPath);
                     tagMap.TryGetValue(p.Id, out var tagsText);
+                    var brandInfo = ProductBrandRules.Resolve(
+                        brandTagMap.TryGetValue(p.Id, out var brandTags) ? brandTags : null,
+                        siteDefaultBrandName);
                     stockMap.TryGetValue(p.Id, out var stockInfo);
                     var stockQuantity = stockInfo?.StockQuantity ?? 0;
                     var alertQuantity = stockInfo?.AlertQuantity ?? 0;
@@ -1139,6 +1184,8 @@ namespace EtheriT.Coker.Application.Product
                         LastModificationTime = p.LastModificationTime ?? p.CreationTime,
                         MinsizeImage = imgPath ?? "/images/noImg.jpg",
                         TagNames = tagsText ?? "",
+                        BrandText = brandInfo.DisplayText,
+                        BrandSource = (int)brandInfo.Source,
                         IsSelected = p.IsSelected
                     };
                 }).ToList();
@@ -1174,16 +1221,39 @@ namespace EtheriT.Coker.Application.Product
                    && !t.IsDeleted
                    && !p.IsDeleted
                    && p.FK_WebsiteId == webid
-                group t by new { t.Id, t.Title } into g
+                group t by new { t.Id, t.Title, t.IsBrand } into g
                 orderby g.Key.Title
                 select new TagGetSelectedDto
                 {
                     FK_TId = g.Key.Id,
-                    Tag_Name = g.Key.Title
+                    Tag_Name = g.Key.Title,
+                    IsBrand = g.Key.IsBrand
                 }
             ).ToListAsync();
 
             return tags;
+        }
+        /// <summary>網站是否有設定品牌（品牌標籤或預設品牌），沒有時後台隱藏品牌欄位與品牌過濾。</summary>
+        public async Task<ProductBrandSettingDto> GetProductBrandSetting()
+        {
+            var output = new ProductBrandSettingDto();
+            try
+            {
+                long webid = await loginUserData.GetWebsiteId();
+                output.HasBrandTags = await db.Tags
+                    .AsNoTracking()
+                    .AnyAsync(t => t.FK_WebsiteId == webid && !t.IsDeleted && t.IsBrand);
+                output.DefaultBrandName = await db.Websites
+                    .AsNoTracking()
+                    .Where(e => e.Id == webid)
+                    .Select(e => e.DefaultBrandName)
+                    .FirstOrDefaultAsync();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.Message);
+            }
+            return output;
         }
         public async Task<ProdGetDataDto> GetProdDataOne(long Id)
         {
@@ -2786,6 +2856,13 @@ namespace EtheriT.Coker.Application.Product
                     .ThenBy(e => e.Stock.Id)
                     .FirstOrDefault();
 
+            var brandTags = await LoadProductBrandTagsAsync(new List<long> { product.Id });
+            var siteDefaultBrandName = await db.Websites
+                .AsNoTracking()
+                .Where(e => e.Id == websiteId)
+                .Select(e => e.DefaultBrandName)
+                .FirstOrDefaultAsync();
+
             return new ProductSeoDataDto
             {
                 Id = product.Id,
@@ -2795,8 +2872,39 @@ namespace EtheriT.Coker.Application.Product
                 Description = product.Description,
                 PublicPrice = selected?.Price,
                 IsAvailable = selected?.IsAvailable == true,
-                Variants = variants
+                Variants = variants,
+                Brand = ProductBrandRules.Resolve(
+                    brandTags.TryGetValue(product.Id, out var tags) ? tags : null,
+                    siteDefaultBrandName)
             };
+        }
+
+        /// <summary>取得商品身上「是品牌」的標籤（品牌判斷規則見 ProductBrandRules）。</summary>
+        private async Task<Dictionary<long, List<ProductBrandTag>>> LoadProductBrandTagsAsync(List<long> productIds)
+        {
+            if (productIds.Count == 0)
+            {
+                return new Dictionary<long, List<ProductBrandTag>>();
+            }
+
+            var rows = await (
+                from ta in db.Tag_Associates.AsNoTracking()
+                join t in db.Tags.AsNoTracking() on ta.FK_TId equals t.Id
+                where ta.Type == TagAssociateTypeEnum.商品
+                   && !ta.IsDeleted && !t.IsDeleted && t.IsBrand
+                   && productIds.Contains(ta.FK_AId)
+                select new { ProdId = ta.FK_AId, TagId = t.Id, t.Title, t.BrandName }
+            ).ToListAsync();
+
+            return rows
+                .GroupBy(e => e.ProdId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g
+                        .GroupBy(e => e.TagId)
+                        .Select(e => e.First())
+                        .Select(e => new ProductBrandTag(e.TagId, e.Title ?? string.Empty, e.BrandName))
+                        .ToList());
         }
 
         private const int MinimumStandaloneSeoDescriptionLength = 50;

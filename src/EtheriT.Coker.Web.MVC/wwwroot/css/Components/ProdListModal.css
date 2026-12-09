@@ -119,8 +119,13 @@
     color: #fff;
 }
 
+.prod-modal-filter-panel.has-brand {
+    grid-template-columns: minmax(240px, 1fr) minmax(200px, 260px) auto auto;
+}
+
 @media (max-width: 767.98px) {
-    .prod-modal-filter-panel {
+    .prod-modal-filter-panel,
+    .prod-modal-filter-panel.has-brand {
         grid-template-columns: 1fr;
         align-items: stretch;
     }

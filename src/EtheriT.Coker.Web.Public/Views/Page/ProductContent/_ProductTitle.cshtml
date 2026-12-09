@@ -1,0 +1,41 @@
+﻿@using EtheriT.Coker.Application.Shared.Dto.Product;
+@model PageViewModel
+@*
+    商品標題：商品有品牌標籤時，把標題中第一個出現的品牌名稱（不分大小寫）換成連到該品牌標籤搜尋頁的連結；
+    標題沒有品牌名稱時，在標題前加上品牌連結。網站預設品牌不加連結。
+    data-brand-* 交給 controller.js render() 以同樣規則重畫（JS 會用 API 資料覆蓋標題）。
+*@
+@{
+    var productTitle = Model.PageData?.Title ?? string.Empty;
+    var seoProduct = ViewBag.ProductSeoData as ProductSeoDataDto;
+    var brandHref = ViewBag.ProductBrandHref as string;
+    var brandName = string.IsNullOrWhiteSpace(brandHref) ? null : seoProduct?.Brand?.Name;
+    var brandTag = string.IsNullOrWhiteSpace(brandHref) ? null : seoProduct?.Brand?.TagTitle;
+    var matchIndex = -1;
+    var matchLength = 0;
+    if (!string.IsNullOrWhiteSpace(brandName))
+    {
+        foreach (var candidate in new[] { brandName, brandTag })
+        {
+            if (string.IsNullOrWhiteSpace(candidate)) continue;
+            matchIndex = productTitle.IndexOf(candidate.Trim(), StringComparison.OrdinalIgnoreCase);
+            if (matchIndex >= 0)
+            {
+                matchLength = candidate.Trim().Length;
+                break;
+            }
+        }
+    }
+}
+<h1 class="pro_title title fs-2" data-brand-name="@brandName" data-brand-tag="@brandTag" data-brand-href="@(string.IsNullOrWhiteSpace(brandName) ? null : brandHref)">@if (string.IsNullOrWhiteSpace(brandName))
+{
+    @productTitle
+}
+else if (matchIndex >= 0)
+{
+    @productTitle.Substring(0, matchIndex)<a class="pro_brand_link" href="@brandHref" title="@brandName">@productTitle.Substring(matchIndex, matchLength)</a>@productTitle.Substring(matchIndex + matchLength)
+}
+else
+{
+    <a class="pro_brand_link" href="@brandHref" title="@brandName">@brandName</a>@(" " + productTitle)
+}</h1>

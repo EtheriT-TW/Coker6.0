@@ -700,7 +700,8 @@
         "../EtheriT.Coker.Application/Product/ProductAppService.cs",
         "../EtheriT.Coker.Application.Shared/Dto/Product/ProdAddUpDto.cs",
         "wwwroot/js/CokerCore/Product.js",
-        "EtheriT.Coker.Web.MVC.csproj"
+        "EtheriT.Coker.Web.MVC.csproj",
+        "../EtheriT.Coker.Application.Shared/Common/ProductBrandRules.cs"
       ],
       "cases": [
         {
@@ -892,6 +893,13 @@
           "expected": "目前商品新增來源能連結，畫面名稱150字／簡介3000字與後端空白名稱限制可擷取；來源異動改版本、缺漏不沿用舊完整描述；結果只是靜態分析，不能算SQL／瀏覽器通過，不支援功能不產生虛假描述。",
           "mode": "isolated",
           "executor": "sandbox/product-workflow"
+        },
+        {
+          "id": "ProductManagement.ProductList.brand",
+          "title": "商品品牌欄與品牌過濾",
+          "steps": "以有品牌標籤、未貼品牌標籤（網站有／無預設品牌）及貼了兩個不同品牌標籤的商品，檢查品牌欄顯示，並依指定品牌、未綁定品牌標籤、多個品牌標籤過濾。另以沒有品牌標籤也沒有預設品牌的網站、只有預設品牌的網站開啟商品列表。",
+          "expected": "品牌欄依品牌標籤→網站預設品牌→未設定顯示來源；多個不同品牌標籤顯示「多個品牌標籤」且前台不輸出品牌；過濾結果與條件一致並可與標籤過濾併用。未設定品牌的網站不顯示品牌欄與品牌過濾；只有預設品牌時顯示品牌欄、不顯示品牌過濾。",
+          "mode": "review"
         }
       ]
     },
@@ -1547,7 +1555,8 @@
         "Diagnostics/BackofficeSandboxChecks.cs",
         "Diagnostics/BackofficeReadOnlyChecks.cs",
         "Diagnostics/BackofficeSourceInventory.cs",
-        "Diagnostics/BackofficeWorkflowCatalog.cs"
+        "Diagnostics/BackofficeWorkflowCatalog.cs",
+        "../EtheriT.Coker.Application/Tag/TagAppService.cs"
       ],
       "cases": [
         {
@@ -1626,6 +1635,13 @@
           "steps": "測試取消刪除及刪除有關聯的測試群組。",
           "expected": "取消不改資料；關聯依規則處理，不誤刪其他標籤。",
           "mode": "isolated"
+        },
+        {
+          "id": "ContentManagement.Tag.brand",
+          "title": "品牌標籤與品牌正式名稱",
+          "steps": "在標籤列表只勾選某標籤的「品牌」或只修改「品牌正式名稱」後存檔，再重新查詢；另確認只改品牌欄位時標籤名稱不被清空。",
+          "expected": "品牌勾選與正式名稱保存且不影響標籤名稱；正式名稱空白時以標籤名稱作為品牌。品牌只由各站自行勾選，不依標籤 Id 或名稱判斷。",
+          "mode": "review"
         }
       ]
     },
@@ -3251,6 +3267,8 @@
       "sources": [
         "Controllers/StoreSettingsController.cs",
         "Views/StoreSettings/MarketingSettings.cshtml",
+        "Views/Shared/Components/Modal/ProdSelectModal.cshtml",
+        "wwwroot/js/Components/ProdListModal.js",
         "Diagnostics/BackofficeReadOnlyChecks.cs"
       ],
       "cases": [
@@ -3321,6 +3339,13 @@
           "steps": "測試固定價格及參考價打折批次套用，再刪除測試活動。",
           "expected": "商品活動價正確，刪除不影響其他活動。",
           "mode": "isolated"
+        },
+        {
+          "id": "StoreSettings.MarketingSettings.product-picker-brand",
+          "title": "選擇商品視窗的品牌過濾",
+          "steps": "在有品牌標籤的網站開啟活動的「選擇商品」，依指定品牌、未綁定品牌標籤、多個品牌標籤過濾並與商品標籤、隱藏售完併用，按「清除篩選」；再於沒有品牌標籤的網站開啟同一視窗。",
+          "expected": "有品牌標籤時顯示品牌下拉且結果與條件一致，清除篩選會一併清空品牌；沒有品牌標籤時不顯示品牌下拉，畫面與原本相同。已勾選商品不因過濾被取消。",
+          "mode": "review"
         }
       ]
     },
@@ -4007,6 +4032,13 @@
           "title": "國家與行政區名稱顯示",
           "steps": "在測試環境取得新相依並更新 MVC／Platform 資產，開啟國家選單核對德國、比利時等名稱；選中國，檢查 Hainan／Chongqing 選項顯示海南省／重慶市，再測日本、美國及台灣。選擇並保存重開，對照送出值與原資料；另測自訂／缺譯名名稱與國家草稿切換。 回歸確認黑龍江省正確顯示；產生資產時須明確合併 zh 與 zh_Hant，中文行政區資料不完整應失敗，不可產生全英文的空翻譯表。",
           "expected": "兩端國家及行政區優先使用同一份繁體中文顯示名稱，台灣維持原中文。翻譯只改顯示文字、不改 option value，保存仍使用原 canonical 值；缺譯名或未知原文保留，不猜測、不清空舊資料。MVC 首次建置、未變更快取命中及開發／正式模式切換後，CokerAddressDisplayNames 均先於地址模組就緒，國家與行政區選項及搜尋正常，沒有未定義或重複初始化錯誤。需實際 bundle／瀏覽器驗收，未綁 executor，不列自動清單或通過數。",
+          "mode": "review"
+        },
+        {
+          "id": "SystemManagement.Index.default-brand",
+          "title": "網站預設品牌／自有品牌名稱",
+          "steps": "在網站資訊填入或清空「預設品牌／自有品牌名稱」後儲存並重新開啟。",
+          "expected": "值正確保存；未貼品牌標籤的商品以此作為品牌（前台 Product JSON-LD brand、後台商品列表顯示「預設」），清空後改為未設定。",
           "mode": "review"
         }
       ]

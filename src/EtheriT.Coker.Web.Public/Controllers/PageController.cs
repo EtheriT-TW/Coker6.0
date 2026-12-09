@@ -878,6 +878,11 @@ namespace EtheriT.Coker.Web.Public.Controllers
                 ViewBag.ProductStructuredDataProductId = productSeoData.Id;
                 // 商品頁版型用同一份公開資料預先輸出簡介、料號、售價與庫存，JS 載入後再覆蓋為完整互動內容。
                 ViewBag.ProductSeoData = productSeoData;
+                // 只有品牌標籤（不含網站預設品牌）才在商品標題加品牌連結，連到該標籤的搜尋頁。
+                ViewBag.ProductBrandHref = productSeoData.Brand.Source == ProductBrandSourceEnum.Tag &&
+                                           !string.IsNullOrWhiteSpace(productSeoData.Brand.TagTitle)
+                    ? "/" + ProductBrandRules.TagSearchPath(defaultData.OrgName, productSeoData.Brand.TagTitle!)
+                    : null;
                 // 頁面上的主圖用站內相對路徑（與 JS 載入後相同），避免本機或子站使用正式網域的絕對網址而載入失敗。
                 ViewBag.ProductImageUrl = model.PageData.ImageUrl;
                 ViewBag.ProductStructuredDataJson = JsonConvert.SerializeObject(
@@ -1041,6 +1046,14 @@ namespace EtheriT.Coker.Web.Public.Controllers
         {
             var hasCompleteVariants = product.Variants.Count > 1 &&
                 product.Variants.All(e => e.Options.Count > 0);
+            // 品牌：品牌標籤 → 網站預設品牌；衝突或未設定時不輸出（brand 為建議欄位，非必填）。
+            var brand = string.IsNullOrWhiteSpace(product.Brand?.Name)
+                ? null
+                : new Dictionary<string, object?>
+                {
+                    ["@type"] = "Brand",
+                    ["name"] = product.Brand!.Name!.Trim()
+                };
             if (!hasCompleteVariants)
             {
                 return new Dictionary<string, object?>
@@ -1053,6 +1066,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     ["description"] = description,
                     ["image"] = productImageUrl == null ? null : new[] { productImageUrl },
                     ["sku"] = NormalizeStructuredDataSku(product.ItemNo),
+                    ["brand"] = brand,
                     ["offers"] = product.PublicPrice.HasValue
                         ? BuildProductOffer(
                             canonicalUrl,
@@ -1097,6 +1111,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                             : $"{description}；{optionDescription}",
                     ["image"] = variantImageUrl == null ? null : new[] { variantImageUrl },
                     ["sku"] = NormalizeStructuredDataSku(variant.SubItemNo),
+                    ["brand"] = brand,
                     ["offers"] = BuildProductOffer(
                         variantUrl,
                         variant.PublicPrice,
@@ -1137,6 +1152,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                 ["url"] = canonicalUrl,
                 ["description"] = description,
                 ["image"] = productImageUrl == null ? null : new[] { productImageUrl },
+                ["brand"] = brand,
                 ["productGroupID"] = $"product-{product.Id.ToString(CultureInfo.InvariantCulture)}",
                 ["variesBy"] = variesBy.Length == 0 ? null : variesBy,
                 ["hasVariant"] = hasVariant

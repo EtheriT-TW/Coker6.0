@@ -17,6 +17,8 @@ namespace EtheriT.Coker.Application.Shared.Dto.Product
         public decimal? PublicPrice { get; set; }
         public bool IsAvailable { get; set; }
         public List<ProductSeoVariantDto> Variants { get; set; } = new();
+        /// <summary>商品品牌（品牌標籤 → 網站預設品牌 → 無）。</summary>
+        public EtheriT.Coker.Application.Shared.Common.ProductBrandInfo Brand { get; set; } = new();
     }
 
     public class ProductSeoVariantDto

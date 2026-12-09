@@ -1255,6 +1255,7 @@ async function PageReady() {
     ElementInit();
 
     ProductTagFilterInit();
+    ProductBrandFilterInit();
     TechCertListModalInit();
     TagListModalInit();
 
@@ -1525,6 +1526,53 @@ async function PageReady() {
             }
         })
     })
+}
+var productBrandFilter = null;
+function getProductBrandFilter() {
+    if (productBrandFilter == null) return "";
+    return productBrandFilter.option("value") || "";
+}
+// 品牌過濾：指定品牌標籤、未綁定品牌標籤、多個品牌標籤（品牌標籤在「標籤設定」勾選）。
+function ProductBrandFilterInit() {
+    // 網站沒有品牌標籤時，頁面不會輸出品牌過濾區塊。
+    if ($("#ProductBrandFilter").length === 0) return;
+    var fixedItems = [
+        { value: "none", text: "未綁定品牌標籤" },
+        { value: "multiple", text: "多個品牌標籤" }
+    ];
+    var store = new DevExpress.data.CustomStore({
+        key: "value",
+        loadMode: "raw",
+        load: function () {
+            return LoadProductTagOptions().then(function (tagOptions) {
+                var brandItems = (tagOptions || [])
+                    .filter(function (item) { return item.isBrand === true; })
+                    .map(function (item) { return { value: String(item.fK_TId), text: item.tag_Name }; });
+                return fixedItems.concat(brandItems);
+            });
+        }
+    });
+
+    $("#ProductBrandFilter").dxSelectBox({
+        dataSource: store,
+        valueExpr: "value",
+        displayExpr: "text",
+        placeholder: "全部品牌",
+        searchEnabled: true,
+        showClearButton: true,
+        onValueChanged: function () {
+            if (product_list != null && product_list.component != null) {
+                product_list.component.refresh();
+            }
+        }
+    });
+
+    productBrandFilter = $("#ProductBrandFilter").dxSelectBox("instance");
+
+    $("#ProductBrandFilterClear").on("click", function () {
+        if (productBrandFilter == null) return;
+        productBrandFilter.option("value", null);
+    });
 }
 function getProductTagFilterIds() {
     if (productTagFilter == null) return "";

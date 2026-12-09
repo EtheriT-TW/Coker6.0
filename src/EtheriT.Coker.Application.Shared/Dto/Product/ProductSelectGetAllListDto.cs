@@ -18,5 +18,8 @@ namespace EtheriT.Coker.Application.Shared.Dto.Product
         public int? StockQuantity { get; set; }
         public int? AlertQuantity { get; set; }
         public string StockDisplay { get; set; } = string.Empty;
+        /// <summary>後台商品列表品牌欄，例如「MOTUL（標籤）」「C8（預設）」「未設定」。</summary>
+        public string BrandText { get; set; } = string.Empty;
+        public int BrandSource { get; set; }
     }
 }

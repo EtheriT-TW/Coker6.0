@@ -64,9 +64,10 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
             DataSourceLoadOptions loadOptions,
             [FromQuery] string? pids = null,
             string? tagIds = null,
-            bool excludeUnavailable = false)
+            bool excludeUnavailable = false,
+            string? brand = null)
         {
-            return await productAppService.GetAllList(loadOptions, pids, tagIds, excludeUnavailable);
+            return await productAppService.GetAllList(loadOptions, pids, tagIds, excludeUnavailable, brand);
         }
 
         [HttpGet]
@@ -410,6 +411,10 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
         [HttpGet]
         public async Task<List<TagGetSelectedDto>> GetProductListTags() {
             return await productAppService.GetProductListTags();
+        }
+        [HttpGet]
+        public async Task<EtheriT.Coker.Application.Shared.Common.ProductBrandSettingDto> GetProductBrandSetting() {
+            return await productAppService.GetProductBrandSetting();
         }
     }
 }

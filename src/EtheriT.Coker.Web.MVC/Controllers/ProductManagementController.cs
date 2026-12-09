@@ -28,6 +28,7 @@ namespace EtheriT.Coker.Web.MVC.Controllers
         {
             var spec_type = new List<SpecTypeListDto>(await specificationAppService.GetPickTypeList());
             var chackHasAnyItemNo = await productAppService.HasAnyItemNo();
+            var brandSetting = await productAppService.GetProductBrandSetting();
             var storeBuyStatus = await storeSetAppService.getValues(new StoreSetGetValueInput { key = "storeBuyState" });
             var productPageLayout = await storeSetAppService.getValues(new StoreSetGetValueInput { key = "ProductPageLayout" });
             var priceCurrencySetting = await storeSetAppService.getValues(new StoreSetGetValueInput { key = "priceCurrency" });
@@ -41,6 +42,8 @@ namespace EtheriT.Coker.Web.MVC.Controllers
                 ProdStatus = Enum.GetValues(typeof(ProdStatusEnum)).Cast<ProdStatusEnum>().ToList(),
                 Roles = JsonConvert.DeserializeObject<List<AddRoleDto>>(JsonConvert.SerializeObject((await productAppService.GetRolesAll()).Value)),
                 HasAnyItemNo = chackHasAnyItemNo.Success,
+                HasBrandTags = brandSetting.HasBrandTags,
+                HasBrandSetting = brandSetting.IsConfigured,
                 PriceOptional = priceOptional,
                 PriceDecimalDigits = priceCurrency.DecimalDigits
             };

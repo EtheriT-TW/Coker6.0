@@ -1,18 +1,38 @@
 @using EtheriT.Coker.Web.MVC.Services.Ai
+@using EtheriT.Coker.Web.MVC.Services.Ai.Assistant
 @using EtheriT.Coker.Web.MVC.Diagnostics
 @model AssistantRegistryPage
 @{
     var canUpdate = ViewData["CanReviewKnowledge"] is true;
     var site = ViewData["WebsiteId"];
     var own = ViewData["KnowledgeGaps"] as IReadOnlyList<AssistantGapDetail> ?? Array.Empty<AssistantGapDetail>();
+    var coverage = ViewData["Coverage"] as AssistantCoverageReport;
     bool Closed(string status) => status is "resolved" or "human-confirmed" or "verified" or "dismissed";
     var gaps = own.Where(x => !Closed(x.Status)).GroupBy(x => new { x.FeatureKey, x.Topic }).Select(g => g.First()).ToArray();
+    var levels = Enum.GetValues<AssistantCoverageLevel>();
+    var features = coverage?.Features ?? Array.Empty<AssistantCoverageFeature>();
 }
-<div class="px-4 pb-4">
+<style>
+    .knowledge-page .knowledge-tabs .nav-link { color: #495057; }
+    .knowledge-page .knowledge-tabs .nav-link:hover { color: #212529; }
+    .knowledge-page .knowledge-tabs .nav-link.active { color: #212529; font-weight: 600; }
+    .knowledge-page .knowledge-tabs .kc-count { background: #f1f3f5; color: #495057; font-weight: 500; }
+    .knowledge-page .kc-level { display: inline-block; padding: .2em .6em; border-radius: .375rem; border: 1px solid transparent; font-size: .8125rem; font-weight: 500; line-height: 1.4; white-space: nowrap; }
+    .knowledge-page .kc-operate { background: #e7f4ec; color: #1d6b3d; border-color: #b9dfc8; }
+    .knowledge-page .kc-read { background: #eef3fb; color: #2c4f86; border-color: #cbd9ef; }
+    .knowledge-page .kc-explain { background: #f6f4ee; color: #5c5240; border-color: #e3ddcd; }
+    .knowledge-page .kc-name { background: #fff; color: #6c757d; border-color: #dee2e6; }
+    .knowledge-page .kc-tool { display: inline-block; padding: .15em .55em; margin: 0 .25rem .25rem 0; border: 1px solid #dee2e6; border-radius: .375rem; background: #f8f9fa; color: #343a40; font-size: .8125rem; }
+    .knowledge-page details summary { color: #6c757d; cursor: pointer; }
+</style>
+<div class="px-4 pb-4 knowledge-page">
     <h1 class="title fw-bold fs-3 mb-3">系統認知</h1>
-    <p>查看 AI 助理已了解的功能、可回答的範圍，以及仍需補充的描述。認知隨部署來源自動更新，不需逐項審核。</p>
+    <p>這裡可以看到後台 AI 小助手目前能替你做什麼：哪些功能能代操作、哪些能查詢資料、哪些只能說明，以及還不認識、需要逐步補上的部分。</p>
     @if (TempData["KnowledgeMessage"] is string message) { <div class="alert alert-info" role="status">@message</div> }
-    <div class="d-flex flex-wrap gap-3 align-items-center mb-4">
+    @if (coverage?.UnavailableReason is string reason) {
+        <div class="alert alert-warning" role="status">你目前無法使用小助手：@reason 下方「你目前可用」會全部顯示為不可用，但功能的掌握程度仍照常列出。</div>
+    }
+    <div class="d-flex flex-wrap gap-3 align-items-center mb-3">
         <span class="text-secondary">最近整理：@(Model.LastCheckedAtUtc?.AddHours(8).ToString("yyyy/MM/dd HH:mm") ?? "整理中")</span>
         @if (canUpdate) {
             <form method="post" action="@Url.Action("RefreshKnowledge", "AiManagement", new { _site = site })">
@@ -21,66 +41,174 @@
             </form>
         }
     </div>
-    <section class="card mb-4"><div class="card-body">
-        <h2 class="h5">對話中發現的認知缺口</h2>
-        <p class="text-secondary">只顯示你在本站的紀錄。系統會自動比對與補查，已有描述涵蓋的項目會移出清單；留下的項目才需要工程師補充描述或改善來源分析。</p>
-        <p class="js-knowledge-empty" hidden="@(gaps.Length != 0)">目前沒有待補的認知缺口。</p>
-        @foreach (var gap in gaps) {
-            <div class="border rounded p-3 mb-2 js-knowledge-gap" data-site="@site" data-key="@gap.Key" data-status="@gap.Status">
-                <strong>@gap.Feature · @gap.Topic</strong>
-                <p class="text-secondary mt-2 js-knowledge-status">@gap.State</p>
-                <p class="js-knowledge-description">@(gap.Status is "queued" or "verifying" ? "系統正在比對最新來源，無需人工確認版本。" : gap.Validation)</p>
-                @if (canUpdate) {
-                    <form class="js-knowledge-actions d-flex gap-2" method="post" action="@Url.Action("UpdateKnowledgeGap", "AiManagement", new { _site = site })">
-                        @Html.AntiForgeryToken()
-                        <input type="hidden" name="websiteId" value="@site" /><input type="hidden" name="key" value="@gap.Key" />
-                        <input type="hidden" name="revision" value="@gap.Token" /><input type="hidden" name="feature" value="@gap.FeatureKey" />
-                        <input type="hidden" name="topic" value="@gap.Topic" /><input type="hidden" name="note" value="@gap.Note" />
-                        <button class="btn btn-outline-primary btn-sm" type="submit" name="command" value="verify">重新比對</button>
-                        <button class="btn btn-outline-secondary btn-sm" type="submit" name="command" value="ignore">排除此項</button>
-                    </form>
-                }
-            </div>
-        }
-        <details class="mt-3 js-knowledge-history" hidden="@(!own.Any(x => Closed(x.Status)))"><summary>已處理紀錄</summary>
-            <div class="js-knowledge-history-items">
-                @foreach (var gap in own.Where(x => Closed(x.Status))) {
-                    <p class="mt-2">@gap.Feature · @gap.Topic<br /><span class="text-secondary">@gap.Validation</span></p>
-                }
-            </div>
-        </details>
-    </div></section>
-    @if (Model.Items.Count == 0) { <p>正在從部署來源建立功能認知。</p> }
-    @foreach (var row in Model.Items.OrderBy(x => x.State.Definition.Name)) {
-        var definition = row.State.Definition;
-        var workflow = BackofficeWorkflowCatalog.For(definition.Key);
-        var missing = row.State.KnowledgeState == "source-missing";
-        <section class="card mb-3"><div class="card-body">
-            <h2 class="h5">@definition.Name <span class="badge text-bg-secondary">@(missing ? "來源已移除" : workflow?.Linked == true ? "已有操作來源" : definition.Detailed ? "已有功能規則" : "已了解功能用途")</span></h2>
-            @if (missing) { <p>目前部署已找不到此功能來源，助理不再沿用舊描述。</p> }
+
+    <ul class="nav nav-tabs mb-3 knowledge-tabs" role="tablist">
+        <li class="nav-item" role="presentation"><button class="nav-link active" id="knowledge-tab-overview" data-bs-toggle="tab" data-bs-target="#knowledge-overview" type="button" role="tab" aria-controls="knowledge-overview" aria-selected="true">總覽</button></li>
+        <li class="nav-item" role="presentation"><button class="nav-link" id="knowledge-tab-features" data-bs-toggle="tab" data-bs-target="#knowledge-features" type="button" role="tab" aria-controls="knowledge-features" aria-selected="false">後台功能 <span class="badge kc-count">@features.Count</span></button></li>
+        <li class="nav-item" role="presentation"><button class="nav-link" id="knowledge-tab-tools" data-bs-toggle="tab" data-bs-target="#knowledge-tools" type="button" role="tab" aria-controls="knowledge-tools" aria-selected="false">小助手工具 <span class="badge kc-count">@(coverage?.Tools.Count ?? 0)</span></button></li>
+        <li class="nav-item" role="presentation"><button class="nav-link" id="knowledge-tab-gaps" data-bs-toggle="tab" data-bs-target="#knowledge-gaps" type="button" role="tab" aria-controls="knowledge-gaps" aria-selected="false">認知缺口 <span class="badge kc-count">@gaps.Length</span></button></li>
+    </ul>
+
+    <div class="tab-content">
+        @* ===== 總覽 ===== *@
+        <div class="tab-pane fade show active" id="knowledge-overview" role="tabpanel" aria-labelledby="knowledge-tab-overview" tabindex="0">
+            @if (coverage == null) { <p>暫時無法整理小助手的工具清單，請重新整理頁面。</p> }
             else {
-                <p>@definition.Purpose</p>
-                <h3 class="h6">助理目前可回答</h3>
-                @if (workflow?.Linked == true) {
-                    <p>可依下列來源流程說明操作方式，並引用已辨識的欄位與規則。</p>
-                    <details><summary>查看已了解的流程與規則</summary>
-                        <ol class="mt-2">@foreach (var step in workflow.Steps.Where(x => !x.Contains("請求") && !x.Contains("契約") && !x.Contains("檢測"))) { <li>@step</li> }</ol>
-                        @if (workflow.Fields.Count > 0) {
-                            <ul>@foreach (var field in workflow.Fields) { <li>@field.Label：@(field.Conditional ? "依啟用條件檢查" : field.Required ? "畫面必填" : "未宣告必填")@(field.MaxLength.HasValue ? $"，最多 {field.MaxLength} 字" : "")</li> }</ul>
-                        }
-                        @if (workflow.ServerRules.Count > 0) { <ul>@foreach (var rule in workflow.ServerRules) { <li>@rule</li> }</ul> }
-                    </details>
-                } else if (definition.Detailed) {
-                    <p>@definition.Relationship</p>
-                } else {
-                    <p>可說明功能用途與相關入口；尚無完整操作流程依據，遇到具體欄位或設定問題會補查來源。</p>
-                }
-                @if (workflow?.Linked == true && workflow.DescriptionGaps.Count > 0) {
-                    <details class="mt-2"><summary>目前尚未涵蓋的描述範圍</summary><ul class="mt-2">@foreach (var gap in workflow.DescriptionGaps) { <li>@gap</li> }</ul></details>
-                }
+                <div class="row g-3 mb-4">
+                    @foreach (var level in levels) {
+                        <div class="col-12 col-md-6 col-xl-3"><div class="card h-100"><div class="card-body">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <span class="@AssistantCoverageReport.LevelBadge(level)">@AssistantCoverageReport.LevelTitle(level)</span>
+                                <span class="fs-3 fw-bold">@coverage.Count(level)</span>
+                            </div>
+                            <p class="text-secondary small mt-2 mb-0">@AssistantCoverageReport.LevelHint(level)</p>
+                        </div></div></div>
+                    }
+                </div>
+                <section class="card mb-3"><div class="card-body">
+                    <h2 class="h6">目前可代操作或查詢的功能</h2>
+                    @{ var strong = features.Where(x => x.Level <= AssistantCoverageLevel.Read).OrderBy(x => x.Level).ThenBy(x => x.Name).ToArray(); }
+                    @if (strong.Length == 0) { <p class="text-secondary mb-0">尚無。</p> }
+                    else {
+                        <ul class="mb-0">
+                            @foreach (var row in strong) {
+                                <li><span class="@AssistantCoverageReport.LevelBadge(row.Level)">@AssistantCoverageReport.LevelTitle(row.Level)</span> @row.Name：@(string.Join("、", row.Tools.Select(t => t.Title)))</li>
+                            }
+                        </ul>
+                    }
+                </div></section>
+                <section class="card mb-3"><div class="card-body">
+                    <h2 class="h6">任何功能都能用的通用能力</h2>
+                    <p class="text-secondary small">不限定單一功能，小助手在對話中隨時可用。</p>
+                    <ul class="mb-0">@foreach (var tool in coverage.GeneralTools) { <li>@tool.Title</li> }</ul>
+                </div></section>
+                <section class="card mb-3"><div class="card-body">
+                    <h2 class="h6">還需要補強（只認得名稱）</h2>
+                    @{ var weak = features.Where(x => x.Level == AssistantCoverageLevel.NameOnly).OrderBy(x => x.Group).ThenBy(x => x.Name).ToArray(); }
+                    @if (weak.Length == 0) { <p class="text-secondary mb-0">所有功能都至少能說明用途。</p> }
+                    else { <p class="mb-0">@(string.Join("、", weak.Select(x => x.Name)))</p> }
+                </div></section>
+                <section class="card mb-3"><div class="card-body">
+                    <h2 class="h6">前台功能</h2>
+                    <p class="text-secondary mb-0">前台（店家網站）功能的認知來源尚未建立，會在之後的階段加入；屆時這裡會列出前台客服可回答的範圍。</p>
+                </div></section>
+                <p class="text-secondary small">狀態依小助手實際註冊的工具與已維護的功能說明自動判斷，模型本身無法自行宣稱會某項功能。新增工具或補上功能說明並部署後，這裡會自動更新。</p>
             }
-        </div></section>
-    }
+        </div>
+
+        @* ===== 後台功能 ===== *@
+        <div class="tab-pane fade" id="knowledge-features" role="tabpanel" aria-labelledby="knowledge-tab-features" tabindex="0">
+            <p class="text-secondary">
+                @foreach (var level in levels) { <span class="@AssistantCoverageReport.LevelBadge(level) me-1">@AssistantCoverageReport.LevelTitle(level)</span> }
+                按功能群組列出；展開「詳細」可看小助手已了解的用途與流程。
+            </p>
+            @if (features.Count == 0) { <p>正在從部署來源建立功能認知。</p> }
+            @foreach (var group in features.GroupBy(x => x.Group)) {
+                <section class="card mb-3"><div class="card-body">
+                    <h2 class="h5">@group.Key</h2>
+                    <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                        <thead><tr><th style="width:22%">功能</th><th style="width:14%">掌握程度</th><th>小助手能做的事</th></tr></thead>
+                        <tbody>
+                        @foreach (var row in group.OrderBy(x => x.Level).ThenBy(x => x.Name)) {
+                            var definition = row.Definition;
+                            var workflow = row.Workflow;
+                            <tr>
+                                <td>@row.Name</td>
+                                <td><span class="@AssistantCoverageReport.LevelBadge(row.Level)">@AssistantCoverageReport.LevelTitle(row.Level)</span></td>
+                                <td>
+                                    @if (row.Tools.Count > 0) {
+                                        foreach (var tool in row.Tools) {
+                                            <span class="kc-tool">@(tool.Title + (tool.Available ? "" : "（你目前不可用）"))</span>
+                                        }
+                                    } else if (row.HasKnowledge) {
+                                        <span>說明用途與操作方式、提供前往按鈕</span>
+                                    } else {
+                                        <span class="text-secondary">只能提供前往按鈕</span>
+                                    }
+                                    <details class="mt-1"><summary class="small">詳細</summary>
+                                        <div class="small mt-2">
+                                            <p class="mb-1">@definition.Purpose</p>
+                                            @if (workflow?.Linked == true) {
+                                                <p class="mb-1 text-secondary">已了解的操作流程：</p>
+                                                <ol class="mb-1">@foreach (var step in workflow.Steps.Where(x => !x.Contains("請求") && !x.Contains("契約") && !x.Contains("檢測"))) { <li>@step</li> }</ol>
+                                                @if (workflow.Fields.Count > 0) {
+                                                    <ul class="mb-1">@foreach (var field in workflow.Fields) { <li>@field.Label：@(field.Conditional ? "依啟用條件檢查" : field.Required ? "畫面必填" : "未宣告必填")@(field.MaxLength.HasValue ? $"，最多 {field.MaxLength} 字" : "")</li> }</ul>
+                                                }
+                                                @if (workflow.ServerRules.Count > 0) { <ul class="mb-1">@foreach (var rule in workflow.ServerRules) { <li>@rule</li> }</ul> }
+                                                @if (workflow.DescriptionGaps.Count > 0) {
+                                                    <p class="mb-1 text-secondary">尚未涵蓋的描述範圍：</p>
+                                                    <ul class="mb-1">@foreach (var gap in workflow.DescriptionGaps) { <li>@gap</li> }</ul>
+                                                }
+                                            } else if (row.HasKnowledge) {
+                                                <p class="mb-1 text-secondary">@definition.Relationship</p>
+                                            } else {
+                                                <p class="mb-1 text-secondary">尚無功能說明與操作流程，遇到具體問題時小助手可能答不完整。</p>
+                                            }
+                                        </div>
+                                    </details>
+                                </td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table></div>
+                </div></section>
+            }
+        </div>
+
+        @* ===== 小助手工具 ===== *@
+        <div class="tab-pane fade" id="knowledge-tools" role="tabpanel" aria-labelledby="knowledge-tab-tools" tabindex="0">
+            <p class="text-secondary">小助手每次只能透過下列工具查詢或修改資料，且都依你的帳號權限過濾；修改一律先出現確認卡片，按下確認才寫入並留下操作紀錄。</p>
+            @if (coverage != null) {
+                <div class="table-responsive"><table class="table align-middle">
+                    <thead><tr><th>工具</th><th>類型</th><th>涵蓋功能</th><th>說明</th><th>你目前可用</th></tr></thead>
+                    <tbody>
+                    @foreach (var tool in coverage.Tools.OrderBy(x => x.Kind).ThenBy(x => x.Title)) {
+                        <tr>
+                            <td>@tool.Title</td>
+                            <td>@AssistantCoverageReport.KindTitle(tool.Kind)@(tool.RequiresUpdate ? "，需修改權" : "")</td>
+                            <td>@(tool.Features.Count == 0 ? "所有功能通用" : string.Join("、", tool.Features))</td>
+                            <td class="small text-secondary">@tool.Description</td>
+                            <td>@(tool.Available ? "可用" : "不可用")</td>
+                        </tr>
+                    }
+                    </tbody>
+                </table></div>
+            }
+        </div>
+
+        @* ===== 認知缺口 ===== *@
+        <div class="tab-pane fade" id="knowledge-gaps" role="tabpanel" aria-labelledby="knowledge-tab-gaps" tabindex="0">
+            <section class="card mb-4"><div class="card-body">
+                <h2 class="h5">對話中發現的認知缺口</h2>
+                <p class="text-secondary">只顯示你在本站的紀錄。系統會自動比對與補查，已有描述涵蓋的項目會移出清單；留下的項目才需要工程師補充描述或改善來源分析。</p>
+                <p class="js-knowledge-empty" hidden="@(gaps.Length != 0)">目前沒有待補的認知缺口。</p>
+                @foreach (var gap in gaps) {
+                    <div class="border rounded p-3 mb-2 js-knowledge-gap" data-site="@site" data-key="@gap.Key" data-status="@gap.Status">
+                        <strong>@gap.Feature · @gap.Topic</strong>
+                        <p class="text-secondary mt-2 js-knowledge-status">@gap.State</p>
+                        <p class="js-knowledge-description">@(gap.Status is "queued" or "verifying" ? "系統正在比對最新來源，無需人工確認版本。" : gap.Validation)</p>
+                        @if (canUpdate) {
+                            <form class="js-knowledge-actions d-flex gap-2" method="post" action="@Url.Action("UpdateKnowledgeGap", "AiManagement", new { _site = site })">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="websiteId" value="@site" /><input type="hidden" name="key" value="@gap.Key" />
+                                <input type="hidden" name="revision" value="@gap.Token" /><input type="hidden" name="feature" value="@gap.FeatureKey" />
+                                <input type="hidden" name="topic" value="@gap.Topic" /><input type="hidden" name="note" value="@gap.Note" />
+                                <button class="btn btn-outline-primary btn-sm" type="submit" name="command" value="verify">重新比對</button>
+                                <button class="btn btn-outline-secondary btn-sm" type="submit" name="command" value="ignore">排除此項</button>
+                            </form>
+                        }
+                    </div>
+                }
+                <details class="mt-3 js-knowledge-history" hidden="@(!own.Any(x => Closed(x.Status)))"><summary>已處理紀錄</summary>
+                    <div class="js-knowledge-history-items">
+                        @foreach (var gap in own.Where(x => Closed(x.Status))) {
+                            <p class="mt-2">@gap.Feature · @gap.Topic<br /><span class="text-secondary">@gap.Validation</span></p>
+                        }
+                    </div>
+                </details>
+            </div></section>
+        </div>
+    </div>
 </div>
 @section scripts {
     <script src="~/js/AiManagement/Knowledge.min.js" asp-append-version="true"></script>

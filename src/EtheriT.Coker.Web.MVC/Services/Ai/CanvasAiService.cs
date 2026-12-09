@@ -75,7 +75,9 @@ public sealed partial class CanvasAiService(CanvasAiClient client, IConfiguratio
         await input.ReportAsync("settings", "正在確認 AI 設定與服務狀態", null, cancellationToken);
         if (string.IsNullOrWhiteSpace(input.ReplyLocale)) input.ReplyLocale = input.WebsiteLocale;
         var settings = await settingsService.GetAsync(cancellationToken);
-        if (!settings.Enabled) return new(403, null, "本站尚未開放 AI 輔助。");
+        // 由 AI 助理呼叫時，授權已由助理使用權與目前頁面的編輯權決定，不再受舊畫布 AI 開關限制。
+        if (input.ViaAssistant) settings.Enabled = true;
+        else if (!settings.Enabled) return new(403, null, "本站尚未開放 AI 輔助。");
         if (!(await availability.CheckAsync(settings, cancellationToken)).Available)
             return new(503, null, "AI 服務尚未啟用或設定未完成。");
         var targetDocument = new HtmlDocument();
@@ -592,6 +594,8 @@ public sealed class CanvasAiRequest
     public string[] AvailableSettings { get; set; } = [];
     public string[] Resources { get; set; } = [];
     [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore] public string MemoryUserId { get; set; } = "";
+    /// <summary>由 AI 助理的畫布工具呼叫（不是瀏覽器直接送出）。</summary>
+    [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore] public bool ViaAssistant { get; set; }
     [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore] public Dictionary<string, Guid?> MemoryVersions { get; set; } = new(StringComparer.Ordinal);
     [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore] public string PermissionScope { get; set; } = "";
     [System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore] public HashSet<string> KnowledgeClasses { get; set; } = new(StringComparer.Ordinal);

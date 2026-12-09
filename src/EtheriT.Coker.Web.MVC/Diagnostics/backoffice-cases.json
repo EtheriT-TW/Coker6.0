@@ -42,9 +42,23 @@
         "Services/Ai/AssistantProductWorkflow.cs",
         "Services/Ai/AssistantProductCreator.cs",
         "Controllers/api/AssistantProductsController.cs",
-        "Diagnostics/BackofficeSandboxAssistantProductChecks.cs"
+        "Diagnostics/BackofficeSandboxAssistantProductChecks.cs",
+        "Services/Ai/Assistant/AssistantCoverageService.cs",
+        "Services/Ai/Assistant/CokerAssistantToolbox.cs",
+        "Services/Ai/Assistant/EngineTools.cs",
+        "Services/Ai/Assistant/TagTools.cs"
       ],
       "cases": [
+        {
+          "id": "AiManagement.Knowledge.assistant-coverage-tabs",
+          "title": "系統認知分頁：小助手功能掌握程度",
+          "steps": "環境：完成編譯的隔離站台，以平台管理者開啟系統認知頁。總覽分頁核對四種掌握程度（可代操作、可查詢資料、可說明用途與操作、只認得名稱）的數量，以及可代操作／可查詢清單、通用能力、待補強清單與前台功能尚未建立的說明。後台功能分頁依功能群組列出每個功能，核對商品管理為可代操作（依圖片與對話建立商品、搜尋商品）、標籤設定為可代操作（列出標籤與品牌設定、建議並套用品牌標籤）、文章管理為可查詢資料、有功能說明但沒有工具的項目為可說明、其餘為只認得名稱；展開詳細可看用途、流程、欄位與尚未涵蓋的描述範圍。小助手工具分頁核對每個工具的類型、涵蓋功能與目前帳號是否可用；以沒有標籤修改權的帳號、及關閉本站助理開關後再開啟此頁，核對相關工具顯示不可用或顯示無法使用的原因，頁面仍可開啟且選單權限不變。認知缺口分頁的重新比對、排除與已處理紀錄維持原行為。畫面不得出現程式路徑、案例編號或 Controller/Action。",
+          "expected": "掌握程度只由已註冊工具與已維護的功能說明推導，模型無法自行宣稱。新增工具或功能說明部署後不需人工設定即反映在頁面。工具可用性依目前帳號權限與助理開關判斷，無法使用時顯示原因而不是錯誤頁。本項為未執行的內部人工驗收，不列自動通過數。",
+          "mode": "review",
+          "requiredFeatures": [
+            "AiAssistant"
+          ]
+        },
         {
           "id": "AiManagement.Knowledge.engine-lifecycle",
           "title": "助理能力更新、下架與診斷邊界",
@@ -4050,6 +4064,13 @@
       "action": "AiSettings",
       "title": "AI 設定",
       "sources": [
+        "Services/Ai/Assistant/CokerAssistantToolbox.cs",
+        "Services/Ai/Assistant/EngineTools.cs",
+        "Services/Ai/Assistant/TagTools.cs",
+        "Services/Ai/Assistant/AssistantProposalService.cs",
+        "Services/Ai/Assistant/CokerAssistantInstructions.cs",
+        "Services/Ai/Assistant/CokerAssistantModel.cs",
+        "Controllers/api/AssistantProposalsController.cs",
         "Controllers/SystemManagementController.cs",
         "Startup/NavigationProvider.cs",
         "Views/SystemManagement/AiSettings.cshtml",
@@ -4126,7 +4147,11 @@
         "Services/Ai/AssistantProductDraft.cs",
         "Services/Ai/AssistantProductWorkflow.cs",
         "Services/Ai/AssistantProductCreator.cs",
-        "Controllers/api/AssistantProductsController.cs"
+        "Controllers/api/AssistantProductsController.cs",
+        "Services/Ai/Assistant/ProductTools.cs",
+        "Services/Ai/Assistant/CanvasTools.cs",
+        "Services/Ai/Assistant/CanvasLayouts.cs",
+        "Services/Ai/Assistant/AssistantRequestContext.cs"
       ],
       "cases": [
         {
@@ -4167,6 +4192,27 @@
           "mode": "review",
           "requiredFeatures": [
             "AiAssistant"
+          ]
+        },
+        {
+          "id": "SystemManagement.AiSettings.assistant-canvas-and-products",
+          "title": "小助手：頁面編輯器修改、商品售價庫存與 Markdown 顯示",
+          "steps": "環境：完成編譯、bundle 與 npm --prefix packages/EtheriT.Coker.GrapesJS run build:mvc 的隔離站台，準備有頁面修改權＋助理使用權、只有頁面檢視權、沒有助理使用權的帳號。商品：問「某品牌某商品現在售價多少」與「36310 這支售價多少」，確認同一則回覆就給出各規格售價與庫存並附開啟商品按鈕，不出現「我將重新搜尋」或以權限為由拒答；他站商品 Id 查不到。Markdown：回覆中的粗體、條列、表格、小標題、程式碼正常顯示，javascript: 連結不成為可點連結。編輯器：開啟任一使用頁面編輯器的編輯頁，編輯器工具列 AI 按鈕會開啟右下角助理。未選取區塊時要求修改，助理請你先選取；選取一個標題區塊後要求「放大一級並改深藍色」「把這段改寫成更口語的介紹」「三欄改四欄」，回覆附「預覽並套用到畫面」卡片且畫面尚未改變；按下後畫面改變、卡片顯示已套用並可按復原，復原後回到修改前；在產生後手動修改畫面再按套用，應拒絕且不覆蓋；重新整理頁面後舊卡片顯示無法套用。只有檢視權的帳號應得到沒有修改權的說明。按頁面原本儲存後，前台顯示與畫面一致。操作紀錄查 ServiceName=AiAssistant、MethodName=canvas.edit.applied／rejected／failed／undone，確認含對話、原話、模型、工具步驟、頁面、選取區塊與修改前後 HTML／CSS。舊的 api/CanvasAi/Chat 應回 404。 版型與撰稿：問「有哪些版型」列出內建版型；不選位置說「幫我加一段商品描述」，助理先讀商品資料再挑位置（卡片標題寫出位置與原因），套用後新區段出現在該位置、原內容不變；指定「用規格表版型加規格」「用左圖右文介紹這張圖」「最下面加行動呼籲按鈕」各自正確插入；左右圖文只能使用畫面上已有的圖片，按鈕連結只接受站內路徑或 https；插入後可復原。",
+          "expected": "商品售價與庫存只讀目前站台並經商品管理檢視權。模型只預告不執行時會被要求立即呼叫工具一次。AI 回覆以安全的 DOM 元素顯示 Markdown。編輯器只把選取區塊在送出當下提供給助理、不寫入對話紀錄；修改沿用原畫布的 HTML／CSS 白名單、原文與圖片保護、輪播驗證，套用失敗自動還原；只改變編輯器畫面，存檔仍走頁面原有儲存與權限；每次套用、不套用、失敗、復原都留下操作紀錄。本項為未執行的內部人工驗收，不列自動通過數。",
+          "mode": "review",
+          "requiredFeatures": [
+            "AiAssistant"
+          ]
+        },
+        {
+          "id": "SystemManagement.AiSettings.assistant-runtime-proposal",
+          "title": "小助手工具迴圈與品牌標籤修改提案",
+          "steps": "環境：完成編譯、bundle 與新增 AssistantProposals 資料表 Migration 的隔離站台；分別使用本機 Parallel 與一個外部模型；準備有標籤設定修改權、只有檢視權、沒有標籤權限的三個帳號。工具迴圈：問一般聊天、商品／文章名稱查詢、貼前台網址、購物車看不到、功能怎麼操作、前往某功能，以及附圖要求新增商品，確認選到對應工具、最多 3（本機）／5（外部）步內回覆，AI 執行紀錄顯示工具軌跡。模型回傳非 JSON、不存在的工具、重複呼叫或超過步數時不執行未授權工具且有明確訊息。品牌提案：問「哪些標籤是品牌」，小助手先列標籤再提案，回覆附「核對並確認品牌標籤修改」按鈕；確認卡逐筆列出修改前→修改後與理由，取消勾選部分項目後確認，只套用勾選項目並顯示每筆結果；按「不套用」不修改資料。提案後在標籤設定頁手動改同一標籤再確認，該筆顯示「提案後已被修改，未覆蓋」。直接呼叫 api/AssistantProposals 測未登入、缺防偽、他站、他人提案、無修改權、已處理再送、逾期、偽造 revision 與不在提案內的 Id。操作紀錄查 ServiceName=AiAssistant 的紀錄，確認含對話 Id、使用者原話、模型、工具過程與每筆修改前後。",
+          "expected": "小助手只能透過依目前帳號權限過濾的工具查詢；修改一律先產生提案，回覆不可宣稱已完成修改。確認時重新檢查站台、本人、標籤設定修改權、提案狀態與期限，並比對標籤目前值與提案當時的快照，被他人修改的項目不覆蓋。每次確認或取消在操作紀錄留下來由（對話、原話、模型、工具步驟）與修改前後，提案表保存每筆結果。本項為未執行的內部人工驗收，不列自動通過數。",
+          "mode": "review",
+          "requiredFeatures": [
+            "AiAssistant",
+            "Tag"
           ]
         },
         {

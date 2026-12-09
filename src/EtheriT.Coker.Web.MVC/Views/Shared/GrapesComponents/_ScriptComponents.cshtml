@@ -4,7 +4,6 @@
 @using EtheriT.Coker.Web.MVC.Extensions
 @using EtheriT.Coker.Web.MVC.Common
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
-@inject EtheriT.Coker.Web.MVC.Services.Ai.WebsiteAiAvailability AiAvailability
 @{
     var grapesModuleUrl = FileVersionProvider.AddFileVersionToPath(
         Context.Request.PathBase,
@@ -15,10 +14,8 @@
     var siteLocale = await LoginUserData.GetWebsiteLocal();
     var canEditPage = Context.GetPermission().CanUpdate;
     var canExecuteAi = Context.HasPermission(CokerContextKeys.AiAssistant);
-    var aiReadiness = canEditPage && canExecuteAi
-        ? await AiAvailability.CheckAsync(Context.RequestAborted) : null;
-    bool? aiServiceReady = aiReadiness?.Available;
-    var canUseAi = canEditPage && canExecuteAi && aiServiceReady == true;
+    // 編輯器的 AI 已併入後台 AI 助理：有頁面修改權與助理使用權時，編輯器才把選取區塊提供給助理。
+    var canUseAi = canEditPage && canExecuteAi;
 }
 
 <link rel="stylesheet" href="/modules/grapesjs/etherit-coker-grapesjs.min.css" asp-append-version="true">
@@ -44,16 +41,9 @@
         window.CokerCanvasAiStatus = {
             canEditPage: @Json.Serialize(canEditPage),
             canExecuteAi: @Json.Serialize(canExecuteAi),
-            serviceReady: @Json.Serialize(aiServiceReady),
-            serviceReason: @Json.Serialize(aiReadiness?.Reason ?? "PermissionCheckFailed"),
-            serviceHttpStatus: @Json.Serialize(aiReadiness?.HttpStatus),
-            serviceResultCached: @Json.Serialize(aiReadiness?.Cached ?? false),
             enabled: @Json.Serialize(canUseAi),
             pluginAvailable: typeof grapesModule.aiAssistantPlugin === 'function'
         };
-        if (!window.CokerCanvasAiStatus.enabled || !window.CokerCanvasAiStatus.pluginAvailable) {
-            console.info('[Coker AI] 入口檢查', window.CokerCanvasAiStatus);
-        }
 
         // Preserve the legacy global API while using the Vite-managed instance.
         window.grapesjs = viteGrapesjs;
@@ -104,73 +94,10 @@
                         );
                     });
                 }
-            },
-            ai: {
-                async generate(request, { signal, onProgress } = {}) {
-                    const response = await fetch(@Json.Serialize(Url.Content("~/api/CanvasAi/Chat")), {
-                        method: 'POST', credentials: 'same-origin', signal,
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Accept': typeof onProgress === 'function' ? 'application/x-ndjson' : 'application/json',
-                            'x-xsrf-token': @Json.Serialize(Antiforgery.GetAndStoreTokens(Context).RequestToken)
-                        },
-                        body: JSON.stringify({
-                            ...request,
-                            websiteId: @Json.Serialize(await LoginUserData.GetWebsiteId()),
-                            controller: @Json.Serialize(Context.Request.RouteValues["controller"]?.ToString()),
-                            action: @Json.Serialize(Context.Request.RouteValues["action"]?.ToString())
-                        })
-                    });
-                    let result, resultStatus = response.status;
-                    if (response.ok && response.headers.get('content-type')?.includes('application/x-ndjson')) {
-                        if (!response.body) throw new Error('無法讀取處理流程，未套用 AI 回覆。');
-                        const reader = response.body.getReader(), decoder = new TextDecoder();
-                        let buffer = '', finished = false, modelCalls = null;
-                        const readLine = line => {
-                            if (!line.trim()) return;
-                            if (line.length > 2097152) throw new Error('AI 流程資料過長，已停止處理。');
-                            const entry = JSON.parse(line);
-                            if (finished) throw new Error('AI 流程回應順序不正確，未套用。');
-                            if (entry.type === 'progress') onProgress?.(entry.data);
-                            else if (entry.type === 'result') {
-                                if (!Number.isInteger(entry.status) || !entry.data) throw new Error('AI 最終回應格式不正確。');
-                                result = entry.data; resultStatus = entry.status; modelCalls = entry.modelCalls; finished = true;
-                            }
-                        };
-                        try {
-                            while (true) {
-                                const { value, done } = await reader.read();
-                                buffer += decoder.decode(value, { stream: !done });
-                                let end;
-                                while ((end = buffer.indexOf('\n')) >= 0) {
-                                    const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); readLine(line);
-                                }
-                                if (buffer.length > 2097152) throw new Error('AI 流程資料過長，已停止處理。');
-                                if (done) { readLine(buffer); break; }
-                            }
-                        } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
-                        if (!finished) throw new Error('AI 連線中斷，尚未收到最終結果，未套用。');
-                        onProgress?.({ stage: 'server-result', message: '已收到服務端最終結果' + (Number.isInteger(modelCalls) ? `（模型呼叫 ${modelCalls} 次）` : '') });
-                    } else result = await response.json();
-                    if (resultStatus < 200 || resultStatus >= 300) {
-                        if (Array.isArray(result.diagnostics) && result.diagnostics.length)
-                            console.warn('[Coker AI plan diagnostics]', JSON.stringify(result.diagnostics));
-                        else
-                            console.warn('[Coker AI diagnostics availability]', JSON.stringify({ enabled: result.diagnosticsEnabled === true, count: result.diagnostics?.length || 0 }));
-                        const error = new Error(result.message || 'AI 請求失敗，請重新登入或稍後重試。');
-                        error.needsClarification = result.needsClarification === true;
-                        error.replyLocale = result.replyLocale;
-                        error.settingsActions = result.settingsActions;
-                        error.serviceUnavailable = result.serviceUnavailable === true || [401, 403, 429].includes(resultStatus) || resultStatus >= 500;
-                        throw error;
-                    }
-                    return result;
-                }
             }
         });
 
         library.createEditor = function (options = {}) {
-            let unsavedIdentity;
             const adapter = options.adapter ? {
                 ...options.adapter,
                 ai: { ...library.adapter.ai, ...(options.adapter.ai || {}) }
@@ -181,23 +108,7 @@
                 adapter,
                 aiAssistant: {
                     ...(options.aiAssistant || {}),
-                    enabled: @Json.Serialize(canUseAi) && options.aiAssistant?.enabled !== false,
-                    draftKey(editor) {
-                        const container = editor.getContainer();
-                        const id = window.jQuery ? window.jQuery(container).data('id') : container.dataset.id;
-                        if (!id && !unsavedIdentity) {
-                            let hash = 2166136261;
-                            for (const c of editor.getHtml()) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
-                            unsavedIdentity = `new-${hash >>> 0}`;
-                        }
-                        return JSON.stringify([
-                            @Json.Serialize(await LoginUserData.GetUserId()),
-                            @Json.Serialize(await LoginUserData.GetWebsiteId()),
-                            @Json.Serialize(Context.Request.RouteValues["controller"]?.ToString()),
-                            @Json.Serialize(Context.Request.RouteValues["action"]?.ToString()),
-                            location.pathname, container.id, id || unsavedIdentity
-                        ]);
-                    }
+                    enabled: @Json.Serialize(canUseAi) && options.aiAssistant?.enabled !== false
                 }
             });
         };

@@ -10,7 +10,8 @@ namespace EtheriT.Coker.Web.MVC.Controllers;
 
 [Authorize, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AiManagementController(LoginUserData user, AiObservationService observations, AssistantKnowledgeRegistry registry,
-    NavigationProvider navigation, IBackgroundJobClient jobs) : Controller
+    NavigationProvider navigation, IBackgroundJobClient jobs,
+    EtheriT.Coker.Web.MVC.Services.Ai.Assistant.AssistantCoverageService coverage) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Memory(int page = 1, CancellationToken token = default, string kind = "preferences")
@@ -29,6 +30,10 @@ public sealed class AiManagementController(LoginUserData user, AiObservationServ
         ViewData["CanReviewKnowledge"] = HttpContext.GetPermission().CanUpdate;
         ViewData["WebsiteId"] = await user.GetWebsiteId();
         ViewData["KnowledgeGaps"] = await registry.OwnGaps(await user.GetWebsiteId(), await user.GetUserId(), token);
+        // 依工具註冊表推導每個功能「可代操作／可查詢／可說明／只認得名稱」。
+        ViewData["Coverage"] = await coverage.Build(token);
+        // 取得工具可用性時會以首頁重新建立權限，這裡還原成本頁權限，避免影響版面與選單。
+        await navigation.BuildAuthorizedSiteAsync(controllerName: "AiManagement", actionName: "Knowledge");
         return View("Knowledge", await registry.Page(token));
     }
 

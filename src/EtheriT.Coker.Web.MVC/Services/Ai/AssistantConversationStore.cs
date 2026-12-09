@@ -12,9 +12,11 @@ public sealed record AssistantSavedTurn(Guid RequestId, string DisplayText, AiMe
 public sealed record AssistantConversationPage(object[] Items, int Page, bool HasMore);
 public sealed record AssistantConversationLease(Guid ConversationId, Guid RequestId, Guid Version,
     AiMessage[] Messages, string? CachedReply);
-public sealed class AssistantHistoryException(int status, string message) : Exception(message)
+public sealed class AssistantHistoryException(int status, string message, bool newConversation = false) : Exception(message)
 {
     public int Status { get; } = status;
+    /// <summary>這段對話無法再繼續，前端會顯示「開始新對話」按鈕。</summary>
+    public bool NewConversation { get; } = newConversation;
 }
 
 // Separate DbContexts keep model latency and history writes out of unrelated units of work.
@@ -29,7 +31,7 @@ public sealed class AssistantConversationStore(IServiceScopeFactory scopes, IOpt
         db.AssistantChatConversations.Where(x => site > 0 && person > 0 && x.WebsiteId == site && x.UserId == person);
     private static async Task<AssistantChatConversation> Find(CokerDbContext db, long site, long person, Guid id, CancellationToken token) =>
         await Owned(db, site, person).SingleOrDefaultAsync(x => x.Id == id && x.ExpiresAtUtc > DateTime.UtcNow, token)
-        ?? throw new AssistantHistoryException(404, "對話已刪除、到期或無法存取，請開始新對話。");
+        ?? throw new AssistantHistoryException(404, "這段對話已刪除或過期，無法繼續。請按「開始新對話」，你剛才輸入的內容會保留。", true);
     private static AiMessage ModelMessage(AssistantSavedTurn turn) => turn.User with {
         Images = turn.Files.Where(f => f.MediaType.StartsWith("image/", StringComparison.Ordinal))
             .Select(f => new AiImage(f.MediaType, f.Base64Data)).ToArray() };
@@ -163,14 +165,21 @@ public sealed class AssistantConversationStore(IServiceScopeFactory scopes, IOpt
                 normalized.Add(new("圖片-" + (normalized.Count + 1) + (image.MediaType == "image/png" ? ".png" : image.MediaType == "image/webp" ? ".webp" : ".jpg"), image.MediaType, image.Base64Data));
         var next = new AssistantSavedTurn(requestId, displayText, prepared.Message with { Images = null }, normalized.ToArray(), null, now);
         var completed = turns.Where(x => x.Reply != null).ToArray();
-        var messages = completed.SelectMany(x => new[] { ModelMessage(x), new AiMessage("assistant", x.Reply!) })
-            .Append(ModelMessage(next)).ToArray();
+        // 完整對話照常保存；送給模型的只取最近、仍在長度／圖片上限內的幾輪（滑動視窗），
+        // 長對話不再整段失敗，只是較早的內容不再提供給模型。
+        var messages = new[] { ModelMessage(next) };
         if (!Controllers.api.AssistantChatController.ValidMessages(messages))
-            throw new AssistantHistoryException(400, "對話已達長度或圖片上限，請開始新對話。");
+            throw new AssistantHistoryException(400, "這則訊息太長或附件太大，AI 無法讀取。請把文字縮短、或減少圖片後再送出。");
+        for (var i = completed.Length - 1; i >= 0; i--)
+        {
+            var candidate = new[] { ModelMessage(completed[i]), new AiMessage("assistant", completed[i].Reply!) }.Concat(messages).ToArray();
+            if (!Controllers.api.AssistantChatController.ValidMessages(candidate)) break;
+            messages = candidate;
+        }
         AssistantAttachments.ValidateImages(messages);
         var saved = completed.Append(next).ToArray();
         if (saved.Sum(x => x.Files.Sum(f => (long)f.Base64Data.Length)) > 24L * 1024 * 1024)
-            throw new AssistantHistoryException(400, "這段對話的附件已達保存上限，請開始新對話。");
+            throw new AssistantHistoryException(400, "這段對話累積的附件已滿（上限 24 MB），無法再加入。請按下方「開始新對話」繼續，你剛才輸入的內容會保留。", true);
         row.TranscriptJson = JsonSerializer.Serialize(saved, Json);
         row.ActiveRequestId = requestId; row.ActiveUntilUtc = now.AddMinutes(6);
         row.ConcurrencyToken = Guid.NewGuid(); row.UpdatedAtUtc = now; row.ExpiresAtUtc = now.AddDays(RetentionDays);

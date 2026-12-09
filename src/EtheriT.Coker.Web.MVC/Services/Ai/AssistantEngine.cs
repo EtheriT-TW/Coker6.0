@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EtheriT.Coker.Web.MVC.Services.Ai;
 
-public sealed record AssistantEngineAction(string FeatureKey, string Title, string Operation = "view", Guid? DraftId = null, Guid? DraftRevision = null);
+public sealed record AssistantEngineAction(string FeatureKey, string Title, string Operation = "view", Guid? DraftId = null, Guid? DraftRevision = null, long? TargetId = null, string? Keyword = null);
 public sealed record AssistantToolPlan(string Tool, string? Feature, string? Query);
 public sealed record AssistantToolResult(string Tool, string Status, string Summary, object? Evidence, AssistantEngineAction[] Actions)
 {

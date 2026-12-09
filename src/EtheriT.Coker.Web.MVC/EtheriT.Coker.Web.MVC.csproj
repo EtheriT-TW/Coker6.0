@@ -210,6 +210,7 @@
 		<ProjectReference Include="..\EtheriT.Coker.Application.Shared\EtheriT.Coker.Application.Shared.csproj" />
 		<ProjectReference Include="..\EtheriT.Coker.Application\EtheriT.Coker.Application.csproj" />
 		<ProjectReference Include="..\EtheriT.Coker.EntityFrameworkCore\EtheriT.Coker.EntityFrameworkCore.csproj" />
+		<ProjectReference Include="..\EtheriT.Assistant.Core\EtheriT.Assistant.Core.csproj" />
 	</ItemGroup>
 	<ItemGroup>
 		<Content Include="..\EtheriT.Coker.Application\Resources\ProductExportTemplates\ProductData.xlsx" Link="Resources\ProductExportTemplates\ProductData.xlsx">

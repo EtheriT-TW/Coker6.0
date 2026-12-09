@@ -1936,7 +1936,17 @@ function ConfigureProductListResponsiveLayout(e) {
     updateLayout();
 }
 
+// AI 小助手的「在商品列表顯示搜尋結果」會帶 ?keyword=，第一次載入時套用到商品名稱篩選。
+var assistantKeywordApplied = false;
+function ApplyAssistantKeyword(grid) {
+    if (assistantKeywordApplied) return;
+    assistantKeywordApplied = true;
+    var keyword = (new URLSearchParams(window.location.search).get("keyword") || "").trim();
+    if (!keyword || keyword.length > 100) return;
+    grid.columnOption("Title", "filterValue", keyword);
+}
 function contentReady(e) {
+    ApplyAssistantKeyword(e.component);
     ConfigureProductListResponsiveLayout(e);
     product_list = e;
     loadLastProductImportInfo(false);

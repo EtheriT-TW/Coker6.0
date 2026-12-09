@@ -1,287 +1,63 @@
-import { createProcess, appendProcessEvent, finishProcess, createProcessViewer, limitProcessDetails } from './processViewer.js';
 import { captureRuntimeContext, verifyRuntimeAssertions } from './runtimeVerification.js';
 
-// The host provides permissions, draft identity and transport through options/adapter.
-// This plugin never knows MVC routes, antiforgery headers or Parallel credentials.
+// 頁面編輯器與後台 AI 助理的橋接。
+// 編輯器不再有自己的 AI 對話；後台右下角的 AI 助理在送出訊息時向這裡擷取「目前選取的區塊」，
+// 助理產生的修改提案再交回這裡驗證並套用。套用只改變畫面，存檔仍使用頁面原本的儲存功能。
+// 插件不知道 MVC 路由、防偽權杖或 AI 服務設定；宿主只決定是否啟用（options.enabled）。
+const MAX_CAPTURES = 20;
+
+function createRegistry() {
+    const entries = new Set();
+    let active = null;
+    const visible = entry => entry.isVisible();
+    const owner = captureId => [...entries].find(entry => entry.owns(captureId));
+    return {
+        version: 1,
+        register(entry) {
+            entries.add(entry); if (!active) active = entry;
+            return () => { entries.delete(entry); if (active === entry) active = [...entries].find(visible) || null; };
+        },
+        activate(entry) { if (entries.has(entry)) active = entry; },
+        /** 擷取目前作用中編輯器的選取區塊；沒有開啟中的編輯器時回傳 null。 */
+        capture() {
+            const entry = active && visible(active) ? active : [...entries].find(visible);
+            return entry ? entry.capture() : null;
+        },
+        canApply(captureId) { return !!owner(captureId); },
+        canUndo(captureId) { return !!owner(captureId)?.canUndo(captureId); },
+        async apply(proposal) {
+            const entry = owner(proposal?.captureId);
+            if (!entry) throw new Error('找不到產生這份修改時的編輯畫面（頁面可能已重新整理或關閉），請重新請助理產生。');
+            return entry.apply(proposal);
+        },
+        async undo(captureId) {
+            const entry = owner(captureId);
+            if (!entry) throw new Error('編輯畫面已重新整理或關閉，無法復原；請改用編輯器的版本或重新編輯。');
+            return entry.undo(captureId);
+        }
+    };
+}
+
+export function getAssistantCanvasRegistry() {
+    if (typeof window === 'undefined') return null;
+    if (window.CokerAssistantCanvas?.version !== 1) window.CokerAssistantCanvas = createRegistry();
+    return window.CokerAssistantCanvas;
+}
+
 export function aiAssistantPlugin(editor, options = {}) {
-    const adapter = options.adapter;
-    if (options.enabled !== true || typeof adapter?.ai?.generate !== 'function' || !options.draftKey) return;
-    const panel = document.createElement('aside');
-    panel.className = 'coker-canvas-ai';
-    panel.hidden = true;
-    panel.setAttribute('aria-label', 'AI 輔助畫布');
-    panel.innerHTML = `<div class="coker-canvas-ai-header" role="group" aria-label="AI 助理工具列"><strong>AI 輔助畫布</strong><div class="coker-canvas-ai-actions"><button type="button" data-undo title="還原上次 AI 修改前" aria-label="還原上次 AI 修改前">↶</button><button type="button" data-settings aria-label="設定與版本紀錄" title="設定與版本紀錄" aria-haspopup="dialog" aria-controls="coker-ai-settings">&#9881;</button><button type="button" data-close aria-label="關閉 AI 輔助畫布" title="關閉">&times;</button></div></div>
-        <div class="coker-canvas-ai-body">
-        <dialog class="coker-canvas-ai-settings" id="coker-ai-settings" data-settings-panel aria-labelledby="coker-ai-settings-title">
-        <div class="coker-canvas-ai-header"><strong id="coker-ai-settings-title">設定與版本紀錄</strong><button type="button" data-settings-close aria-label="關閉設定" title="關閉">&times;</button></div>
-        <p data-current-version></p><p>版本只保留在此瀏覽器；還原後仍需儲存頁面。</p>
-        <label>選擇還原版本<select data-versions></select></label>
-        <button type="button" data-version-restore>還原選取版本</button>
-        <button type="button" data-delete>清除本機內容</button></dialog>
-        <div class="coker-canvas-ai-log" data-log role="log" aria-label="AI 對話" aria-live="polite"></div>
-        <div class="coker-canvas-ai-composer"><p class="coker-canvas-ai-selection" data-selection></p>
-        <label>需求<textarea data-prompt rows="3" maxlength="4000" placeholder="告訴 AI，要如何調整選取的區塊…"></textarea></label>
-        <div class="coker-canvas-ai-actions"><button type="button" data-send>送出</button><button type="button" data-cancel disabled>取消</button></div>
-        <p class="coker-canvas-ai-status" data-status role="status"></p>
-        <p class="coker-canvas-ai-note">內容會傳送至 AI 服務，修改後請儲存頁面。</p></div></div>`;
-    const find = selector => panel.querySelector(selector);
-    const processViewer = createProcessViewer(panel);
-    const status = message => { find('[data-status]').textContent = message; };
-    let versions = [], conversation = [], activeKey = '', pending = null, restoring = false, destroyed = false;
-    let serviceUnavailable = false;
-    let recordedProject = null, currentVersionIndex = -1;
-    let recordedContent = null, switching = false;
-    let replyLocale = '', undoVersionId = '';
+    if (options.enabled !== true) return;
+    const registry = getAssistantCanvasRegistry();
+    if (!registry) return;
+    const captures = new Map();
+    let destroyed = false, applying = false;
     const settingCommands = { link: 'coker-settings-link', directory: 'coker-settings-directory' };
-    const settingLabels = { link: '設定連結', directory: '設定目錄' };
     const contentSignature = () => JSON.stringify({ html: editor.getHtml(), css: editor.getCss() });
-    const updateNavigation = () => {
-        panel.querySelectorAll('[data-restore], [data-versions], [data-delete], [data-version-restore]').forEach(el => { el.disabled = !!pending || switching; });
-        find('[data-undo]').disabled = !!pending || switching || !versions.some(v => v.id === undoVersionId);
-        find('[data-version-restore]').disabled = !!pending || switching || Number(find('[data-versions]').value) < 0 || !versions.length;
-    };
-    const updateSelection = () => {
-        const selected = editor.getSelected();
-        find('[data-selection]').textContent = selected && selected !== editor.getWrapper()
-            ? `目前選取：${selected.getName()}` : '請先選取要調整的區塊';
-    };
-    const getKey = () => {
-        const identity = typeof options.draftKey === 'function' ? options.draftKey(editor) : options.draftKey;
-        if (!identity) throw new Error('AI 草稿缺少內容識別資訊。');
-        return `coker-ai-v1:${identity}`;
-    };
-    const confirm = message => Promise.resolve(adapter.ui?.confirm?.(message) ?? window.confirm(message));
-    const persist = () => {
-        // Preserve stage summaries; bound all raw exchange details across this page's history.
-        limitProcessDetails({ events: conversation.flatMap(message => message.process?.events || []) }, 500000);
-        try { localStorage.setItem(activeKey, JSON.stringify({ versions, conversation, replyLocale, undoVersionId })); }
-        catch { status('本機儲存空間不足或不可用；紀錄目前僅保留在此編輯器。'); }
-    };
-    const render = () => {
-        if (recordedContent !== contentSignature()) currentVersionIndex = -1;
-        const select = find('[data-versions]');
-        select.replaceChildren();
-        versions.forEach((v, index) => select.add(new Option(`${v.date} ${v.label}`, String(index))));
-        if (currentVersionIndex < 0) select.add(new Option('目前編輯內容', '-1'), 0);
-        select.value = String(currentVersionIndex);
-        find('[data-current-version]').textContent = currentVersionIndex >= 0
-            ? `目前版本：${versions[currentVersionIndex].date} ${versions[currentVersionIndex].label}`
-            : '目前畫布與本機歷史版本不同；下次修改前會自動保留還原點。';
-        const log = find('[data-log]');
-        log.replaceChildren();
-        for (const message of conversation) {
-            const bubble = document.createElement('article');
-            bubble.className = `coker-canvas-ai-message ${message.role === 'user' ? 'is-user' : 'is-assistant'}`;
-            const who = document.createElement('strong');
-            who.textContent = message.role === 'user' ? '你' : message.role === 'assistant' ? 'AI' : '紀錄';
-            const text = document.createElement('p');
-            text.textContent = message.content;
-            bubble.append(who, text);
-            if (message.role === 'user' && message.process) {
-                const view = document.createElement('button');
-                view.type = 'button'; view.dataset.process = message.process.id;
-                view.setAttribute('aria-haspopup', 'dialog');
-                view.textContent = '查看處理流程';
-                view.onclick = () => processViewer.open(message, view);
-                bubble.append(view);
-            }
-            const index = versions.findIndex(v => v.id && v.id === message.versionId);
-            if (index >= 0) {
-                const restore = document.createElement('button');
-                restore.type = 'button'; restore.dataset.restore = '';
-                restore.textContent = '還原此版';
-                restore.onclick = () => switchVersion(index);
-                bubble.append(restore);
-            }
-            const beforeIndex = versions.findIndex(v => v.id && v.id === message.beforeVersionId);
-            if (beforeIndex >= 0) {
-                const undo = document.createElement('button');
-                undo.type = 'button'; undo.dataset.restore = '';
-                undo.textContent = '還原這次修改前';
-                undo.onclick = () => switchVersion(beforeIndex);
-                bubble.append(undo);
-            }
-            for (const action of Array.isArray(message.settingsActions) ? message.settingsActions.slice(0, 1) : []) {
-                if (!Object.hasOwn(settingCommands, action?.kind)) continue;
-                const configure = document.createElement('button');
-                configure.type = 'button'; configure.dataset.restore = '';
-                configure.textContent = settingLabels[action.kind];
-                configure.onclick = () => openSettings(action);
-                bubble.append(configure);
-            }
-            log.append(bubble);
-        }
-        if (!conversation.length) log.textContent = '選取畫布上的區塊，告訴 AI 你想怎麼調整。';
-        log.scrollTop = log.scrollHeight;
-        updateSelection();
-        updateNavigation();
-    };
-    function sync() {
-        const key = getKey();
-        if (key === activeKey) return;
-        processViewer.close();
-        activeKey = key;
-        versions = []; conversation = []; recordedProject = null; recordedContent = null; currentVersionIndex = -1;
-        replyLocale = ''; undoVersionId = '';
-        try {
-            const saved = JSON.parse(localStorage.getItem(activeKey) || 'null');
-            replyLocale = typeof saved?.replyLocale === 'string' ? saved.replyLocale : '';
-            undoVersionId = typeof saved?.undoVersionId === 'string' ? saved.undoVersionId : '';
-            if (saved && Array.isArray(saved.versions)) versions = saved.versions
-                .filter(v => v && v.project && typeof v.label === 'string').slice(-20)
-                .map(v => ({ ...v, id: v.id || crypto.randomUUID() }));
-            if (saved && Array.isArray(saved.conversation)) conversation = saved.conversation
-                .filter(m => m && ['user', 'assistant', 'system'].includes(m.role) && typeof m.content === 'string').slice(-200);
-            for (const message of conversation) {
-                const process = message.process;
-                if (!process || typeof process.id !== 'string' || !Number.isFinite(process.started) || !Array.isArray(process.events)) {
-                    delete message.process; continue;
-                }
-                process.events = process.events.filter(event => event && typeof event.message === 'string' && Number.isFinite(event.elapsedMs))
-                    .slice(0, 60).map(event => ({ ...event, message: event.message.slice(0, 1000), detail: typeof event.detail === 'string' ? event.detail.slice(0, 64000) : '' }));
-                if (!['running', 'completed', 'failed', 'cancelled', 'interrupted', 'clarification'].includes(process.state)) process.state = 'running';
-                if (process.ended != null && !Number.isFinite(process.ended)) process.ended = null;
-                if (process.state === 'running') finishProcess(process, 'interrupted', '頁面已重新載入；原請求未恢復，未宣稱已套用。');
-            }
-        } catch { status('本機紀錄無法讀取；畫布仍可編輯。'); }
-        const currentProject = JSON.stringify(editor.getProjectData());
-        currentVersionIndex = versions.findIndex(version => JSON.stringify(version.project) === currentProject);
-        if (currentVersionIndex >= 0) { recordedProject = currentProject; recordedContent = contentSignature(); }
-        // Loading chat history must never imply that the latest AI version is on the canvas.
-        render();
-    }
-    function checkpoint(label) {
-        if (destroyed || restoring) return;
-        // A changed resource must never receive another resource's snapshots.
-        sync();
-        const project = JSON.parse(JSON.stringify(editor.getProjectData()));
-        const serializedProject = JSON.stringify(project);
-        if (recordedProject === serializedProject && currentVersionIndex >= 0) return versions[currentVersionIndex]?.id;
-        recordedProject = serializedProject;
-        recordedContent = contentSignature();
-        const existingIndex = versions.findIndex(version => JSON.stringify(version.project) === serializedProject);
-        if (existingIndex >= 0) { currentVersionIndex = existingIndex; render(); return versions[existingIndex].id; }
-        const id = crypto.randomUUID();
-        versions.push({ id, date: new Date().toLocaleString(), label, project });
-        versions = versions.slice(-20);
-        currentVersionIndex = versions.length - 1;
-        persist();
-        render();
-        return id;
-    }
-    function setBusy(busy) {
-        panel.querySelectorAll('button:not([data-process]):not([data-process-close]), select, textarea').forEach(el => { el.disabled = busy; });
-        find('[data-close]').disabled = false;
-        find('[data-cancel]').disabled = !pending;
-        if (serviceUnavailable) {
-            find('[data-send]').disabled = true;
-            find('[data-prompt]').disabled = true;
-        }
-        updateNavigation();
-    }
-    find('[data-close]').onclick = () => { processViewer.close(); panel.hidden = true; };
-    find('[data-cancel]').onclick = () => pending?.abort();
-    find('[data-settings]').onclick = () => {
-        sync(); render();
-        find('[data-settings-panel]').showModal();
-    };
-    find('[data-settings-close]').onclick = () => find('[data-settings-panel]').close();
-    find('[data-version-restore]').onclick = () => switchVersion(Number(find('[data-versions]').value));
-    find('[data-versions]').onchange = updateNavigation;
-    find('[data-undo]').onclick = () => switchVersion(versions.findIndex(v => v.id === undoVersionId));
-    function openSettings(action) {
-        if (pending || switching || destroyed || !action || !Object.hasOwn(settingCommands, action.kind) ||
-            typeof action.targetId !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(action.targetId)) return;
-        sync();
-        const components = editor.getWrapper().find(`#${action.targetId}`);
-        const component = components.length === 1 ? components[0] : null;
-        const command = settingCommands[action.kind];
-        if (!component?.parent() || !editor.Commands.get(command)) {
-            status('原設定元件已變更或設定功能不可用，請重新選取元件。'); return;
-        }
-        const key = activeKey;
-        const before = contentSignature();
-        const beforeVersionId = checkpoint('設定前：' + settingLabels[action.kind]);
-        const wasOpen = !panel.hidden;
-        switching = true; setBusy(true);
-        processViewer.close();
-        find('[data-settings-panel]').close();
-        panel.hidden = true;
-        let finished = false;
-        let openError = '';
-        const onClose = () => setTimeout(() => {
-            if (finished) return;
-            finished = true;
-            switching = false;
-            if (destroyed) return;
-            setBusy(false);
-            if (key !== getKey()) return;
-            panel.hidden = !wasOpen;
-            if (contentSignature() !== before) {
-                const versionId = checkpoint('設定後：' + settingLabels[action.kind]);
-                undoVersionId = beforeVersionId || '';
-                conversation.push({ role: 'system', content: '已返回 AI 助理，設定變更已保留，請儲存頁面。', versionId, beforeVersionId });
-                conversation = conversation.slice(-200);
-                persist(); render();
-            }
-            status(openError || '已返回 AI 助理；接下來會依目前設定繼續調整。');
-            find('[data-prompt]').focus();
-        }, 0);
-        try {
-            let opened = false;
-            editor.runCommand(command, { component, onClose, onOpened: () => { opened = true; }, force: true });
-            if (!opened) {
-                openError = '此元件無法開啟設定，請重新選取元件。'; onClose();
-            }
-        } catch {
-            openError = '設定視窗無法開啟，請使用元件原有設定功能。'; onClose();
-        }
-    }
-    find('[data-delete]').onclick = async () => {
-        if (pending || switching || destroyed) return;
-        sync();
-        const deleteKey = activeKey;
-        switching = true; setBusy(true);
-        const approved = await confirm('清除此頁面的本機對話與版本紀錄？目前畫布及已儲存的頁面不受影響。');
-        switching = false; setBusy(false);
-        if (!approved || destroyed || deleteKey !== getKey()) return;
-        try { processViewer.close(); localStorage.removeItem(activeKey); versions = []; conversation = []; replyLocale = ''; undoVersionId = ''; recordedProject = null; recordedContent = null; currentVersionIndex = -1; render(); status('已清除本機內容。'); }
-        catch { status('無法清除本機紀錄。'); }
-    };
-    async function switchVersion(index) {
-        if (pending || switching || destroyed) return;
-        sync();
-        const version = versions[index];
-        const restoreKey = activeKey;
-        if (!version?.project) return;
-        switching = true;
-        setBusy(true);
-        const dirty = recordedContent !== contentSignature();
-        const approved = !dirty || await confirm('目前有其他修改尚未保存為版本，切換將取代這些修改。是否繼續？');
-        switching = false;
-        setBusy(false);
-        if (!approved) { render(); return; }
-        if (destroyed || restoreKey !== getKey()) return;
-        // Keep an escape route even when restoring over manual edits or a newly loaded page.
-        const previousId = checkpoint('還原操作前的畫布');
-        if (!versions.includes(version)) { versions.unshift(version); versions.splice(1, Math.max(0, versions.length - 20)); }
-        restoring = true;
-        try { editor.loadProjectData(JSON.parse(JSON.stringify(version.project))); }
-        catch { status('本機版本無法載入，請選擇其他版本。'); updateNavigation(); return; }
-        finally { restoring = false; }
-        // Restoring changes the current position, not the version history.
-        // Also reset the comparison baseline so delayed updates/closing do not add a duplicate.
-        recordedProject = JSON.stringify(editor.getProjectData());
-        recordedContent = contentSignature();
-        currentVersionIndex = versions.indexOf(version);
-        undoVersionId = previousId || '';
-        conversation.push({ role: 'system', content: `已還原至 ${version.date} ${version.label}` });
-        conversation = conversation.slice(-200);
-        persist();
-        render();
-        status('已還原本機版本，尚未儲存至伺服器。');
-        find('[data-settings-panel]').close();
-    }
+    const projectSignature = () => JSON.stringify(editor.getProjectData());
+    // 復原前的比對只看文字：編輯器在套用後會自動補 id、樣式或選取標記，用完整 HTML 比對會誤判成「有其他修改」。
+    const plainText = markup => new DOMParser().parseFromString(markup, 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+    const textSignature = () => plainText(editor.getHtml());
+    const blocked = message => Object.assign(new Error(message), { permanent: true });
+
     function contextTarget(selected) {
         // The initialization owner must be included when a card/list inside a
         // carousel was clicked. Counts and configuration still come from sources.
@@ -304,36 +80,36 @@ export function aiAssistantPlugin(editor, options = {}) {
         }
         return selected;
     }
-    find('[data-send]').onclick = async () => {
-        if (serviceUnavailable || pending || switching || destroyed) return;
-        sync();
-        const prompt = find('[data-prompt]').value.trim();
-        const scope = 'selected';
-        let selected = editor.getSelected();
-        if (!prompt) return status('請輸入需求。');
-        if (scope === 'selected' && (!selected || selected === editor.getWrapper())) return status('請先選取要修改的區塊。');
-        if (destroyed || pending) return;
-        const selectedId = selected.getId();
-        const target = contextTarget(selected);
-        const expanded = target !== selected;
-        selected = target;
-        if (expanded) editor.select(selected);
-        const autoDetect = true;
-        let preserveContent = autoDetect;
-        const cleanBeforePreparingIds = recordedContent === contentSignature();
+
+    // 編輯中內容的 Id（例如商品 Id），由宿主放在編輯器容器的 data-id。
+    function contentId() {
+        const container = editor.getContainer?.();
+        const value = container?.dataset?.id || (window.jQuery && container ? window.jQuery(container).data('id') : '');
+        return /^\d{1,19}$/.test(String(value ?? '')) ? String(value) : null;
+    }
+
+    function capture() {
+        const captureId = (crypto.randomUUID?.() || `c-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+        // 沒有選取任何元件時，以整個畫面（Body）為範圍。
+        let selected = editor.getSelected() || editor.getWrapper();
+        if (!selected) return { captureId, contentId: contentId(), selectedId: null, selectedName: null };
+        // 選取 Body（整個畫面）時以整頁為範圍；其他元件沿用「包含排列的區塊」判斷。
+        const whole = selected === editor.getWrapper();
+        if (!whole) {
+            const target = contextTarget(selected);
+            if (target !== selected) { selected = target; editor.select(selected); }
+        }
         const descendants = selected.find('*');
-        // Give direct layout children a chance before deeply nested text consumes the budget.
+        // 先處理直接子層，避免深層文字用完樣式參考的額度。
         const targets = [selected, ...descendants.filter(c => c.parent() === selected), ...descendants.filter(c => c.parent() !== selected)];
-        // Explicit IDs let the AI patch CSS without rebuilding components or losing their styles.
-        // ID coverage is independent of the optional 40-component computed-style budget.
+        // 明確的 ID 讓 AI 能以 #id 修改樣式，不必重建元件。
         for (const component of targets) component.addAttributes({ id: component.getId() });
         const styleContext = [];
         let styleContextLength = 2;
         for (const component of targets.slice(0, 40)) {
-            const id = component.getId();
             const element = component.getEl();
             const computed = element?.ownerDocument.defaultView.getComputedStyle(element);
-            const context = { selector: `#${id}`, componentType: component.get('type'),
+            const context = { selector: `#${component.getId()}`, componentType: component.get('type'),
                 parentSelector: component.parent() ? `#${component.parent().getId()}` : null,
                 properties: Object.fromEntries(
                 ['display', 'width', 'max-width', 'min-width', 'grid-template-columns', 'flex-direction', 'flex-wrap',
@@ -345,258 +121,265 @@ export function aiAssistantPlugin(editor, options = {}) {
                     .map(name => [name, computed?.getPropertyValue(name) || ''])
                     .filter(([, value]) => value && value.length <= 300)) };
             const length = JSON.stringify(context).length + (styleContext.length ? 1 : 0);
-            // Computed styles are optional reference data; never overflow the API's 16K budget.
             if (styleContextLength + length > 16000) break;
             styleContext.push(context);
             styleContextLength += length;
         }
-        const originalProject = JSON.stringify(editor.getProjectData());
-        // Adding target IDs is preparation by the plugin, not an unsaved user edit.
-        if (cleanBeforePreparingIds) recordedContent = contentSignature();
-        const requestKey = activeKey;
-        const html = selected.toHTML();
-        const css = editor.getCss({ component: selected });
-        if (html.length > 64000) return status('選取區塊的內容太長，請選取較小的區塊後重試。');
-        if (css.length > 32000) return status('選取區塊的樣式太多，請選取較小的區塊後重試。');
-        const beforeVersionId = checkpoint('修改前：' + prompt.slice(0, 50));
-        pending = new AbortController();
-        const recent = conversation.filter(m => ['user', 'assistant'].includes(m.role))
-            .slice(-8).map(({ role, content }) => ({ role, content }));
-        while (JSON.stringify(recent).length > 8000) recent.shift();
-        const history = JSON.stringify(recent);
-        const question = { role: 'user', content: prompt, process: createProcess() };
-        const report = entry => {
-            if (destroyed || requestKey !== getKey() || question.process.state !== 'running') return;
-            appendProcessEvent(question.process, entry);
-            persist(); processViewer.refresh();
-        };
-        const finish = (state, message) => {
-            finishProcess(question.process, state, message);
-            if (!destroyed && requestKey === getKey()) { persist(); processViewer.refresh(); }
-        };
-        conversation.push(question);
-        report({ stage: 'request', message: '已送出詢問，正在連接服務' });
-        conversation = conversation.slice(-200);
-        persist(); render();
-        find('[data-prompt]').value = '';
-        setBusy(true); status(expanded ? '已定位包含此元件的排列區塊，AI 產生中…' : 'AI 產生中，可能需要數分鐘…');
-        let nextSettings = null;
+        const name = whole ? '整個頁面（Body）' : String(selected.getName?.() || selected.get('type') || '選取的區塊').slice(0, 60);
+        const html = whole ? selected.getInnerHTML() : selected.toHTML();
+        let css = whole ? editor.getCss() : editor.getCss({ component: selected });
+        // 整頁樣式只作參考：過長時在規則結尾處截斷（修改仍以 #id 規則個別套用）。
+        if (whole && css.length > 32000) css = css.slice(0, css.lastIndexOf('}', 32000) + 1);
         let runtimeContext = [];
-        try {
-            runtimeContext = captureRuntimeContext(selected.getEl());
-            const result = await adapter.ai.generate({
-                scope, prompt, html, selectedId,
-                browserLocale: navigator.languages?.[0] || navigator.language || '',
-                conversationLocale: replyLocale,
-                resources: [...new Set([
-                    ...editor.Canvas.getDocument().querySelectorAll('script[src],link[rel="stylesheet"][href]'),
-                    ...document.querySelectorAll('script[src*="/js/Grapes/"]')
-                ].map(el => {
-                    try {
-                        const url = new URL(el.getAttribute('src') || el.getAttribute('href'), el.ownerDocument.baseURI);
-                        return url.origin === location.origin ? url.pathname : null;
-                    } catch { return null; }
-                }).filter(Boolean))].slice(0, 32),
-                availableSettings: Object.keys(settingCommands).filter(kind => editor.Commands.get(settingCommands[kind])),
-                preserveContent, autoDetect, styleContext: JSON.stringify(styleContext),
-                runtimeContext: JSON.stringify(runtimeContext),
-                css,
-                history
-            }, { signal: pending.signal, onProgress: report });
-            // A host adapter may finish after cancellation even if it ignores AbortSignal.
-            if (pending.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-            if (destroyed) return;
-            if (requestKey !== getKey() || originalProject !== JSON.stringify(editor.getProjectData()) ||
-                (scope === 'selected' && !selected.parent()))
-                throw new Error('等待期間畫布已修改或切換，未套用 AI 回覆，請重新送出。');
-            report({ stage: 'apply', message: '服務端已完成，正在驗證並套用至畫布' });
-            if (autoDetect) {
-                if (typeof result.preserveContent !== 'boolean') throw new Error('未取得自動判斷結果，未修改畫布。');
-                preserveContent = result.preserveContent;
-            }
-            const replaceHtml = !preserveContent || result.htmlChanged === true;
-            let safeHtml = null;
-            let classChanges = null;
-            if (replaceHtml) {
-                if (typeof result.html !== 'string' || !result.html.trim() || result.html.length > 64000) throw new Error('AI 未回傳有效 HTML。');
-                const beforeDocument = new DOMParser().parseFromString(html, 'text/html');
-                const afterDocument = new DOMParser().parseFromString(result.html, 'text/html');
-                const before = beforeDocument.body, after = afterDocument.body;
-                const images = root => [...root.querySelectorAll('img,source')]
-                    .map(el => JSON.stringify([el.tagName, el.getAttribute('src') || '', el.getAttribute('srcset') || '']));
-                const remaining = images(after);
-                for (const image of images(before)) {
-                    const index = remaining.indexOf(image);
-                    if (index < 0) throw new Error('修改回覆遺失原有圖片，已保留原區塊。');
-                    remaining.splice(index, 1);
-                }
-                const signature = node => [3, 8].includes(node.nodeType) ? { type: node.nodeType, text: node.nodeValue } : {
-                    tag: node.nodeName,
-                    attrs: [...(node.attributes || [])].filter(a => a.name !== 'class')
-                        .map(a => [a.name, a.value]).sort((a, b) => a[0].localeCompare(b[0])),
-                    children: [...node.childNodes].map(signature)
-                };
-                if (JSON.stringify(signature(beforeDocument)) === JSON.stringify(signature(afterDocument))) {
-                    safeHtml = after.innerHTML;
-                    const models = new Map([selected, ...selected.find('*')].map(c => [c.getId(), c]));
-                    const originals = [...before.querySelectorAll('*')];
-                    classChanges = [];
-                    [...after.querySelectorAll('*')].forEach((el, index) => {
-                        if (el.className === originals[index].className) return;
-                        const component = models.get(el.id);
-                        if (!component) throw new Error('無法定位要調整的排列元件，已保留原區塊。');
-                        classChanges.push({ component, classes: [...el.classList] });
-                    });
-                } else safeHtml = validateHtml(result.html);
-            }
-
-            if (preserveContent && replaceHtml) {
-                const parse = markup => new DOMParser().parseFromString(markup, 'text/html').body.textContent;
-                if (parse(html) !== parse(safeHtml)) throw new Error('局部樣式修改不可改寫原文，未套用回覆。');
-            }
-            let rules = validateStyles(result.styles, replaceHtml ? safeHtml : html);
-            report({ stage: 'approved-operations', message: '核定的實際修改內容（摘要不代表欄數已生效）', detail: JSON.stringify({
-                classChanges: (classChanges || []).map(change => ({ targetId: change.component.getId(),
-                    remove: change.component.getClasses().filter(name => !change.classes.includes(name)),
-                    add: change.classes.filter(name => !change.component.getClasses().includes(name)) })),
-                styles: rules, replacesContent: replaceHtml && !classChanges,
-                runtimeAssertions: result.runtimeAssertions
-            }, null, 2) });
-            const beforeApply = JSON.parse(originalProject);
-            const beforeContent = contentSignature();
-            const originalImages = [...new DOMParser().parseFromString(editor.getHtml(), 'text/html').querySelectorAll('img')]
-                .map(el => el.getAttribute('src') || '');
-            restoring = true;
-            let appliedTarget = selected;
-            let appliedTargets = [selected];
+        try { runtimeContext = captureRuntimeContext(selected.getEl()); } catch { runtimeContext = []; }
+        while (runtimeContext.length && JSON.stringify(runtimeContext).length > 12000) runtimeContext.pop();
+        const runtimeJson = JSON.stringify(runtimeContext);
+        if (html.length > 64000 || css.length > 32000 || runtimeJson.length > 12000)
+            return { captureId, contentId: contentId(), selectedId: null, selectedName: `${name}（內容太大，請改選較小的區塊）`, scope: whole ? 'canvas' : 'selected' };
+        const resources = [...new Set([
+            ...editor.Canvas.getDocument().querySelectorAll('script[src],link[rel="stylesheet"][href]'),
+            ...document.querySelectorAll('script[src*="/js/Grapes/"]')
+        ].map(el => {
             try {
-                if (classChanges) {
-                    // Layout edits keep the existing GrapesJS tree, custom types and children.
-                    const carouselOwners = [];
-                    for (const change of classChanges) {
-                        const root = change.component.getEl();
-                        const carousels = root ? [...root.children].filter(el => el.classList.contains('swiper')) : [];
-                        const runtime = root?.ownerDocument.defaultView;
-                        if (carousels.length && typeof runtime?.SwiperInit !== 'function')
-                            throw new Error('目前元件沒有可用的輪播初始化功能，已保留原內容。');
-                        for (const carousel of carousels) carousel.swiper?.destroy?.(true, true);
-                        change.component.setClass(change.classes);
-                        if (carousels.length) carouselOwners.push(change.component);
-                    }
-                    await waitForCanvasRender();
-                    for (const component of carouselOwners) {
-                        const root = component.getEl();
-                        const runtime = root?.ownerDocument.defaultView;
-                        const carousels = root ? [...root.children].filter(el => el.classList.contains('swiper')) : [];
-                        if (!runtime?.jQuery) throw new Error('輪播的執行環境不完整，已保留原內容。');
-                        runtime.jQuery(root).data('isInit', false);
-                        runtime.SwiperInit({ autoplay: false });
-                        if (!carousels.length || carousels.some(el => !el.swiper || el.swiper.destroyed)) throw new Error('選取的輪播版型未初始化，已還原修改前內容。');
-                        report({ stage: 'runtime-layout', message: '輪播已重新初始化，以下為目前執行值', detail: JSON.stringify({
-                            targetId: component.getId(), classes: component.getClasses(),
-                            instances: carousels.map(el => ({ breakpoint: el.swiper.currentBreakpoint,
-                                slidesPerView: el.swiper.params?.slidesPerView, width: el.getBoundingClientRect().width }))
-                        }, null, 2) });
-                    }
-                } else if (replaceHtml) {
-                    if (scope === 'selected') {
-                        const parent = selected.parent();
-                        const at = parent.components().indexOf(selected);
-                        const replacement = new DOMParser().parseFromString(safeHtml, 'text/html');
-                        const replacementIds = new Set([...replacement.body.querySelectorAll('[id]')].map(el => el.id));
-                        const keepIds = [selected, ...selected.find('*')]
-                            .map(component => component.getId()).filter(id => replacementIds.has(id));
-                        // replaceWith removes ID rules before adding the replacement.
-                        // Preserve rules for surviving elements, including nested text spans.
-                        selected.remove({ keepIds });
-                        if (selected.parent()) throw new Error('無法替換選取區塊，已保留畫布。');
-                        const inserted = parent.append(safeHtml, { at });
-                        if (!inserted.length) throw new Error('元件沒有成功插入，已保留原內容。');
-                        appliedTargets = inserted;
-                        appliedTarget = inserted[0]; editor.select(inserted[0]);
-                    }
-                    else editor.setComponents(safeHtml);
-                }
-                for (const rule of rules) editor.Css.setRule(rule.selector, rule.properties, { addStyles: true });
-                // CSS/view updates may be scheduled by GrapesJS. Validate the
-                // committed frame, not the previous style during the same task.
-                await waitForCanvasRender();
-                if (pending.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-                if (destroyed || requestKey !== getKey()) throw new Error('頁面已切換，已停止套用。');
-                if (replaceHtml && !classChanges) {
-                    const text = markup => new DOMParser().parseFromString(markup, 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
-                    const actualHtml = scope === 'selected' ? appliedTargets.map(component => component.toHTML()).join('') : editor.getHtml();
-                    if (text(actualHtml) !== text(safeHtml))
-                        throw new Error('元件套用後的文字與核定內容不一致，已還原修改前內容。');
-                }
-                for (const rule of rules) {
-                    const tracks = rule.properties['grid-template-columns'];
-                    if (!tracks || ['none', 'initial', 'unset', 'inherit', 'revert'].includes(tracks)) continue;
-                    const boundary = appliedTarget.getEl();
-                    const elements = boundary ? [boundary, ...boundary.querySelectorAll('*')].filter(el => el.matches(rule.selector)) : [];
-                    if (!elements.length || elements.some(element => !['grid', 'inline-grid'].includes(element.ownerDocument.defaultView.getComputedStyle(element).display)))
-                        throw new Error('排列樣式未在畫布生效，已還原修改前內容。');
-                }
-                // Validate the actual runtime directory cards, not just the hidden model template.
-                const directory = appliedTarget.getEl();
-                for (const list of directory ? [directory, ...directory.querySelectorAll('.catalog')] : []) {
-                    if (!list.matches('.catalog')) continue;
-                    const computed = list.ownerDocument.defaultView.getComputedStyle(list);
-                    if (!['grid', 'inline-grid'].includes(computed.display)) continue;
-                    const tracks = computed.gridTemplateColumns.split(' ').map(Number.parseFloat).filter(Number.isFinite);
-                    const cards = [...list.children].filter(el => el.matches('.template') && el.getBoundingClientRect().width > 0);
-                    if (tracks.length && cards.some(el => el.getBoundingClientRect().width < Math.min(...tracks) / 2))
-                        throw new Error('目錄卡片寬度未正確套用，已還原修改前內容。');
-                }
-                const appliedImages = [...new DOMParser().parseFromString(editor.getHtml(), 'text/html').querySelectorAll('img')]
-                    .map(el => el.getAttribute('src') || '');
-                for (const src of originalImages) {
-                    const index = appliedImages.indexOf(src);
-                    if (index < 0) throw new Error('套用後圖片不完整，已還原修改前內容。');
-                    appliedImages.splice(index, 1);
-                }
-                if (contentSignature() === beforeContent) throw new Error('回覆未產生任何 HTML 或 CSS 差異，畫布保持不變。');
-                const verifiedRuntime = verifyRuntimeAssertions(appliedTarget.getEl(), result.runtimeAssertions, runtimeContext);
-                if (verifiedRuntime.length) report({ stage: 'runtime-verified', message: '已核對輪播預期值、實際執行值與卡片寬度', detail: JSON.stringify(verifiedRuntime, null, 2) });
-            } catch (error) {
-                if (!destroyed && requestKey === getKey()) editor.loadProjectData(beforeApply);
-                throw error;
-            } finally { restoring = false; }
-            const versionId = checkpoint('AI：' + prompt.slice(0, 50));
-            undoVersionId = beforeVersionId || '';
-            if (typeof result.replyLocale === 'string') replyLocale = result.replyLocale;
-            conversation.push({ role: 'assistant', content: result.message || '已完成調整。', versionId, beforeVersionId, settingsActions: result.settingsActions });
-            nextSettings = result.settingsActions?.[0];
-            finish('completed', '已通過畫布驗證並套用；尚未儲存頁面。');
-            conversation = conversation.slice(-200);
-            persist(); render();
-            find('[data-prompt]').value = '';
-            status('已套用，請檢查桌面／手機預覽並使用原有儲存功能。');
-        } catch (error) {
-            finish(error.name === 'AbortError' ? 'cancelled' : error.needsClarification ? 'clarification' : 'failed',
-                error.name === 'AbortError' ? '已取消，未套用 AI 回覆。' : error.message);
-            if (!destroyed && requestKey === getKey()) {
-                conversation.push({ role: error.needsClarification === true ? 'assistant' : 'system',
-                    content: error.name === 'AbortError' ? '已取消，未套用 AI 回覆。' : error.message,
-                    settingsActions: error.needsClarification === true ? error.settingsActions : [] });
-                if (error.needsClarification === true) nextSettings = error.settingsActions?.[0];
-                if (error.needsClarification && typeof error.replyLocale === 'string') replyLocale = error.replyLocale;
-                conversation = conversation.slice(-200);
-                persist();
-                render();
-                find('[data-prompt]').value = '';
+                const url = new URL(el.getAttribute('src') || el.getAttribute('href'), el.ownerDocument.baseURI);
+                return url.origin === location.origin ? url.pathname : null;
+            } catch { return null; }
+        }).filter(Boolean))].slice(0, 32);
+        captures.set(captureId, { selected, whole, html, runtimeContext, project: projectSignature(), applied: null });
+        while (captures.size > MAX_CAPTURES) captures.delete(captures.keys().next().value);
+        return {
+            captureId, contentId: contentId(), scope: whole ? 'canvas' : 'selected', selectedId: selected.getId(), selectedName: name, html, css,
+            styleContext: JSON.stringify(styleContext), runtimeContext: runtimeJson, resources,
+            availableSettings: Object.keys(settingCommands).filter(kind => editor.Commands.get(settingCommands[kind]))
+        };
+    }
+
+    async function apply(proposal) {
+        if (destroyed) throw new Error('編輯器已關閉。');
+        if (applying) throw new Error('上一個修改還在套用中，請稍候。');
+        const entry = captures.get(proposal.captureId);
+        if (!entry) throw new Error('找不到產生這份修改時的編輯畫面，請重新請助理產生。');
+        if (entry.applied) throw new Error('這份修改已經套用過。');
+        const selected = entry.selected, html = entry.html, runtimeContext = entry.runtimeContext;
+        const originalProject = projectSignature();
+        if (originalProject !== entry.project || (!entry.whole && !selected.parent()))
+            throw new Error('產生修改之後畫面又有變動，為避免覆蓋你的編輯，未套用。請重新選取區塊並再問一次助理。');
+        if (proposal.operation === 'insert') return applyInsert(entry, proposal, originalProject);
+        const result = proposal;
+        const preserveContent = result.preserveContent === true;
+        const replaceHtml = !preserveContent || result.htmlChanged === true;
+        let safeHtml = null;
+        let classChanges = null;
+        if (replaceHtml) {
+            if (typeof result.html !== 'string' || !result.html.trim() || result.html.length > 64000) throw new Error('修改內容沒有有效的 HTML。');
+            const beforeDocument = new DOMParser().parseFromString(html, 'text/html');
+            const afterDocument = new DOMParser().parseFromString(result.html, 'text/html');
+            const before = beforeDocument.body, after = afterDocument.body;
+            const images = root => [...root.querySelectorAll('img,source')]
+                .map(el => JSON.stringify([el.tagName, el.getAttribute('src') || '', el.getAttribute('srcset') || '']));
+            const remaining = images(after);
+            for (const image of images(before)) {
+                const index = remaining.indexOf(image);
+                if (index < 0) throw new Error('修改內容遺失原有圖片，已保留原區塊。');
+                remaining.splice(index, 1);
             }
-            if (!destroyed && (error.serviceUnavailable === true || error instanceof TypeError || error instanceof SyntaxError)) {
-                serviceUnavailable = true;
-                editor.Panels.removeButton('options', 'coker-ai-assistant');
-            }
-            if (!destroyed) status(error.name === 'AbortError' ? '已取消，未套用 AI 回覆。' : error.message);
-        } finally {
-            pending = null;
-            if (!destroyed) setBusy(false);
-            if (!destroyed && requestKey === getKey() && nextSettings) openSettings(nextSettings);
+            const signature = node => [3, 8].includes(node.nodeType) ? { type: node.nodeType, text: node.nodeValue } : {
+                tag: node.nodeName,
+                attrs: [...(node.attributes || [])].filter(a => a.name !== 'class')
+                    .map(a => [a.name, a.value]).sort((a, b) => a[0].localeCompare(b[0])),
+                children: [...node.childNodes].map(signature)
+            };
+            if (JSON.stringify(signature(beforeDocument)) === JSON.stringify(signature(afterDocument))) {
+                safeHtml = after.innerHTML;
+                const models = new Map([selected, ...selected.find('*')].map(c => [c.getId(), c]));
+                const originals = [...before.querySelectorAll('*')];
+                classChanges = [];
+                [...after.querySelectorAll('*')].forEach((el, index) => {
+                    if (el.className === originals[index].className) return;
+                    const component = models.get(el.id);
+                    if (!component) throw new Error('無法定位要調整的排列元件，已保留原區塊。');
+                    classChanges.push({ component, classes: [...el.classList] });
+                });
+            } else safeHtml = validateHtml(result.html);
         }
-    };
+        if (preserveContent && replaceHtml) {
+            const parse = markup => new DOMParser().parseFromString(markup, 'text/html').body.textContent;
+            if (parse(html) !== parse(safeHtml)) throw new Error('樣式修改不可改寫原文，未套用。');
+        }
+        const rules = validateStyles(result.styles, replaceHtml ? safeHtml : html);
+        const beforeApply = JSON.parse(originalProject);
+        const beforeContent = contentSignature();
+        const originalImages = [...new DOMParser().parseFromString(editor.getHtml(), 'text/html').querySelectorAll('img')]
+            .map(el => el.getAttribute('src') || '');
+        applying = true;
+        let appliedTarget = selected;
+        let appliedTargets = [selected];
+        try {
+            if (classChanges) {
+                // 排版修改保留原本的 GrapesJS 元件樹、自訂元件與子元件。
+                const carouselOwners = [];
+                for (const change of classChanges) {
+                    const root = change.component.getEl();
+                    const carousels = root ? [...root.children].filter(el => el.classList.contains('swiper')) : [];
+                    const runtime = root?.ownerDocument.defaultView;
+                    if (carousels.length && typeof runtime?.SwiperInit !== 'function')
+                        throw new Error('目前元件沒有可用的輪播初始化功能，已保留原內容。');
+                    for (const carousel of carousels) carousel.swiper?.destroy?.(true, true);
+                    change.component.setClass(change.classes);
+                    if (carousels.length) carouselOwners.push(change.component);
+                }
+                await waitForCanvasRender();
+                for (const component of carouselOwners) {
+                    const root = component.getEl();
+                    const runtime = root?.ownerDocument.defaultView;
+                    const carousels = root ? [...root.children].filter(el => el.classList.contains('swiper')) : [];
+                    if (!runtime?.jQuery) throw new Error('輪播的執行環境不完整，已保留原內容。');
+                    runtime.jQuery(root).data('isInit', false);
+                    runtime.SwiperInit({ autoplay: false });
+                    if (!carousels.length || carousels.some(el => !el.swiper || el.swiper.destroyed)) throw new Error('選取的輪播版型未初始化，已還原修改前內容。');
+                }
+            } else if (replaceHtml && entry.whole) {
+                editor.setComponents(safeHtml);
+                appliedTarget = editor.getWrapper(); appliedTargets = [];
+            } else if (replaceHtml) {
+                const parent = selected.parent();
+                const at = parent.components().indexOf(selected);
+                const replacement = new DOMParser().parseFromString(safeHtml, 'text/html');
+                const replacementIds = new Set([...replacement.body.querySelectorAll('[id]')].map(el => el.id));
+                const keepIds = [selected, ...selected.find('*')]
+                    .map(component => component.getId()).filter(id => replacementIds.has(id));
+                selected.remove({ keepIds });
+                if (selected.parent()) throw new Error('無法替換選取區塊，已保留畫布。');
+                const inserted = parent.append(safeHtml, { at });
+                if (!inserted.length) throw new Error('元件沒有成功插入，已保留原內容。');
+                appliedTargets = inserted;
+                appliedTarget = inserted[0]; editor.select(inserted[0]);
+            }
+            for (const rule of rules) editor.Css.setRule(rule.selector, rule.properties, { addStyles: true });
+            await waitForCanvasRender();
+            if (destroyed) throw new Error('編輯器已關閉，已停止套用。');
+            if (replaceHtml && !classChanges) {
+                const text = markup => new DOMParser().parseFromString(markup, 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+                const actualHtml = entry.whole ? editor.getWrapper().getInnerHTML() : appliedTargets.map(component => component.toHTML()).join('');
+                if (text(actualHtml) !== text(safeHtml)) throw new Error('套用後的文字與修改內容不一致，已還原修改前內容。');
+            }
+            for (const rule of rules) {
+                const tracks = rule.properties['grid-template-columns'];
+                if (!tracks || ['none', 'initial', 'unset', 'inherit', 'revert'].includes(tracks)) continue;
+                const boundary = appliedTarget.getEl();
+                const elements = boundary ? [boundary, ...boundary.querySelectorAll('*')].filter(el => el.matches(rule.selector)) : [];
+                if (!elements.length || elements.some(element => !['grid', 'inline-grid'].includes(element.ownerDocument.defaultView.getComputedStyle(element).display)))
+                    throw new Error('排列樣式未在畫布生效，已還原修改前內容。');
+            }
+            const directory = appliedTarget.getEl();
+            for (const list of directory ? [directory, ...directory.querySelectorAll('.catalog')] : []) {
+                if (!list.matches('.catalog')) continue;
+                const computed = list.ownerDocument.defaultView.getComputedStyle(list);
+                if (!['grid', 'inline-grid'].includes(computed.display)) continue;
+                const tracks = computed.gridTemplateColumns.split(' ').map(Number.parseFloat).filter(Number.isFinite);
+                const cards = [...list.children].filter(el => el.matches('.template') && el.getBoundingClientRect().width > 0);
+                if (tracks.length && cards.some(el => el.getBoundingClientRect().width < Math.min(...tracks) / 2))
+                    throw new Error('目錄卡片寬度未正確套用，已還原修改前內容。');
+            }
+            const appliedImages = [...new DOMParser().parseFromString(editor.getHtml(), 'text/html').querySelectorAll('img')]
+                .map(el => el.getAttribute('src') || '');
+            for (const src of originalImages) {
+                const index = appliedImages.indexOf(src);
+                if (index < 0) throw new Error('套用後圖片不完整，已還原修改前內容。');
+                appliedImages.splice(index, 1);
+            }
+            if (contentSignature() === beforeContent) throw new Error('這份修改沒有產生任何差異，畫面保持不變。');
+            verifyRuntimeAssertions(appliedTarget.getEl(), result.runtimeAssertions, runtimeContext);
+        } catch (error) {
+            if (!destroyed) editor.loadProjectData(beforeApply);
+            throw error;
+        } finally { applying = false; }
+        entry.applied = { kind: 'replace', before: beforeApply, after: textSignature() };
+        const settings = Array.isArray(result.settingsActions) ? result.settingsActions[0] : null;
+        if (settings) setTimeout(() => openSettings(settings), 0);
+        return { message: '已套用到畫面，尚未儲存。請檢查桌面／手機預覽後，使用頁面原本的儲存功能。' };
+    }
+
+    // 在錨點（預設為擷取時選取的區塊）前後插入新區段，不動原有內容。
+    async function applyInsert(entry, proposal, originalProject) {
+        const safeHtml = validateHtml(proposal.html);
+        if (proposal.position !== 'before' && proposal.position !== 'after') throw new Error('插入位置不正確，未套用。');
+        const wrapper = editor.getWrapper();
+        let anchor = entry.selected;
+        if (proposal.anchorId) {
+            if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(proposal.anchorId)) throw new Error('插入位置不正確，未套用。');
+            const scope = [entry.selected, ...entry.selected.find('*')];
+            anchor = scope.find(component => component.getId() === proposal.anchorId);
+            if (!anchor) throw new Error('找不到要插入的位置，請重新選取區塊再問一次。');
+        }
+        let parent, at;
+        if (anchor === wrapper) { parent = wrapper; at = proposal.position === 'before' ? 0 : wrapper.components().length; }
+        else {
+            parent = anchor.parent();
+            if (!parent) throw new Error('找不到要插入的位置，請重新選取區塊再問一次。');
+            const index = parent.components().indexOf(anchor);
+            at = proposal.position === 'before' ? index : index + 1;
+        }
+        const beforeApply = JSON.parse(originalProject);
+        applying = true;
+        let inserted = [];
+        try {
+            inserted = parent.append(safeHtml, { at });
+            if (!inserted.length) throw new Error('新區段沒有成功插入，已保留原內容。');
+            await waitForCanvasRender();
+            if (destroyed) throw new Error('編輯器已關閉，已停止套用。');
+            // 只比對文字本身：編輯器輸出 HTML 時會在標籤之間加換行，空白不同不算不一致。
+            const text = markup => new DOMParser().parseFromString(markup, 'text/html').body.textContent.replace(/\s+/g, '');
+            if (text(inserted.map(component => component.toHTML()).join('')) !== text(safeHtml))
+                throw new Error('插入後的文字與修改內容不一致，已還原修改前內容。');
+            editor.select(inserted[0]);
+            inserted[0].getEl()?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+        } catch (error) {
+            // 插入失敗時直接移除剛插入的元件（不重載整個專案），確保畫面真的回到原樣。
+            if (!destroyed) {
+                inserted.forEach(component => { if (component.parent()) component.remove(); });
+                if (inserted.some(component => component.parent())) editor.loadProjectData(beforeApply);
+            }
+            throw error;
+        } finally { applying = false; }
+        entry.applied = { kind: 'insert', before: beforeApply, inserted, text: text(inserted.map(component => component.toHTML()).join('')) };
+        return { message: '已插入到畫面，尚未儲存。請檢查桌面／手機預覽後，使用頁面原本的儲存功能。' };
+    }
+
+    function canUndo(captureId) { return !!captures.get(captureId)?.applied; }
+
+    async function undo(captureId) {
+        const entry = captures.get(captureId);
+        if (!entry?.applied) throw new Error('這份修改尚未套用，不需要復原。');
+        if (entry.applied.kind === 'insert') {
+            // 新增的區段：只移除插入的那幾個元件，不動畫面其他地方的編輯。
+            const { inserted } = entry.applied;
+            if (inserted.some(component => !component.parent()))
+                throw blocked('新增的區段已經被刪除或移動，不需要再復原。');
+            if (plainText(inserted.map(component => component.toHTML()).join('')) !== entry.applied.text)
+                throw blocked('新增的區段套用後又被修改過，為避免蓋掉你的編輯，請直接在編輯器刪除該區段，或用編輯器的復原（Ctrl+Z）。');
+            if (inserted.includes(editor.getSelected())) editor.select(null);
+            inserted.forEach(component => component.remove());
+            entry.applied = null;
+            return { message: '已移除新增的區段。' };
+        }
+        if (textSignature() !== entry.applied.after)
+            throw blocked('套用之後畫面上的文字又有其他修改，為避免蓋掉你的編輯，請改用編輯器的復原（Ctrl+Z）。');
+        editor.loadProjectData(entry.applied.before);
+        entry.applied = null;
+        return { message: '已復原，畫面回到修改前。' };
+    }
+
+    function openSettings(action) {
+        if (destroyed || !action || !Object.hasOwn(settingCommands, action.kind) ||
+            typeof action.targetId !== 'string' || !/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(action.targetId)) return;
+        const components = editor.getWrapper().find(`#${action.targetId}`);
+        const component = components.length === 1 ? components[0] : null;
+        const command = settingCommands[action.kind];
+        if (!component?.parent() || !editor.Commands.get(command)) return;
+        try { editor.runCommand(command, { component, onClose: () => {}, onOpened: () => {}, force: true }); } catch { /* 使用元件原有設定功能 */ }
+    }
+
     // The browser parser is the final authority before GrapesJS parses untrusted markup.
     async function waitForCanvasRender() {
         const frame = editor.Canvas.getWindow();
@@ -647,18 +430,25 @@ export function aiAssistantPlugin(editor, options = {}) {
         }
         return rules;
     }
+
+    const entry = {
+        isVisible: () => { const el = editor.getContainer?.(); return !destroyed && !!el?.isConnected && el.getClientRects().length > 0; },
+        owns: captureId => captures.has(captureId),
+        capture, apply, undo, canUndo
+    };
+    let unregister = null;
     const mount = () => {
         if (destroyed) return;
-        editor.getContainer().append(panel);
-        editor.Panels.addButton('options', {
-            id: 'coker-ai-assistant', label: 'AI', togglable: false, attributes: { title: 'AI 輔助畫布' },
-            command: () => { panel.hidden = !panel.hidden; if (!panel.hidden) { sync(); if (!versions.length) checkpoint('初始版本'); } }
-        });
+        // 編輯器工具列不另設 AI 按鈕，直接使用後台右下角的 AI 助理。
+        unregister = registry.register(entry);
     };
+    const activate = () => registry.activate(entry);
     editor.on('load', mount);
-    editor.on('component:selected component:deselected', updateSelection);
+    editor.on('component:selected', activate);
     editor.on('destroy', () => {
-        editor.off('component:selected component:deselected', updateSelection);
-        destroyed = true; pending?.abort(); processViewer.destroy(); panel.remove();
+        destroyed = true;
+        editor.off('component:selected', activate);
+        captures.clear();
+        unregister?.();
     });
 }

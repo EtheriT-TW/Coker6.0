@@ -38,8 +38,20 @@
     function discardDraft() { return !(prompt.value.trim() || attachments.length) || window.confirm("放棄尚未送出的文字與附件？"); }
     function resetConversation() {
         conversationId = null; conversationVersion = null; requestId = null; retrySignature = null;
-        messages = []; pending = null; pendingFailed = false; attachments = []; prompt.value = "";
+        messages = []; pending = null; pendingFailed = false; attachments = []; prompt.value = ""; historyStart = 0;
         resizePrompt(); draw(); drawAttachments(); highlightHistory(); persist();
+    }
+    // 對話無法再繼續時，在狀態列放「開始新對話」按鈕；保留剛才輸入的文字與附件，換到新對話後可直接再送出。
+    function offerNewConversation(message) {
+        status.textContent = message + " ";
+        var button = document.createElement("button"); button.type = "button"; button.className = "btn btn-sm btn-outline-primary ms-1"; button.textContent = "開始新對話";
+        button.addEventListener("click", function () {
+            if (busy || preparing) return;
+            var keepText = prompt.value, keepFiles = attachments.slice();
+            resetConversation(); prompt.value = keepText; attachments = keepFiles; resizePrompt(); drawAttachments();
+            status.textContent = "已開始新對話，剛才的內容已保留，可以直接送出。"; prompt.focus();
+        });
+        status.appendChild(button);
     }
     function highlightHistory() {
         historyList.querySelectorAll(".assistant-history-item").forEach(function (row) {
@@ -66,16 +78,53 @@
         }
         syncHistoryLayout();
     }
+    // 對話只先載入最近 PageTurns 輪，往上捲到頂端時再載入較早的部分。
+    var PageTurns = 20, historyStart = 0, loadingOlder = false;
+    function turnMessages(value, turn) {
+        var names = turn.attachments.map(function (a) { return a.name; });
+        var links = turn.attachments.map(function (a) { return { name: a.name, mediaType: a.mediaType, size: a.size,
+            url: api("/Conversations/" + value.id + "/Attachments/" + turn.requestId + "/" + a.index) }; });
+        return { role: "user", text: turn.displayText, displayText: turn.displayText,
+            attachmentNames: names, savedFiles: links, images: links.filter(function (a) { return a.mediaType.startsWith("image/"); }) };
+    }
+    async function loadOlder() {
+        if (loadingOlder || !conversationId || historyStart <= 0 || busy) return;
+        loadingOlder = true;
+        var id = conversationId, before = historyStart;
+        try {
+            var url = new URL(api("/Conversations/" + encodeURIComponent(id)), window.location.href);
+            url.searchParams.set("take", String(PageTurns)); url.searchParams.set("before", String(before));
+            var value = await read(await fetch(url.href, { credentials: "same-origin", cache: "no-store" }));
+            if (id !== conversationId || before !== historyStart) return;
+            var older = [];
+            value.turns.forEach(function (turn) { if (turn.reply != null) older.push(turnMessages(value, turn), { role: "assistant", text: traditional(turn.reply), actions: turn.actions || [] }); });
+            historyStart = value.start;
+            var height = log.scrollHeight, top = log.scrollTop;
+            messages = older.concat(messages); draw(true);
+            log.scrollTop = log.scrollHeight - height + top;
+        } catch (_) { /* 下次捲到頂端再試 */ }
+        finally { loadingOlder = false; }
+    }
+    // 使用者停在底部時，內容變高（卡片、圖片載入、視窗由隱藏變顯示）都維持在底部。
+    var pinned = true;
+    log.addEventListener("scroll", function () {
+        pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+        if (log.scrollTop < 60 && log.scrollHeight > log.clientHeight) loadOlder();
+    });
+    function scrollToEnd() {
+        pinned = true; log.scrollTop = log.scrollHeight;
+        requestAnimationFrame(function () { if (pinned) log.scrollTop = log.scrollHeight; });
+    }
+    new MutationObserver(function () { if (pinned && !loadingOlder) log.scrollTop = log.scrollHeight; }).observe(log, { childList: true, subtree: true });
+    if (window.ResizeObserver) new ResizeObserver(function () { if (pinned && !loadingOlder) log.scrollTop = log.scrollHeight; }).observe(log);
     async function loadConversation(id, restoreDraft) {
-        var value = await read(await fetch(api("/Conversations/" + encodeURIComponent(id)), { credentials: "same-origin", cache: "no-store" }));
+        var url = new URL(api("/Conversations/" + encodeURIComponent(id)), window.location.href);
+        url.searchParams.set("take", String(PageTurns));
+        var value = await read(await fetch(url.href, { credentials: "same-origin", cache: "no-store" }));
         conversationId = value.id; conversationVersion = value.version; messages = []; pending = null;
-        requestId = null; retrySignature = null;
+        requestId = null; retrySignature = null; historyStart = value.start || 0;
         value.turns.forEach(function (turn) {
-            var names = turn.attachments.map(function (a) { return a.name; });
-            var links = turn.attachments.map(function (a) { return { name: a.name, mediaType: a.mediaType, size: a.size,
-                url: api("/Conversations/" + value.id + "/Attachments/" + turn.requestId + "/" + a.index) }; });
-            var user = { role: "user", text: turn.displayText, displayText: turn.displayText,
-                attachmentNames: names, savedFiles: links, images: links.filter(function (a) { return a.mediaType.startsWith("image/"); }) };
+            var user = turnMessages(value, turn);
             if (turn.reply != null) messages.push(user, { role: "assistant", text: traditional(turn.reply), actions: turn.actions || [] });
             else if (restoreDraft) {
                 pending = user; pendingFailed = !value.responding;
@@ -209,11 +258,85 @@
     function stopWaiting() {
         clearInterval(waitingTimer); waitingTimer = null; waitingStartedAt = 0; waitingNode = null;
     }
+    // AI 回覆的 Markdown 顯示：只用 DOM 建立元素（不使用 innerHTML），連結限 http(s) 與站內路徑。
+    function renderInline(parent, text) {
+        var pattern = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*|__[^_\n]+__)|(\*[^*\s][^*\n]*\*|_[^_\s][^_\n]*_)|(\[[^\]\n]+\]\([^)\s]+\))|(https?:\/\/[^\s<>()]+)/g;
+        var last = 0, match;
+        while ((match = pattern.exec(text))) {
+            if (match.index > last) parent.appendChild(document.createTextNode(text.slice(last, match.index)));
+            var token = match[0], el;
+            if (match[1]) { el = document.createElement("code"); el.textContent = token.slice(1, -1); }
+            else if (match[2]) { el = document.createElement("strong"); renderInline(el, token.slice(2, -2)); }
+            else if (match[3]) { el = document.createElement("em"); renderInline(el, token.slice(1, -1)); }
+            else {
+                var label = token, href = token;
+                if (match[4]) { var split = token.indexOf("]("); label = token.slice(1, split); href = token.slice(split + 2, -1); }
+                var safe = /^https?:\/\//i.test(href) || (/^\/(?!\/)/.test(href) && !/[\\\s]/.test(href));
+                if (!safe) { parent.appendChild(document.createTextNode(label)); last = pattern.lastIndex; continue; }
+                el = document.createElement("a"); el.href = href; el.textContent = label; el.target = "_blank"; el.rel = "noopener noreferrer";
+            }
+            parent.appendChild(el); last = pattern.lastIndex;
+        }
+        if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+    }
+    function renderMarkdown(container, text) {
+        var lines = String(text).replace(/\r\n?/g, "\n").split("\n"), i = 0, paragraph = [];
+        function flush() {
+            if (!paragraph.length) return;
+            var p = document.createElement("p");
+            paragraph.forEach(function (line, n) { if (n) p.appendChild(document.createElement("br")); renderInline(p, line); });
+            container.appendChild(p); paragraph = [];
+        }
+        function cells(line) { return line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(function (c) { return c.trim(); }); }
+        while (i < lines.length) {
+            var line = lines[i], m;
+            if (/^\s*```/.test(line)) {
+                flush(); var code = [];
+                for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) code.push(lines[i]);
+                var pre = document.createElement("pre"), c = document.createElement("code"); c.textContent = code.join("\n"); pre.appendChild(c); container.appendChild(pre); i++; continue;
+            }
+            if (!line.trim()) { flush(); i++; continue; }
+            if ((m = /^\s*(#{1,6})\s+(.*)$/.exec(line))) {
+                flush(); var h = document.createElement("div"); h.className = "assistant-md-heading"; renderInline(h, m[2]); container.appendChild(h); i++; continue;
+            }
+            if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); container.appendChild(document.createElement("hr")); i++; continue; }
+            if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes("-")) {
+                flush(); var table = document.createElement("table"), head = document.createElement("thead"), body = document.createElement("tbody"), tr = document.createElement("tr");
+                cells(line).forEach(function (cell) { var th = document.createElement("th"); renderInline(th, cell); tr.appendChild(th); }); head.appendChild(tr);
+                for (i += 2; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) {
+                    var row = document.createElement("tr");
+                    cells(lines[i]).forEach(function (cell) { var td = document.createElement("td"); renderInline(td, cell); row.appendChild(td); });
+                    body.appendChild(row);
+                }
+                table.append(head, body); var wrap = document.createElement("div"); wrap.className = "assistant-md-table"; wrap.appendChild(table); container.appendChild(wrap); continue;
+            }
+            if (/^\s*>\s?/.test(line)) {
+                flush(); var quote = document.createElement("blockquote"), quoted = [];
+                for (; i < lines.length && /^\s*>\s?/.test(lines[i]); i++) quoted.push(lines[i].replace(/^\s*>\s?/, ""));
+                renderMarkdown(quote, quoted.join("\n")); container.appendChild(quote); continue;
+            }
+            if ((m = /^\s*([-*+]|\d+[.)])\s+/.exec(line))) {
+                flush(); var ordered = /\d/.test(m[1]), list = document.createElement(ordered ? "ol" : "ul");
+                if (ordered) { var start = parseInt(m[1], 10); if (start > 1) list.start = start; }
+                for (; i < lines.length; i++) {
+                    var item = /^\s*([-*+]|\d+[.)])\s+(.*)$/.exec(lines[i]);
+                    if (item && /\d/.test(item[1]) === ordered) { var li = document.createElement("li"); renderInline(li, item[2]); list.appendChild(li); }
+                    else if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && list.lastChild) { list.lastChild.appendChild(document.createElement("br")); renderInline(list.lastChild, lines[i].trim()); }
+                    else break;
+                }
+                container.appendChild(list); continue;
+            }
+            paragraph.push(line); i++;
+        }
+        flush();
+    }
     function bubble(message, state) {
         var row = document.createElement("div"); row.className = "assistant-chat-row"; row.dataset.role = message.role;
         var label = document.createElement("div"); label.className = "assistant-chat-label"; label.textContent = message.role === "user" ? "你" : "AI 助理";
         var node = document.createElement("div"); node.className = "assistant-chat-message";
-        node.textContent = message.displayText || message.text;
+        if (message.role === "assistant") { node.classList.add("assistant-markdown"); renderMarkdown(node, message.text || ""); }
+        else node.textContent = message.displayText || message.text;
+        if (message.canvasNote) { var canvasNote = document.createElement("small"); canvasNote.className = "assistant-canvas-note"; canvasNote.textContent = message.canvasNote; node.appendChild(canvasNote); }
         (message.attachmentNames || []).forEach(function (name) {
             var saved = (message.savedFiles || []).find(function (a) { return a.name === name; });
             var chip = document.createElement(saved ? "a" : "div"); chip.className = "assistant-attachment"; chip.textContent = name;
@@ -222,10 +345,13 @@
         });
         (message.images || []).forEach(function (img) {
             if (!["image/png", "image/jpeg", "image/webp"].includes(img.mediaType)) return;
-            var thumb = document.createElement("img"); thumb.src = img.url || ("data:" + img.mediaType + ";base64," + img.base64Data);
+            var thumb = document.createElement("img"); thumb.loading = "lazy";
+            // 圖片載入後高度改變，若原本就在底部則維持在底部。
+            thumb.addEventListener("load", function () { if (log.scrollHeight - log.scrollTop - log.clientHeight < 200) scrollToEnd(); });
+            thumb.src = img.url || ("data:" + img.mediaType + ";base64," + img.base64Data);
             thumb.alt = "已附加圖片"; thumb.style.maxWidth = "140px"; thumb.style.maxHeight = "100px"; node.appendChild(thumb);
         });
-        (message.actions || []).slice(0, 5).forEach(function (action) {
+        (message.actions || []).slice(0, 12).forEach(function (action) {
             if (!session) return;
             if (typeof action.featureKey !== "string" || !/^[A-Za-z0-9_.-]{1,100}$/.test(action.featureKey) || typeof action.title !== "string") return;
             var button = document.createElement("a"); button.className = "btn btn-sm btn-outline-primary assistant-engine-action";
@@ -236,8 +362,34 @@
                 preview.searchParams.set("revision", action.draftRevision); preview.searchParams.set("_site", session.websiteId);
                 button.href = preview.href; button.target = "_blank"; button.rel = "noopener noreferrer"; button.textContent = action.title; node.appendChild(button); return;
             }
+            if (action.operation === "canvas") {
+                var canvasGuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+                if (!canvasGuid.test(action.draftId || "")) return;
+                var canvasCard = document.createElement("div"); canvasCard.className = "assistant-proposal";
+                node.appendChild(canvasCard); loadCanvasProposal(action.draftId, canvasCard); return;
+            }
+            if (action.operation === "proposal") {
+                var proposalGuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+                if (!proposalGuid.test(action.draftId || "")) return;
+                var open = document.createElement("button"); open.type = "button"; open.className = "btn btn-sm btn-primary assistant-engine-action";
+                open.textContent = action.title;
+                var card = document.createElement("div"); card.className = "assistant-proposal"; card.hidden = true;
+                open.addEventListener("click", function () {
+                    card.hidden = !card.hidden;
+                    if (!card.hidden && !card.dataset.loaded) loadProposal(action.draftId, card);
+                });
+                node.append(open, card); return;
+            }
             var url = new URL(base.replace(/\/AssistantChat$/, "/AssistantEngine") + "/Navigate", window.location.href);
-            var operation = action.operation || "view"; if (!["view", "create"].includes(operation)) return;
+            var operation = action.operation || "view"; if (!["view", "create", "edit", "search"].includes(operation)) return;
+            if (operation === "edit") {
+                if (!Number.isSafeInteger(action.targetId) || action.targetId <= 0) return;
+                url.searchParams.set("targetId", String(action.targetId)); button.className = "assistant-engine-link";
+            }
+            if (operation === "search") {
+                if (typeof action.keyword !== "string" || !action.keyword.trim() || action.keyword.length > 100) return;
+                url.searchParams.set("keyword", action.keyword);
+            }
             url.searchParams.set("operation", operation);
             url.searchParams.set("feature", action.featureKey); url.searchParams.set("websiteId", session.websiteId); url.searchParams.set("_site", session.websiteId);
             button.href = url.href; button.textContent = action.title; node.appendChild(button);
@@ -248,8 +400,10 @@
         log.appendChild(row);
         return node;
     }
-    function draw() {
-        log.replaceChildren(); messages.forEach(function (m) { bubble(m); });
+    function draw(keepScroll) {
+        log.replaceChildren();
+        if (historyStart > 0) { var more = document.createElement("div"); more.className = "assistant-history-more"; more.textContent = "往上捲動載入較早的訊息"; log.appendChild(more); }
+        messages.forEach(function (m) { bubble(m); });
         if (pending) bubble(pending, pendingFailed ? "這次未完成，內容已保留" : "已送出，等待回覆");
         waitingNode = null;
         if (busy && waitingStartedAt) {
@@ -259,7 +413,7 @@
             elapsed.setAttribute("aria-hidden", "true");
             waitingNode.replaceChildren(waitingText, elapsed); updateWaiting();
         }
-        log.scrollTop = log.scrollHeight;
+        if (!keepScroll) scrollToEnd();
     }
     function drawAttachments() {
         attachButton.disabled = busy || preparing;
@@ -281,10 +435,133 @@
     helpButton.addEventListener("click", function () { showHelp(help.hidden, true); });
     root.querySelector("#AssistantChatHelpClose").addEventListener("click", function () { showHelp(false, true); });
     document.addEventListener("click", function (event) { if (!help.hidden && !help.contains(event.target) && !helpButton.contains(event.target)) showHelp(false, false); });
-    function setOpen(open) { if (!open) { showHelp(false, false); showHistory(false); } panel.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); persist(); if (open) prompt.focus(); else toggle.focus(); }
+    function setOpen(open) { if (!open) { showHelp(false, false); showHistory(false); } panel.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); persist(); if (open) { scrollToEnd(); prompt.focus(); } else toggle.focus(); }
+    // 小助手修改提案確認卡：逐筆勾選後按確認才寫入；結果與來由記錄在操作紀錄。
+    function proposalApi(id, suffix) {
+        var url = new URL(base.replace(/\/AssistantChat$/, "/AssistantProposals") + "/" + id + (suffix || ""), window.location.href);
+        url.searchParams.set("_site", session.websiteId); return url.href;
+    }
+    // 頁面編輯器的修改提案：按「預覽並套用」由編輯器驗證後套用（只改畫面），可復原；結果回報到操作紀錄。
+    // 卡片會因重畫而重建，最新狀態記在這裡，避免舊的讀取結果把已套用的卡片畫回「尚未套用」。
+    var canvasStates = new Map();
+    function rememberCanvas(proposal) {
+        var known = canvasStates.get(proposal.id);
+        if (!known || known.revision === proposal.revision || known.state === "pending") canvasStates.set(proposal.id, proposal);
+        return canvasStates.get(proposal.id);
+    }
+    async function fetchCanvasProposal(id) { return read(await fetch(proposalApi(id), { credentials: "same-origin", cache: "no-store" })); }
+    async function loadCanvasProposal(id, card) {
+        if (canvasStates.has(id)) { drawCanvasProposal(card, canvasStates.get(id)); return; }
+        card.textContent = "讀取修改內容中…";
+        try { drawCanvasProposal(card, rememberCanvas(await fetchCanvasProposal(id))); }
+        catch (error) { card.textContent = error.message; }
+    }
+    async function reportCanvas(proposal, outcome, detail) {
+        if (!await connect(false)) throw new Error(status.textContent || "連線已失效，請重新整理。");
+        try {
+            var next = await read(await fetch(proposalApi(proposal.id, "/CanvasResult"), { method: "POST", credentials: "same-origin", headers: headers(),
+                body: JSON.stringify({ websiteId: session.websiteId, revision: proposal.revision, outcome: outcome, detail: detail ? String(detail).slice(0, 500) : null }) }));
+            canvasStates.set(next.id, next); return next;
+        } catch (error) {
+            // 狀態不同步時重新讀取最新狀態，讓卡片顯示正確的按鈕。
+            if (error.status === 409) { var latest = await fetchCanvasProposal(proposal.id); canvasStates.set(latest.id, latest); return latest; }
+            throw error;
+        }
+    }
+    function drawCanvasProposal(card, proposal) {
+        card.replaceChildren();
+        var canvas = proposal.canvas || {}, bridge = window.CokerAssistantCanvas;
+        var title = document.createElement("div"); title.className = "assistant-proposal-title";
+        title.textContent = proposal.title + "（" + proposal.stateText + "）"; card.appendChild(title);
+        var note = document.createElement("small"); note.className = "assistant-proposal-note";
+        var bar = document.createElement("div"); bar.className = "assistant-proposal-actions";
+        var expired = new Date(proposal.expiresAtUtc) <= new Date();
+        var reachable = !!(bridge && canvas.captureId && bridge.canApply(canvas.captureId));
+        function button(text, cls, handler) { var b = document.createElement("button"); b.type = "button"; b.className = "btn btn-sm " + cls; b.textContent = text; b.addEventListener("click", handler); bar.appendChild(b); return b; }
+        async function run(buttons, work) {
+            buttons.forEach(function (b) { b.disabled = true; }); note.textContent = "處理中…";
+            // 無法再執行的情況（permanent）保持按鈕停用，避免看起來像按了沒反應。
+            try { await work(); } catch (error) { note.textContent = error.message; if (!error.permanent) buttons.forEach(function (b) { b.disabled = false; }); }
+        }
+        // 畫面已經套用、但狀態沒來得及回報（例如連線中斷）：補回報並提供復原。
+        if (proposal.state === "pending" && reachable && bridge.canUndo(canvas.captureId)) {
+            note.textContent = "已套用到畫面，正在同步狀態…";
+            reportCanvas(proposal, "applied", "補回報").then(function (next) { drawCanvasProposal(card, next); }).catch(function (error) { note.textContent = error.message; });
+            card.appendChild(note); return;
+        }
+        if (proposal.state === "pending" && !expired) {
+            if (!reachable) { note.textContent = "這份修改只能在產生它的編輯畫面套用（頁面重新整理後就無法套用），請在編輯器重新選取區塊再問一次。"; }
+            else {
+                var apply = button("預覽並套用到畫面", "btn-success", function () {
+                    run([apply, skip], async function () {
+                        var outcome;
+                        try { outcome = await bridge.apply(canvas); }
+                        catch (error) { try { drawCanvasProposal(card, await reportCanvas(proposal, "failed", error.message)); } catch (_) { /* 結果仍顯示在卡片 */ } throw error; }
+                        drawCanvasProposal(card, await reportCanvas(proposal, "applied", outcome && outcome.message));
+                    });
+                });
+                var skip = button("不套用", "btn-outline-secondary", function () {
+                    run([apply, skip], async function () { drawCanvasProposal(card, await reportCanvas(proposal, "rejected")); });
+                });
+                note.textContent = "畫面尚未改變。按下後會直接放進編輯器並捲動到該位置，可以復原；存檔請用頁面原本的儲存。";
+            }
+        } else if (proposal.state === "applied") {
+            note.textContent = "已套用到畫面，尚未儲存；檢查後請用頁面原本的儲存按鈕存檔。";
+            if (reachable && bridge.canUndo(canvas.captureId)) {
+                var undo = button("復原", "btn-outline-secondary", function () {
+                    run([undo], async function () { await bridge.undo(canvas.captureId); drawCanvasProposal(card, await reportCanvas(proposal, "undone")); });
+                });
+            }
+        }
+        if (bar.childNodes.length) card.appendChild(bar);
+        card.appendChild(note);
+    }
+    async function loadProposal(id, card) {
+        card.textContent = "讀取提案中…";
+        try { drawProposal(card, await read(await fetch(proposalApi(id), { credentials: "same-origin", cache: "no-store" }))); card.dataset.loaded = "1"; }
+        catch (error) { card.textContent = error.message; }
+    }
+    function drawProposal(card, proposal) {
+        card.replaceChildren();
+        var title = document.createElement("div"); title.className = "assistant-proposal-title";
+        title.textContent = proposal.title + "（" + proposal.stateText + "）";
+        card.appendChild(title);
+        var pending = proposal.state === "pending" && new Date(proposal.expiresAtUtc) > new Date();
+        var list = document.createElement("div"); list.className = "assistant-proposal-items";
+        (proposal.items || []).forEach(function (item) {
+            var row = document.createElement("label"); row.className = "assistant-proposal-item";
+            var box = document.createElement("input"); box.type = "checkbox"; box.value = String(item.id); box.checked = pending; box.disabled = !pending;
+            var text = document.createElement("span");
+            var name = document.createElement("strong"); name.textContent = item.title;
+            var change = document.createElement("div"); change.textContent = item.before + " → " + item.after;
+            text.append(name, change);
+            if (item.reason) { var reason = document.createElement("small"); reason.textContent = "理由：" + item.reason; text.appendChild(reason); }
+            if (item.result) { var result = document.createElement("small"); result.className = "assistant-proposal-result"; result.textContent = "結果：" + item.result; text.appendChild(result); }
+            row.append(box, text); list.appendChild(row);
+        });
+        card.appendChild(list);
+        if (!pending) return;
+        var bar = document.createElement("div"); bar.className = "assistant-proposal-actions";
+        var confirm = document.createElement("button"); confirm.type = "button"; confirm.className = "btn btn-sm btn-success"; confirm.textContent = "確認套用勾選項目";
+        var reject = document.createElement("button"); reject.type = "button"; reject.className = "btn btn-sm btn-outline-secondary"; reject.textContent = "不套用";
+        var note = document.createElement("small"); note.className = "assistant-proposal-note";
+        async function decide(apply) {
+            var selected = Array.from(list.querySelectorAll("input:checked")).map(function (box) { return Number(box.value); });
+            if (apply && !selected.length) { note.textContent = "請至少勾選一筆。"; return; }
+            confirm.disabled = true; reject.disabled = true; note.textContent = "處理中…";
+            try {
+                if (!await connect(false)) throw new Error(status.textContent || "連線已失效，請重新整理。");
+                drawProposal(card, await read(await fetch(proposalApi(proposal.id, apply ? "/Confirm" : "/Reject"), { method: "POST", credentials: "same-origin", headers: headers(),
+                    body: JSON.stringify({ websiteId: session.websiteId, revision: proposal.revision, selected: selected }) })));
+            } catch (error) { note.textContent = error.message; confirm.disabled = false; reject.disabled = false; }
+        }
+        confirm.addEventListener("click", function () { decide(true); });
+        reject.addEventListener("click", function () { decide(false); });
+        bar.append(confirm, reject, note); card.appendChild(bar);
+    }
     async function read(response) {
         var data;
-        try { data = await response.json(); } catch (_) { throw new Error("服務回應異常，請重新整理或稍後再試。"); }
+        try { data = await response.json(); } catch (_) { var broken = new Error("服務回應異常（HTTP " + response.status + "），請重新整理或稍後再試。"); broken.status = response.status; throw broken; }
         if (!response.ok) { var error = new Error(data.message || (response.status === 413 ? "附件超過服務大小限制，請減少檔案。" : "目前無法使用 AI 助理，請確認權限或稍後重試。")); error.data = data; error.status = response.status; throw error; }
         return data;
     }
@@ -300,12 +577,12 @@
                 var saved;
                 try { saved = JSON.parse(storageGet(storageKey) || "null"); } catch (_) { saved = null; }
                 if (saved && saved.id && /^[0-9a-f-]{36}$/i.test(saved.id)) {
-                    try { await loadConversation(saved.id, true); panel.hidden = !saved.open; }
+                    try { await loadConversation(saved.id, true); panel.hidden = !saved.open; draw(); }
                     catch (_) { conversationId = null; conversationVersion = null; status.textContent = "先前對話無法開啟，可從歷史紀錄選擇其他對話。"; }
                 }
                 draw(); toggle.setAttribute("aria-expanded", String(!panel.hidden)); persist();
             }
-            root.hidden = false; return true;
+            root.hidden = false; if (!panel.hidden) scrollToEnd(); return true;
         } catch (error) { session = null; if (restore) root.hidden = true; status.textContent = error.message; return false; }
     }
     files.addEventListener("change", async function () {
@@ -329,9 +606,9 @@
                 return n + (img.size != null ? img.size : Math.floor(img.base64Data.length * 3 / 4) - (img.base64Data.endsWith("==") ? 2 : img.base64Data.endsWith("=") ? 1 : 0));
             }, 0);
             if (previousImages.length + imageFiles.length > 4 || previousBytes + imageFiles.reduce(function (n, a) { return n + a.size; }, 0) > 8 * 1024 * 1024)
-                throw new Error("本段對話的圖片已達上限，請開始新對話再加入圖片。");
+                { var full = new Error("這段對話的圖片已滿（最多 4 張、合計 8 MiB），無法再加入。請按「開始新對話」後再加入圖片。"); full.newConversation = true; throw full; }
             attachments = combined; status.textContent = "附件已加入，尚未送出。";
-        } catch (error) { status.textContent = error.message; }
+        } catch (error) { if (error.newConversation) offerNewConversation(error.message); else status.textContent = error.message; }
         finally { preparing = false; send.disabled = busy; drawAttachments(); }
     });
     toggle.addEventListener("click", async function () { if (!panel.hidden) setOpen(false); else if (await connect(false)) setOpen(true); });
@@ -368,10 +645,19 @@
                     body: JSON.stringify({ websiteId: session.websiteId, id: conversationId, title: text }) }));
                 conversationVersion = created.version;
             }
+            // 開著頁面編輯器時，附上目前選取的區塊，讓助理可以讀取與修改（只用於本次請求）。
+            var canvasContext = null;
+            try { canvasContext = window.CokerAssistantCanvas ? window.CokerAssistantCanvas.capture() : null; }
+            catch (error) { canvasContext = null; console.warn("[AI 助理] 無法讀取頁面編輯器的選取內容", error); }
+            if (canvasContext) {
+                outgoing.canvasNote = "編輯器：" + (canvasContext.selectedName || "未選取");
+                console.info("[AI 助理] 已附上編輯器內容", { selected: canvasContext.selectedName, scope: canvasContext.scope, htmlLength: (canvasContext.html || "").length, contentId: canvasContext.contentId });
+                draw();
+            }
             var result = await read(await fetch(api("/Chat"), { method: "POST", credentials: "same-origin", headers: headers(),
                 body: JSON.stringify({ websiteId: session.websiteId, conversationId: conversationId, requestId: requestId, version: conversationVersion,
                     messages: [{ role: "user", text: text }], attachments: draftFiles.map(function (a) { return { name: a.name, mediaType: a.mediaType, base64Data: a.base64Data }; }),
-                    pageController: root.dataset.pageController, pageAction: root.dataset.pageAction }) }));
+                    pageController: root.dataset.pageController, pageAction: root.dataset.pageAction, canvas: canvasContext }) }));
             if (result.websiteId !== session.websiteId || typeof result.content !== "string" || !result.content.trim() || result.content.length > 12000) throw new Error("AI 回覆不完整或過長，請縮小問題範圍。");
             conversationId = result.conversationId; conversationVersion = result.version; requestId = null; retrySignature = null;
             outgoing.text = result.userMessage ? result.userMessage.text : text; if (result.userMessage) outgoing.images = result.userMessage.images;
@@ -396,10 +682,13 @@
                     requestId = attemptedRequest; retrySignature = attemptedSignature; pending = outgoing;
                 } catch (_) { /* Preserve the message and report the original failure. */ }
             }
-            status.textContent = error.message; persist();
+            if (error.data && error.data.newConversation) offerNewConversation(error.message); else status.textContent = error.message;
+            persist();
         }
         finally { stopWaiting(); busy = false; send.disabled = false; prompt.disabled = false; files.disabled = false; resizePrompt(); drawAttachments(); draw(); if (!panel.hidden && (document.activeElement === document.body || root.contains(document.activeElement))) prompt.focus(); }
     });
     window.addEventListener("assistant-settings-changed", function () { if (!busy) connect(false); });
+    // 頁面編輯器工具列的 AI 按鈕：開啟助理對話。
+    window.addEventListener("coker-assistant:open", async function () { if (panel.hidden && await connect(false)) setOpen(true); else if (!panel.hidden) prompt.focus(); });
     connect(true);
 })();

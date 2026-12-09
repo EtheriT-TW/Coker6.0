@@ -1,0 +1,117 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using EtheriT.Assistant.Core;
+
+namespace EtheriT.Coker.Web.MVC.Services.Ai.Assistant;
+
+/// <summary>沿用既有 AssistantEngine 的唯讀能力（權限、站台隔離與結果格式都由引擎處理）。</summary>
+public abstract class EngineBackedTool(AssistantEngine engine) : ICokerAssistantTool
+{
+    public abstract AssistantToolDefinition Definition { get; }
+    public virtual string? Feature => null;
+    public bool RequiresUpdate => false;
+    public virtual IReadOnlyList<string> Covers => [];
+    public abstract string Title { get; }
+    protected abstract AssistantToolPlan Plan(JsonElement args);
+
+    public virtual async Task<AssistantToolOutcome> InvokeAsync(JsonElement args, AssistantToolContext context, CancellationToken token) =>
+        Convert(await engine.Execute(Plan(args), context.Caller.SiteId, context.Caller.UserId, token));
+
+    internal static AssistantToolOutcome Convert(AssistantToolResult result) => new(result.Status, result.Summary, result.Evidence,
+        result.Actions.Select(a => new AssistantUiAction(a.FeatureKey, a.Title, a.Operation, a.DraftId, a.DraftRevision, a.TargetId, a.Keyword)).ToArray());
+
+    protected static string FeatureKey(JsonElement args)
+    {
+        var key = CokerAssistantToolbox.Text(args, "feature", 100);
+        if (key == null || !Regex.IsMatch(key, @"\A[A-Za-z0-9_.-]{1,100}\z"))
+            throw new AssistantToolException("請在 feature 參數填入「本站可用功能」清單中的功能 Key。");
+        return key;
+    }
+
+    protected static string Query(JsonElement args, string name = "query", int max = 100) =>
+        CokerAssistantToolbox.Text(args, name, max) ?? throw new AssistantToolException("請提供 " + name + " 參數。");
+}
+
+public sealed class ProductSearchTool(AssistantEngine engine) : EngineBackedTool(engine)
+{
+    public override string Title => "搜尋商品";
+    public override IReadOnlyList<string> Covers => ["ProductList"];
+    public override AssistantToolDefinition Definition { get; } = new("products.search",
+        "依名稱搜尋本站商品，回傳最多 10 筆的 Id、名稱、型號與上架狀態；系統會自動附上每筆商品的開啟按鈕，以及在商品列表套用同一搜尋字的按鈕。query 請用最短的關鍵字（例如「汽油」而不是「汽油相關的商品」；品牌加品名找不到時改用其中一個詞再搜）。結果不含售價與庫存，要回答價格或庫存時接著用 products.get。",
+        "{\"query\":\"商品名稱關鍵字\"}", AssistantToolKind.Read);
+    protected override AssistantToolPlan Plan(JsonElement args) => new("query.products", "ProductList", Query(args));
+
+    public override async Task<AssistantToolOutcome> InvokeAsync(JsonElement args, AssistantToolContext context, CancellationToken token)
+    {
+        var outcome = await base.InvokeAsync(args, context, token);
+        if (outcome.Status != "read" || outcome.Data == null) return outcome;
+        // 由工具結果產生按鈕（不採用模型提供的網址）：在商品列表套用搜尋字＋逐筆開啟商品編輯。
+        var keyword = Query(args);
+        var rows = JsonSerializer.SerializeToElement(outcome.Data);
+        var actions = new List<AssistantUiAction> { new("ProductList", "在商品列表顯示「" + keyword + "」的搜尋結果", "search", Keyword: keyword) };
+        if (rows.ValueKind == JsonValueKind.Array)
+            foreach (var row in rows.EnumerateArray())
+                if (row.TryGetProperty("Id", out var id) && id.TryGetInt64(out var productId) && row.TryGetProperty("Title", out var title))
+                    actions.Add(new("ProductList", title.GetString() ?? ("商品 " + productId), "edit", TargetId: productId));
+        return outcome with { Actions = actions.Take(CokerAssistantToolbox.MaxActions).ToArray() };
+    }
+}
+
+public sealed class ArticleSearchTool(AssistantEngine engine) : EngineBackedTool(engine)
+{
+    public override string Title => "搜尋文章";
+    public override IReadOnlyList<string> Covers => ["Article"];
+    public override AssistantToolDefinition Definition { get; } = new("articles.search",
+        "依標題搜尋本站文章，回傳最多 10 筆的 Id、標題與顯示狀態。", "{\"query\":\"文章標題關鍵字\"}", AssistantToolKind.Read);
+    protected override AssistantToolPlan Plan(JsonElement args) => new("query.articles", "Article", Query(args));
+}
+
+public sealed class UrlResolveTool(AssistantEngine engine) : EngineBackedTool(engine)
+{
+    public override string Title => "辨識前台網址"; // 通用工具：辨識網址屬於哪個商品／文章／頁面
+    public override AssistantToolDefinition Definition { get; } = new("url.resolve",
+        "使用者提供本站前台網址時，查出它是哪個商品／文章／頁面、在後台哪個功能修改，以及搜尋描述（SEO）取自哪個欄位。url 必須原樣取自使用者訊息。",
+        "{\"url\":\"https://網域/站台代碼/search/product/123\"}", AssistantToolKind.Read);
+    protected override AssistantToolPlan Plan(JsonElement args) => new("url.resolve", null, Query(args, "url", AssistantEngine.MaxUrlQueryLength));
+}
+
+public sealed class CartDiagnoseTool(AssistantEngine engine) : EngineBackedTool(engine)
+{
+    public override string Title => "診斷購物車顯示";
+    public override IReadOnlyList<string> Covers => ["cart.visibility"];
+    public override AssistantToolDefinition Definition { get; } = new("cart.diagnose",
+        "檢查本站購物車不顯示或無法購物的常見原因（網站版本、購物車頁面、販售設定）。", "{}", AssistantToolKind.Read);
+    protected override AssistantToolPlan Plan(JsonElement args) => new("diagnose.cart", null, null);
+}
+
+public sealed class FeatureExplainTool(AssistantEngine engine) : EngineBackedTool(engine)
+{
+    public override string Title => "說明功能操作方式"; // 通用工具
+    public override AssistantToolDefinition Definition { get; } = new("feature.explain",
+        "取得某個後台功能目前部署的說明與操作流程（步驟、欄位、規則）。回答「怎麼操作」「欄位是什麼」之前先查。", "{\"feature\":\"ProductList\"}", AssistantToolKind.Read);
+    protected override AssistantToolPlan Plan(JsonElement args) => new("knowledge.lookup", FeatureKey(args), null);
+}
+
+public sealed class FeatureNavigateTool(AssistantEngine engine) : EngineBackedTool(engine)
+{
+    public override string Title => "提供功能前往按鈕"; // 通用工具
+    public override AssistantToolDefinition Definition { get; } = new("feature.navigate",
+        "提供某個後台功能的前往按鈕。小助手做不到的操作，用這個讓使用者自行前往。", "{\"feature\":\"Tag\"}", AssistantToolKind.Read);
+    protected override AssistantToolPlan Plan(JsonElement args) => new("navigate.feature", FeatureKey(args), null);
+}
+
+/// <summary>交給既有的「依圖片與對話建立商品」流程，本次回覆由該流程產生。</summary>
+public sealed class ProductDraftTool(AssistantEngine engine) : EngineBackedTool(engine)
+{
+    public override string Title => "依圖片與對話建立商品";
+    public override IReadOnlyList<string> Covers => ["ProductList"];
+    public override AssistantToolDefinition Definition { get; } = new("product.draft",
+        "使用者要新增商品、附上商品圖片要建立商品資料、補充或確認上一份商品草稿時使用；後續由商品建立流程接手。", "{}", AssistantToolKind.Handoff);
+    protected override AssistantToolPlan Plan(JsonElement args) => new("product.draft", "ProductList", null);
+    public override async Task<AssistantToolOutcome> InvokeAsync(JsonElement args, AssistantToolContext context, CancellationToken token)
+    {
+        var outcome = await base.InvokeAsync(args, context, token);
+        // 可以建立時才結束迴圈交給商品流程；沒有新增權等受阻情況交回模型向使用者說明。
+        return outcome.Status == "draft-collecting" ? outcome with { EndsTurn = true } : outcome;
+    }
+}

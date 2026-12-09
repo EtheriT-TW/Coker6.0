@@ -6,14 +6,22 @@
         <h2 class="offcanvas-title fs-5" id="siteCrawlTitle">網站爬蟲匯入</h2>
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="關閉"></button>
     </div>
-    <ol id="siteCrawlSteps" class="site-crawl-steps" aria-label="匯入步驟">
+    <div class="site-crawl-tabs nav nav-tabs px-3 pt-2">
+        <button type="button" class="nav-link active" data-crawl-tab="import" aria-pressed="true">匯入</button>
+        <button type="button" class="nav-link" data-crawl-tab="history" aria-pressed="false">匯入紀錄</button>
+    </div>
+    <div class="offcanvas-body d-none" data-crawl-view="history">
+        <p id="siteImportHistoryMessage" class="mb-2" role="status"></p>
+        <ul id="siteImportHistoryRows" class="list-group"></ul>
+    </div>
+    <ol id="siteCrawlSteps" data-crawl-view="import" class="site-crawl-steps" aria-label="匯入步驟">
         <li data-step="1"><span class="site-crawl-steps__no">1</span><span class="site-crawl-steps__label">輸入網址</span></li>
         <li data-step="2"><span class="site-crawl-steps__no">2</span><span class="site-crawl-steps__label">偵測舊站</span></li>
         <li data-step="3"><span class="site-crawl-steps__no">3</span><span class="site-crawl-steps__label">頁面與路徑名稱</span></li>
         <li data-step="4"><span class="site-crawl-steps__no">4</span><span class="site-crawl-steps__label">列表類型</span></li>
         <li data-step="5"><span class="site-crawl-steps__no">5</span><span class="site-crawl-steps__label">匯入</span></li>
     </ol>
-    <div class="offcanvas-body">
+    <div class="offcanvas-body" data-crawl-view="import">
         <form id="siteCrawlForm" class="mb-3">
             <label for="siteCrawlUrl" class="form-label fw-semibold">來源網址</label>
             <input id="siteCrawlUrl" type="url" class="form-control" maxlength="2048"
@@ -63,6 +71,21 @@
         <div id="siteCrawlConfirmPanel" class="d-none">
             <p id="siteCrawlStale" class="text-warning-emphasis small d-none" role="status">來源網址已變更，請重新偵測。</p>
             <section id="siteCrawlMenusPanel" aria-labelledby="siteCrawlMenusTitle">
+                <section id="siteCrawlAdjustments" class="d-none mb-4" aria-labelledby="siteCrawlAdjustmentsTitle">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                        <h3 id="siteCrawlAdjustmentsTitle" class="fs-6 fw-bold mb-0 me-auto">建議調整</h3>
+                        <span id="siteCrawlAdjustmentsCount" class="small text-body-secondary" aria-live="polite"></span>
+                    </div>
+                    <p class="form-text mt-0">
+                        先前匯入的位置和舊站不同。勾選的會在這次匯入時調整，沒勾的維持原樣；
+                        標示「匯入後有人修改過」的預設不勾，請確認後再勾選。
+                    </p>
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        <button type="button" id="siteCrawlAdjustmentsAll" class="btn btn-outline-secondary btn-sm">全部選取</button>
+                        <button type="button" id="siteCrawlAdjustmentsNone" class="btn btn-outline-secondary btn-sm">全部取消</button>
+                    </div>
+                    <ul id="siteCrawlAdjustmentRows" class="list-group"></ul>
+                </section>
                 <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                     <h3 id="siteCrawlMenusTitle" class="fs-6 fw-bold mb-0 me-auto">選擇頁面與路徑名稱</h3>
                     <span id="siteCrawlMenusCount" class="small text-body-secondary" aria-live="polite"></span>
@@ -98,7 +121,7 @@
         </div>
         <p id="siteCrawlError" class="text-danger mt-2 mb-0" role="alert"></p>
     </div>
-    <div class="d-flex flex-wrap justify-content-end gap-2 p-3 border-top">
+    <div class="d-flex flex-wrap justify-content-end gap-2 p-3 border-top" data-crawl-view="import">
         <button type="button" id="siteCrawlCancel" class="btn btn-outline-danger d-none">取消任務</button>
         <button type="submit" id="siteCrawlDetect" form="siteCrawlForm" class="btn btn-primary" disabled>偵測舊站</button>
         <button type="button" id="siteCrawlBack" class="btn btn-outline-secondary d-none">上一步</button>

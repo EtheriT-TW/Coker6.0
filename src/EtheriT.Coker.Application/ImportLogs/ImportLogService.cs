@@ -23,6 +23,11 @@ public sealed class ImportLogGroup
     public string? FatalMessage { get; set; }
     public int Errors { get; set; }
     public int Warnings { get; set; }
+    // 有「開始匯入」紀錄；舊資料、偵測與文章匯入沒有
+    public bool HasRecord { get; set; }
+    public string? ResultMessage { get; set; }
+    public bool IsDetect { get; set; }
+    public bool IsRunning { get; set; }
 }
 
 public sealed record ImportLogPage(
@@ -78,7 +83,12 @@ public sealed class ImportLogService(DbContextOptions<CokerDbContext> dbOptions,
         await using var db = new CokerDbContext(dbOptions);
         var query = db.ImportLogs.AsNoTracking().Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted);
         if (filter.Type is { } type) query = query.Where(x => x.Type == type);
-        if (filter.Level is { } level) query = query.Where(x => x.Level == level);
+        if (filter.Level == ImportLogLevelEnum.Info)
+            query = query.Where(x => !db.ImportLogs.Any(y => y.FK_BackgroundTaskId == x.FK_BackgroundTaskId
+                && !y.IsDeleted && y.Level != ImportLogLevelEnum.Info));
+        else if (filter.Level is { } level)
+            query = query.Where(x => db.ImportLogs.Any(y => y.FK_BackgroundTaskId == x.FK_BackgroundTaskId
+                && !y.IsDeleted && y.Level == level));
         if (filter.From is { } from) query = query.Where(x => x.CreationTime >= from.Date);
         if (filter.To is { } to) query = query.Where(x => x.CreationTime.Date <= to.Date);
 
@@ -96,9 +106,21 @@ public sealed class ImportLogService(DbContextOptions<CokerDbContext> dbOptions,
                 LastTime = g.Max(x => x.CreationTime),
                 FatalMessage = g.Max(x => x.Level == ImportLogLevelEnum.Fatal ? x.Message : null),
                 Errors = g.Count(x => x.Level == ImportLogLevelEnum.Error),
-                Warnings = g.Count(x => x.Level == ImportLogLevelEnum.Warning)
+                Warnings = g.Count(x => x.Level == ImportLogLevelEnum.Warning),
+                HasRecord = g.Count(x => x.Level == ImportLogLevelEnum.Info) > 0,
+                ResultMessage = g.Max(x => x.Level == ImportLogLevelEnum.Info
+                    && x.Stage == ImportLogBuffer.ResultStage ? x.Message : null),
+                IsDetect = g.Count(x => x.Stage != "偵測") == 0
             })
             .ToListAsync(token);
+
+        // ActiveKey 還在＝背景任務還沒結束。
+        var taskIds = groups.Select(x => x.TaskId).ToList();
+        var activeIds = await db.BackgroundTasks.AsNoTracking()
+            .Where(x => x.FK_WebsiteId == websiteId && taskIds.Contains(x.Id) && x.ActiveKey != null)
+            .Select(x => x.Id)
+            .ToListAsync(token);
+        foreach (var group in groups) group.IsRunning = activeIds.Contains(group.TaskId);
         return new(groups, [], filter, null, page, total, PageSize);
     }
 

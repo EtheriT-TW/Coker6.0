@@ -40,7 +40,7 @@ public sealed class SiteRouteRenamer(CokerDbContext db, LoginUserData user, IWeb
         catch (Exception ex) when (ex is DbUpdateException or InvalidOperationException or RegexMatchTimeoutException)
         {
             logger.LogError(ex, "Site crawl route rename failed for website {WebsiteId}", websiteId);
-            result.AddError("改了路徑名稱的選單，站內連到舊網址的連結沒能全部換掉，請查看匯入異常。", ex);
+            result.AddError("改了路徑名稱的選單，站內連到舊網址的連結沒能全部換掉，請查看匯入紀錄。", ex);
         }
     }
 
@@ -228,7 +228,8 @@ public sealed class SiteRouteRenamer(CokerDbContext db, LoginUserData user, IWeb
             foreach (var (oldName, newName) in renames)
             {
                 replacements.TryAdd(oldName, newName);
-                replacements.TryAdd(Uri.EscapeDataString(oldName), Uri.EscapeDataString(newName));
+                // 選單改成文章時新網址有多段（列表/article/編號），斜線不能編碼。
+                replacements.TryAdd(Uri.EscapeDataString(oldName), string.Join('/', newName.Split('/').Select(Uri.EscapeDataString)));
             }
             Needles = [.. replacements.Keys];
             var names = string.Join("|", replacements.Keys.OrderByDescending(name => name.Length).Select(Regex.Escape));

@@ -49,7 +49,7 @@ internal sealed class SiteCrawlRenderSession(ISiteCrawlBrowserFactory factory, s
         {
             unavailable = true;
             logger.LogError(ex, "Site crawl browser failed to start for {Host}", uri.IdnHost);
-            result.AddError("無法啟動瀏覽器，由 JS 載入的內容不會被讀取，請查看匯入異常。", ex);
+            result.AddError("無法啟動瀏覽器，由 JS 載入的內容不會被讀取，請查看匯入紀錄。", ex);
             return null;
         }
 

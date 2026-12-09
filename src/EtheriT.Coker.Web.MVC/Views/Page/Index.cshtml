@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="~/css/Page/index.min.css" asp-append-version="true" />
 <link rel="stylesheet" href="~/css/CokerCore/MenuEditorForm.min.css" asp-append-version="true" />
 <script src="~/js/CokerCore/MenuEditorForm.min.js" asp-append-version="true"></script>
+<script src="~/js/Page/ImportHistory.min.js" asp-append-version="true"></script>
 <script src="~/js/Page/index.min.js" asp-append-version="true"></script>
 <script>
     const frameLevel = @Model.Level;
@@ -29,6 +30,7 @@
         <div class="site-crawl-toolbar__actions">
             @if (canCrawl)
             {
+                <button id="SiteImportClear" type="button" class="btn btn-outline-danger d-none">清除所有匯入資料</button>
                 <button id="SiteCrawlActions" type="button" class="btn btn-outline-primary" data-bs-toggle="offcanvas" data-bs-target="#SiteCrawlOffcanvas" aria-controls="SiteCrawlOffcanvas">
                     網站爬蟲匯入
                 </button>
@@ -65,4 +67,5 @@
 @if (canCrawl)
 {
     @await Component.InvokeAsync(nameof(Modal), new { dispaly = "SiteCrawlOffcanvas" })
+    @await Component.InvokeAsync(nameof(Modal), new { dispaly = "SiteImportRestoreModal" })
 }

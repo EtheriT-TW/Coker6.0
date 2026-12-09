@@ -1,5 +1,6 @@
 ﻿function PageReady() {
     initializeSiteCrawl();
+    initializeSiteImportHistory();
     var menuEditor;
     var initialStateRestored = false;
     const myOffcanvas = new bootstrap.Offcanvas('#offcanvasSite');
@@ -45,6 +46,8 @@
         // 偵測結果：{ taskId, sourceUrl, menus, lists }；confirmPage：確認畫面目前在第 3 步（頁面與路徑名稱）或第 4 步（列表類型）。
         let detected;
         let confirmPage = 3;
+        // 已匯入過的來源網址；有值時網址欄固定為這個網址，不能修改。
+        let lockedUrl;
         // choices：列表 key → 是否當商品；menuBoxes：選單 key → 勾選框；listMenus：列表 key → 所屬主選單 key。
         const choices = new Map();
         const menuBoxes = new Map();
@@ -106,6 +109,7 @@
             const matches = detectionMatchesInput();
             const steps = stepState();
             field("Url").readOnly = running;
+            field("Url").disabled = !!lockedUrl;
             field("Detect").disabled = busy || running;
             field("Detect").classList.toggle("d-none", running);
             field("Detect").textContent = detected || steps.step === 5 ? "重新偵測" : "偵測舊站";
@@ -469,6 +473,54 @@
             }
         }
 
+        const adjustmentChecks = () => [...field("AdjustmentRows").querySelectorAll("input[type=checkbox]")];
+
+        function updateAdjustmentsCount() {
+            const checks = adjustmentChecks();
+            field("AdjustmentsCount").textContent = `共 ${checks.length} 項、調整 ${checks.filter(x => x.checked).length} 項`;
+        }
+
+        function setAllAdjustments(checked) {
+            for (const check of adjustmentChecks()) check.checked = checked;
+            updateAdjustmentsCount();
+        }
+
+        function adjustmentRow(item) {
+            const row = document.createElement("li");
+            row.className = "list-group-item d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-2";
+            const label = document.createElement("label");
+            label.className = "d-flex align-items-start gap-2 text-break";
+            const check = document.createElement("input");
+            check.type = "checkbox";
+            check.value = item.id;
+            check.checked = !item.modified;
+            check.className = "form-check-input flex-shrink-0";
+            const text = document.createElement("span");
+            const addLine = (className, content) => {
+                const line = document.createElement("span");
+                line.className = "d-block " + className;
+                line.textContent = content;
+                text.append(line);
+            };
+            addLine("fw-semibold", item.title);
+            addLine("small text-body-secondary", `${item.current} → ${item.suggested}`);
+            if (item.modified) addLine("small text-warning-emphasis", "匯入後有人修改過");
+            label.append(check, text);
+            row.append(label);
+            const link = conflictLink("舊站", item.sourceUrl);
+            if (link) {
+                link.className = "flex-shrink-0";
+                row.append(link);
+            }
+            return row;
+        }
+
+        function showAdjustments(items) {
+            field("Adjustments").classList.toggle("d-none", !items.length);
+            field("AdjustmentRows").replaceChildren(...items.map(adjustmentRow));
+            updateAdjustmentsCount();
+        }
+
         // 只有新的偵測結果才重建畫面；輪詢同一個任務時保留使用者改過的勾選、路徑名稱與列表類型。
         function showDetection(status, result) {
             const isNew = detected?.taskId !== status.taskId;
@@ -492,6 +544,7 @@
                 field("Menus").replaceChildren(empty);
             }
             collectListMenus(detected.menus);
+            showAdjustments(result.adjustments ?? []);
             field("Lists").replaceChildren(...detected.lists.map(createListRow));
             // AI 沒能命名的項目一進畫面就標紅，名稱重複的標黃。
             validateRouters();
@@ -523,6 +576,8 @@
                 (result.conflicts != null ? ` 衝突 ${result.conflicts} 項。` : "") +
                 (isSucceeded && result.removed != null ? ` 舊站已刪除 ${result.removed} 項。` : "") +
                 (isSucceeded && result.notScanned != null ? ` 這次沒掃到 ${result.notScanned} 項。` : "") +
+                (result.menusAdjusted > 0 ? ` 調整選單位置 ${result.menusAdjusted} 個。` : "") +
+                (result.menusConverted > 0 ? ` 改成文章並下架選單 ${result.menusConverted} 個。` : "") +
                 (result.menusExcluded > 0 ? ` 依勾選略過選單 ${result.menusExcluded} 項。` : "") +
                 (result.pagesWithBanner == null ? "" :
                     ` 辨識到版頭 ${result.pagesWithBanner} 頁、頁尾 ${result.pagesWithFooter} 頁。`) +
@@ -788,7 +843,7 @@
             void showConflicts(!isDetection && status?.status === "Succeeded" && hasReview ? status.taskId : undefined, result?.conflicts > 0);
 
             if (menuEditor && status?.status === "Succeeded" &&
-                (result?.menusCreated > 0 || result?.menusUpdated > 0) &&
+                (result?.menusAdjusted > 0 || result?.menusConverted > 0 || result?.menusCreated > 0 || result?.menusUpdated > 0) &&
                 status.taskId !== reloadedTaskId && status.taskId !== reloadingTaskId) {
                 const taskId = status.taskId;
                 reloadingTaskId = taskId;
@@ -800,6 +855,11 @@
             }
         }
 
+        async function loadSource() {
+            lockedUrl = (await co.SiteCrawl.source(websiteId))?.url;
+            if (lockedUrl) field("Url").value = lockedUrl;
+        }
+
         async function refresh(action) {
             if (busy) return;
             clearTimeout(timer);
@@ -808,6 +868,8 @@
             field("Cancel").disabled = true;
             try {
                 render(await action());
+                // 第一次匯入結束（包含中途停止）後，網址就固定下來。
+                if (!lockedUrl && current && currentMode === "import" && !isRunning()) await loadSource();
             } catch (error) {
                 field("Error").textContent = error.message;
             } finally {
@@ -863,11 +925,15 @@
             });
             const productLists = detected.lists
                 .filter(item => choices.get(item.key) && isListIncluded(item.key)).map(item => item.key);
-            queue(() => co.SiteCrawl.start(detected.sourceUrl, websiteId, productLists, menus), "import");
+            const adjustments = adjustmentChecks().filter(x => x.checked).map(x => x.value);
+            queue(() => co.SiteCrawl.start(detected.sourceUrl, websiteId, productLists, menus, adjustments), "import");
         }
 
         panel.addEventListener("shown.bs.offcanvas", () => {
-            refresh(() => co.SiteCrawl.latest(websiteId));
+            refresh(async () => {
+                await loadSource();
+                return co.SiteCrawl.latest(websiteId);
+            });
         });
         // 表單送出（Enter 或「偵測舊站」）一律是偵測；匯入要走完確認步驟按「開始匯入」，避免沒確認就匯入。
         field("Form").addEventListener("submit", event => {
@@ -875,6 +941,9 @@
             if (busy || isRunning()) return;
             queue(() => co.SiteCrawl.detect(field("Url").value, websiteId), "detect");
         });
+        field("AdjustmentRows").addEventListener("change", updateAdjustmentsCount);
+        field("AdjustmentsAll").addEventListener("click", () => setAllAdjustments(true));
+        field("AdjustmentsNone").addEventListener("click", () => setAllAdjustments(false));
         field("MenusAll").addEventListener("click", () => setAllMenus(true));
         field("MenusNone").addEventListener("click", () => setAllMenus(false));
         field("MenusRestore").addEventListener("click", restoreSuggestedRouters);

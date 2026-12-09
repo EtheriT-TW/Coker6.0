@@ -472,7 +472,13 @@ namespace EtheriT.Coker.Application
 
             //Article
             CreateMap<ArticleDto, Core.Models.Article>()
-                .ReverseMap();
+                .ForMember(e => e.LinkUrl, option =>
+                {
+                    option.PreCondition(c => c.LinkUrl != null);
+                    option.MapFrom(c => c.LinkUrl == "" ? null : c.LinkUrl);
+                })
+                .ReverseMap()
+                .ForMember(e => e.LinkUrl, option => option.MapFrom(c => c.LinkUrl));
             CreateMap<ArticleGetDataDto, Core.Models.Article>()
                 .ReverseMap()
                 .ForMember(e => e.NodeDate, option => option.MapFrom(c => c.NodeDate == null ? null : c.NodeDate.Value.ToString("yyyy/MM/dd")));

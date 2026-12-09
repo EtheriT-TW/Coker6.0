@@ -131,6 +131,8 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
         public DbSet<ArticleImportBatch> ArticleImportBatches { get; set; }
         public DbSet<ArticleImportRow> ArticleImportRows { get; set; }
         public DbSet<ImportLog> ImportLogs { get; set; }
+        public DbSet<SiteImportVersion> SiteImportVersions { get; set; }
+        public DbSet<SiteImportChange> SiteImportChanges { get; set; }
         public DbSet<PageTextBackfillState> PageTextBackfillStates { get; set; }
         public DbSet<CdnProviderIpRange> CdnProviderIpRanges { get; set; }
         public DbSet<CdnProviderSyncState> CdnProviderSyncStates { get; set; }
@@ -242,6 +244,18 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
                 o.ToTable("ImportLogs");
                 o.HasIndex(x => new { x.FK_WebsiteId, x.FK_BackgroundTaskId });
                 o.HasIndex(x => x.CreationTime);
+            });
+            modelBuilder.Entity<SiteImportVersion>(o =>
+            {
+                o.ToTable("SiteImportVersions");
+                o.HasIndex(x => x.FK_WebsiteId);
+                o.HasIndex(x => x.FK_BackgroundTaskId);
+            });
+            modelBuilder.Entity<SiteImportChange>(o =>
+            {
+                o.ToTable("SiteImportChanges");
+                o.HasIndex(x => x.FK_VersionId);
+                o.HasIndex(x => x.FK_WebsiteId);
             });
             modelBuilder.Entity<ArticleImportRow>(o =>
             {

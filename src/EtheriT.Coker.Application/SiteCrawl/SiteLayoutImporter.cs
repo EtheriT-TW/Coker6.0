@@ -61,6 +61,9 @@ internal sealed class SiteLayoutResult
     // 已匯入的主選單 Id → 確認畫面的 Key，匯入左欄子頁時用來找它們的勾選與路徑名稱。
     internal Dictionary<long, string> MenuSelectionKeys { get; } = [];
     public int MenusExcluded { get; set; }
+    // 依確認畫面的「建議調整」移動位置的選單，以及改成文章並下架的選單。
+    public int MenusAdjusted { get; set; }
+    public int MenusConverted { get; set; }
     // 確認畫面改了路徑名稱的既有選單（舊名稱 → 新名稱）；匯入最後 SiteRouteRenamer 把全站內容裡的舊網址換掉。
     internal List<(string Old, string New)> RenamedRoutes { get; } = [];
     // 連結換成新路徑名稱的內容筆數（選單、文章、商品、頁尾、版頭等）。
@@ -293,7 +296,7 @@ public sealed class SiteLayoutImporter(SiteLayoutScanner scanner, SiteCrawlHtml 
         catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
         {
             logger.LogError(ex, "Site crawl layout import failed for {Part}", part);
-            result.AddError($"{part}匯入失敗，請查看匯入異常。", ex);
+            result.AddError($"{part}匯入失敗，請查看匯入紀錄。", ex);
         }
     }
 
@@ -478,10 +481,13 @@ public sealed class SiteLayoutImporter(SiteLayoutScanner scanner, SiteCrawlHtml 
             existing = await footers.SingleOrDefaultAsync(x => x.Id == id, token)
                 ?? throw new InvalidOperationException("無法讀取現有頁尾。");
         }
-        if (previous?.NewId != existing.Id) previous = null;
+        var before = new SiteCrawlContentSnapshot(existing.html, existing.css, existing.saveHtml, existing.saveCss);
+        // 還原資料庫後可能重用頁尾 ID：比對照晚建立的空白頁尾視為沒匯入過，避免誤判成沒有變更。
+        if (previous?.NewId != existing.Id
+            || before.IsEmpty && SiteCrawlReimport.WasRecreated(existing.CreationTime, previous.ImportedAt))
+            previous = null;
         var currentHtml = previous?.WrittenHash != null || !string.IsNullOrWhiteSpace(existing.html) ? existing.html : existing.saveHtml;
         var currentCss = previous?.WrittenHash != null || !string.IsNullOrWhiteSpace(existing.css) ? existing.css : existing.saveCss;
-        var before = new SiteCrawlContentSnapshot(existing.html, existing.css, existing.saveHtml, existing.saveCss);
         var decision = result.DecideImport(previous, hash, before, "網站頁尾");
         if (decision == SiteCrawlImportDecision.Unchanged) return;
 

@@ -120,6 +120,10 @@ textarea.h300 {
     padding-left: 4rem;
 }
 
+#ArticleContent .link-url > input {
+    padding-left: 7.5rem;
+}
+
 #ArticleContent .sort > input {
     padding-left: 5.25rem;
     padding-right: 7.5rem;

@@ -31,10 +31,16 @@ Coker.extend({
             return new URLSearchParams({ taskId, websiteId }).toString();
         }
 
+        function restoreQuery(websiteId, versionId) {
+            const query = new URLSearchParams({ websiteId });
+            if (versionId != null) query.set("versionId", versionId);
+            return query.toString();
+        }
+
         return {
-            // productLists：確認畫面標成商品的列表 key；menus：舊站主選單的勾選與路徑名稱 [{ key, include, routerName }]。
-            start: (url, websiteId, productLists, menus) => request("Start?websiteId=" + encodeURIComponent(websiteId), {
-                method: "POST", body: JSON.stringify({ url, productLists: productLists ?? [], menus: menus ?? [] })
+            // productLists：確認畫面標成商品的列表 key；menus：舊站主選單的勾選與路徑名稱 [{ key, include, routerName }]；adjustments：勾選的建議調整 id。
+            start: (url, websiteId, productLists, menus, adjustments) => request("Start?websiteId=" + encodeURIComponent(websiteId), {
+                method: "POST", body: JSON.stringify({ url, productLists: productLists ?? [], menus: menus ?? [], adjustments: adjustments ?? [] })
             }, websiteId),
             detect: (url, websiteId) => request("Detect?websiteId=" + encodeURIComponent(websiteId), {
                 method: "POST", body: JSON.stringify({ url })
@@ -43,6 +49,8 @@ Coker.extend({
             suggestRouterName: (websiteId, page) => request("SuggestRouterName?websiteId=" + encodeURIComponent(websiteId), {
                 method: "POST", body: JSON.stringify(page)
             }, websiteId),
+            // 已匯入過的來源網址 { url }，還沒匯入時 url 為 null。
+            source: websiteId => request("Source?websiteId=" + encodeURIComponent(websiteId), { cache: "no-store" }),
             latest: websiteId => request("Latest?websiteId=" + encodeURIComponent(websiteId)),
             getStatus: (taskId, websiteId) => request("GetStatus?" + taskQuery(taskId, websiteId)),
             pending: (taskId, websiteId) => request("Pending?" + taskQuery(taskId, websiteId), { cache: "no-store" }),
@@ -50,6 +58,12 @@ Coker.extend({
                 method: "POST", body: JSON.stringify({ overwrite })
             }, websiteId),
             unpublish: (taskId, websiteId, selected) => request("Unpublish?" + taskQuery(taskId, websiteId), {
+                method: "POST", body: JSON.stringify({ selected })
+            }, websiteId),
+            // 匯入紀錄 { rows }；versionId 為 null＝清除所有匯入資料，有值＝還原到該版本之前；selected：勾選要一併處理的項目 id。
+            history: websiteId => request("History?" + restoreQuery(websiteId, null), { cache: "no-store" }),
+            restorePreview: (websiteId, versionId) => request("RestorePreview?" + restoreQuery(websiteId, versionId), { cache: "no-store" }),
+            restore: (websiteId, versionId, selected) => request("Restore?" + restoreQuery(websiteId, versionId), {
                 method: "POST", body: JSON.stringify({ selected })
             }, websiteId),
             cancel: (taskId, websiteId) => request("Cancel?" + taskQuery(taskId, websiteId), { method: "POST" }, websiteId)

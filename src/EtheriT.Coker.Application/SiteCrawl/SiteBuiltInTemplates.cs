@@ -100,6 +100,13 @@ internal static class SiteBuiltInTemplates
         </div>
         """;
 
+    // 沒套相簿版面的文章的標題列，和相簿版面的 .contentTitle 同樣式。
+    internal const string ArticleTitleCss =
+        """
+        .import-article-title{border-bottom:#ccc solid 2px;}
+        .import-article-title > span{font-size:1.5rem;border-bottom:#B73925 solid 3px;margin-bottom:2px;}
+        """;
+
     internal const string ArticleGalleryCss =
         """
         .import-gallery .content > .contentTitle{border-bottom:#ccc solid 2px;}

@@ -18,6 +18,9 @@ namespace EtheriT.Coker.Core.Models
         [StringLength(50)]
         public double? Longitude { get; set; }
         public double? Latitude { get; set; }
+        // 外部連結：有值時前台不顯示內文，直接轉到這個網址。
+        [StringLength(2048)]
+        public string? LinkUrl { get; set; }
         public bool Visible { get; set; }
         public int SerNO { get; set; } = 500;
         public int Popular { get; set; } = 0;

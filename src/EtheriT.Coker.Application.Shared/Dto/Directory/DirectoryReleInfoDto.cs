@@ -14,6 +14,8 @@ namespace EtheriT.Coker.Application.Shared.Dto.Directory
         /// <summary>廣告媒體類型：1 圖片、2 影片、3 YouTube。</summary>
         public int? MediaType { get; set; }
         public string? Link { get; set; }
+        /// <summary>文章設有外部連結，前台要開新分頁。</summary>
+        public bool IsExternalLink { get; set; }
         public DateTime? NodeDate { get; set; }
         public DateTime? EventStartDate { get; set; }
         public DateTime? EventEndDate { get; set; }

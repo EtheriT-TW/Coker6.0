@@ -1,0 +1,37 @@
+<div id="SiteImportRestoreModal" class="modal fade" tabindex="-1" aria-labelledby="siteImportRestoreTitle" aria-hidden="true"
+     data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg modal-fullscreen-sm-down">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="siteImportRestoreTitle"></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+            </div>
+            <div class="modal-body text-break">
+                <p id="siteImportRestoreLoading" class="mb-0" role="status">正在檢查匯入資料…</p>
+                <div id="siteImportRestoreContent" class="d-none">
+                    <p id="siteImportRestoreSummary" class="fw-semibold"></p>
+                    <p id="siteImportRestoreFiles" class="d-none"></p>
+                    <p class="small text-body-secondary">只處理網站匯入的資料。匯入的圖片與附件沒有在使用的會移到資源回收桶，網站其他地方還在用的會保留。清除或還原後，可以從「網站爬蟲匯入」的「匯入紀錄」退回來；資源回收桶的檔案超過保留天數會永久刪除，之後退回就拿不回來。</p>
+                    <section id="siteImportRestoreAsk" class="d-none mb-3" aria-labelledby="siteImportRestoreAskTitle">
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                            <h3 id="siteImportRestoreAskTitle" class="fs-6 fw-bold mb-0 me-auto">請選擇是否一併處理</h3>
+                            <button type="button" id="siteImportRestoreAll" class="btn btn-outline-secondary btn-sm">全部處理</button>
+                            <button type="button" id="siteImportRestoreNone" class="btn btn-outline-secondary btn-sm">全部保留</button>
+                        </div>
+                        <p class="form-text mt-0">勾選的會刪除或還原，沒勾的保留現況。清除後舊站的全站樣式會移除，保留的頁面外觀可能改變；只保留列表頁時，裡面的文章仍會刪除。</p>
+                        <ul id="siteImportRestoreAskRows" class="list-group"></ul>
+                    </section>
+                    <section id="siteImportRestoreKept" class="d-none" aria-labelledby="siteImportRestoreKeptTitle">
+                        <h3 id="siteImportRestoreKeptTitle" class="fs-6 fw-bold">不會刪除</h3>
+                        <ul id="siteImportRestoreKeptRows" class="list-group"></ul>
+                    </section>
+                </div>
+                <p id="siteImportRestoreError" class="text-danger mt-2 mb-0" role="alert"></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" id="siteImportRestoreSubmit" class="btn btn-danger" disabled></button>
+            </div>
+        </div>
+    </div>
+</div>

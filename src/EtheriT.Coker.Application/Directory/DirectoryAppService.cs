@@ -637,7 +637,7 @@ namespace EtheriT.Coker.Application.Directory
                     .Where(x => !x.IsDeleted)
                     .Where(x => x.FK_WebsiteId == websiteId)
                     .Where(x => x.Visible)
-                    .Where(x => allContent || !string.IsNullOrEmpty(x.Html))
+                    .Where(x => allContent || !string.IsNullOrEmpty(x.Html) || !string.IsNullOrEmpty(x.LinkUrl))
                     .Where(x =>
                         x.permanent ||
                         (
@@ -836,6 +836,7 @@ namespace EtheriT.Coker.Application.Directory
                         Id = a.Id,
                         Title = a.Title,
                         Link = "/article/" + a.Id,
+                        IsExternalLink = !string.IsNullOrEmpty(a.LinkUrl),
                         OrgName = a.Website?.OrgName ?? "",
                         type = DirectoryTypeEnum.文章,
                         SerNo = a.SerNO,

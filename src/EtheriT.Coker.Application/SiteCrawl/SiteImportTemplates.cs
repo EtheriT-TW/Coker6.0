@@ -96,10 +96,50 @@ internal static class SiteImportTemplates
         var useTriggerImages = images.Count == 0;
         foreach (var trigger in content.SelectNodes(GalleryTrigger)?.ToArray() ?? [])
         {
-            if (useTriggerImages) images.AddRange(trigger.Descendants("img").Select(image => image.CloneNode(true)));
+            if (useTriggerImages) images.AddRange(trigger.Descendants("img").Select(image => NamePhoto(image.CloneNode(true), trigger)));
             trigger.Remove();
         }
         return images;
+    }
+
+    // 圖片列表頁的照片名稱寫在連結的 title「展開相片:建築體」，圖片本身沒有 alt（例 一心育幼院 環境介紹）。
+    private static HtmlNode NamePhoto(HtmlNode image, HtmlNode trigger)
+    {
+        if (!string.IsNullOrWhiteSpace(image.GetAttributeValue("alt", ""))) return image;
+        var title = HtmlEntity.DeEntitize(trigger.GetAttributeValue("title", "")).Trim();
+        var match = System.Text.RegularExpressions.Regex.Match(title, @"^展開相片\s*[:：]\s*(?<name>.+)$");
+        if (match.Success) image.SetAttributeValue("alt", HtmlEntity.Entitize(match.Groups["name"].Value, true, true));
+        return image;
+    }
+
+    private const string PhotoBlocks = ".//*[starts-with(@id,'menuConten')]";
+    private const string PhotoBlockMedia = ".//a[@href]|.//iframe|.//table|.//form";
+    private const int MinStackedPhotos = 2;
+
+    // 照片直排在內文的文章（例 一心育幼院 日常剪影：#menuConten 區塊各放一張圖）：有 2 張以上時取出當相簿並從內文移除；
+    // 區塊裡有文字、連結等其他內容的不動。不足 2 張時回傳空清單、內文維持原樣。
+    internal static List<HtmlNode> TakeStackedPhotos(HtmlNode content)
+    {
+        var blocks = (content.SelectNodes(PhotoBlocks) ?? Enumerable.Empty<HtmlNode>())
+            .Where(block => block.SelectSingleNode(".//img") != null && block.SelectSingleNode(PhotoBlockMedia) == null
+                && string.IsNullOrWhiteSpace(HtmlEntity.DeEntitize(block.InnerText)))
+            .ToArray();
+        var images = blocks.SelectMany(block => block.Descendants("img")).Select(image => image.CloneNode(true)).ToList();
+        if (images.Count < MinStackedPhotos) return [];
+        foreach (var block in blocks) block.Remove();
+        return images;
+    }
+
+    // 這種文章沒有 .menu_title，文字都在 #sub_cont：拿來放相簿旁的簡述。沒有文字時回傳 null、內文不動。
+    internal static HtmlNode? TakePageText(HtmlNode content)
+    {
+        var text = content.SelectSingleNode(".//*[@id='sub_cont']");
+        if (text == null || !SiteContentImporter.HasContent(text)) return null;
+        var holder = HtmlNode.CreateNode("<div></div>");
+        // 不帶外層的 .row：它的負邊界在簡述區會讓文字超出。
+        foreach (var child in text.ChildNodes.ToArray()) holder.AppendChild(child.CloneNode(true));
+        text.Remove();
+        return holder;
     }
 
     internal static bool HasSlidePrototype(string templateHtml)

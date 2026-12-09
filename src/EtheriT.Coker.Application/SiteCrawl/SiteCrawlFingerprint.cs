@@ -7,8 +7,10 @@ namespace EtheriT.Coker.Application.SiteCrawl;
 public static class SiteCrawlFingerprint
 {
     // 清理規則變更時調整版本，讓已有對照的來源內容重新比對一次。
-    private const int RuleVersion = 1;
-    private const int ListRuleVersion = 2;
+    // 2：表格高度、連結開啟方式、影片彈窗、表情圖。3：切換鈕、表情外層樣式、直排照片套相簿、照片名稱。4：標題圖、預設封面改用內文照片。5：沒套樣板的文章補標題列。
+    private const int RuleVersion = 5;
+    // 3：目錄前的介紹包 container。4：移除切換鈕與載入圖。
+    private const int ListRuleVersion = 4;
 
     public static string ComputeSource(HtmlNode? content, string? title, DateTime? listDate = null,
         string? description = null, string? imageUrl = null)

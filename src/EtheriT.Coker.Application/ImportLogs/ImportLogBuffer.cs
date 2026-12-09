@@ -60,6 +60,13 @@ public sealed class ImportLogBuffer
     public void Fatal(string message, object? detail = null)
         => Add(ImportLogLevelEnum.Fatal, message, detail, null);
 
+    public const string StartStage = "開始匯入";
+    public const string ResultStage = "匯入結果";
+
+    // 一般紀錄，不算異常，也不受筆數上限限制。
+    public void Info(string stageName, string message)
+        => pending.Add(new(ImportLogLevelEnum.Info, stageName, null, null, message, null));
+
     internal IReadOnlyList<ImportLogEntry> Drain()
     {
         var drained = pending;

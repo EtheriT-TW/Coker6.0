@@ -12,10 +12,10 @@
     string LevelClass(ImportLogLevelEnum level) => level switch { ImportLogLevelEnum.Fatal => "bg-danger", ImportLogLevelEnum.Error => "bg-warning text-dark", _ => "bg-secondary" };
 }
 <div class="px-4 pb-4">
-    <h1 class="title fw-bold fs-3 mb-3">匯入異常</h1>
+    <h1 class="title fw-bold fs-3 mb-3">匯入紀錄</h1>
     @if (Model.TaskId != null)
     {
-        <p><a asp-action="ImportLogs" asp-route-_site="@websiteId">← 回匯入異常</a></p>
+        <p><a asp-action="ImportLogs" asp-route-_site="@websiteId">← 回匯入紀錄</a></p>
         <section class="card"><div class="card-body">
             @if (Model.Items.Count == 0)
             {
@@ -23,11 +23,18 @@
             }
             else
             {
+                var records = Model.Items.Where(x => x.Level == ImportLogLevelEnum.Info).ToList();
+                var problems = Model.Items.Where(x => x.Level != ImportLogLevelEnum.Info).ToList();
                 <h2 class="fs-5 text-break">@TypeName(Model.Items[0].Type) @Model.Items.Max(x => x.SourceName)</h2>
-                <div class="table-responsive"><table class="table align-middle">
+                foreach (var record in records)
+                {
+                    <p class="mb-1 text-break">@record.CreationTime.ToString("yyyy/MM/dd HH:mm:ss") @record.Message</p>
+                }
+                <h3 class="fs-6 fw-bold mt-3">異常內容（@problems.Count 筆）</h3>
+                <div class="table-responsive @(problems.Count == 0 ? "d-none" : "")"><table class="table align-middle">
                     <thead><tr><th class="text-nowrap">等級</th><th class="text-nowrap">時間</th><th class="text-nowrap">階段</th><th>舊站頁面／對象</th><th>問題</th></tr></thead>
                     <tbody>
-                    @foreach (var item in Model.Items)
+                    @foreach (var item in problems)
                     {
                         <tr>
                             <td><span class="badge @LevelClass(item.Level)">@LevelName(item.Level)</span></td>
@@ -63,7 +70,7 @@
     }
     else
     {
-        <p class="text-secondary">列出網站匯入、文章匯入時遇到的問題，沒有問題的匯入不會出現在這裡。紀錄保留 90 天。</p>
+        <p class="text-secondary">列出每一次網站匯入的結果與異常；偵測與文章匯入只列出有異常的。紀錄保留 90 天。</p>
         <form asp-action="ImportLogs" method="get" class="row g-2 align-items-end mb-3">
             <input type="hidden" name="_site" value="@websiteId" />
             <div class="col-12 col-sm-6 col-lg-auto">
@@ -81,6 +88,7 @@
                     <option value="Fatal" selected="@(filter.Level == ImportLogLevelEnum.Fatal)">失敗</option>
                     <option value="Error" selected="@(filter.Level == ImportLogLevelEnum.Error)">錯誤</option>
                     <option value="Warning" selected="@(filter.Level == ImportLogLevelEnum.Warning)">警告</option>
+                    <option value="Info" selected="@(filter.Level == ImportLogLevelEnum.Info)">沒有異常</option>
                 </select>
             </div>
             <div class="col-12 col-sm-6 col-lg-auto">
@@ -96,7 +104,7 @@
         <section class="card"><div class="card-body">
             @if (Model.Groups.Count == 0)
             {
-                <p>目前沒有匯入問題。</p>
+                <p>目前沒有匯入紀錄。</p>
             }
             else
             {
@@ -107,12 +115,28 @@
                     {
                         <tr>
                             <td class="text-nowrap">@group.LastTime.ToString("yyyy/MM/dd HH:mm")</td>
-                            <td class="text-nowrap">@TypeName(group.Type)</td>
+                            <td class="text-nowrap">@TypeName(group.Type)@(group.IsDetect ? "（偵測）" : "")</td>
                             <td class="text-break">@(group.SourceName == "" ? "—" : group.SourceName)</td>
                             <td class="text-break">
                                 @if (group.FatalMessage != null)
                                 {
                                     <div><span class="badge bg-danger">失敗</span> @group.FatalMessage</div>
+                                }
+                                @if (group.IsRunning && group.HasRecord)
+                                {
+                                    <span class="badge bg-primary">進行中</span>
+                                }
+                                else if (group.ResultMessage != null)
+                                {
+                                    <div>@group.ResultMessage</div>
+                                    @if (group.FatalMessage == null && group.Errors == 0 && group.Warnings == 0)
+                                    {
+                                        <span class="badge bg-success">沒有異常</span>
+                                    }
+                                }
+                                else if (group.HasRecord && group.FatalMessage == null)
+                                {
+                                    <span class="badge bg-danger">已中斷</span>
                                 }
                                 @if (group.Errors > 0)
                                 {

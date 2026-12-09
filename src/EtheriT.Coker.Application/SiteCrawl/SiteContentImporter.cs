@@ -23,12 +23,13 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
     private const string EmptyPageClass = "import-empty-page";
     private const string EmptyPageHtml =
         "<div class=\"container " + EmptyPageClass + " py-5\"><p class=\"text-center text-muted mb-0\">暫無資料</p></div>";
-    private static readonly string[] NoiseClasses = ["hide", "popularity", "loader"];
+    private static readonly string[] NoiseClasses = ["hide", "popularity", "loader", "img_icon_menu_row", "img_icon_menu"];
     private const string LoadingStateClass = "opacity";
     private const string LoadingStateSelector =
         "descendant-or-self::*[contains(concat(' ',normalize-space(@class),' '),' " + LoadingStateClass + " ')]";
+    // img_icon_menu：舊站列表的「圖文｜圖片｜文字」切換鈕；lroadingBox：列表載入動畫圖。都靠舊站 JS，新站沒有作用。
     // hd_marquee：首頁沒有 #cont、內文是整個 body，跑馬燈已匯入成全站跑馬燈，內文不再放一份。
-    private static readonly string[] NoiseIds = ["list_ctrl", "pageBlock", "titleBlock", "hd_marquee"];
+    private static readonly string[] NoiseIds = ["list_ctrl", "pageBlock", "titleBlock", "hd_marquee", "lroadingBox", "scrollLen"];
     private const string HiddenClass = "hide";
     // 舊站首頁整頁包在 #wrap.hide 裡、等 JS 載完才拿掉 hide（superiorlink default1.asp）：包著版頭或頁尾的 .hide 是載入遮罩，不是隱藏內容。
     private const string LoadingCover =
@@ -59,7 +60,7 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
             catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
             {
                 logger.LogError(ex, "Site crawl content import failed for menu {MenuId}", menu.Id);
-                result.AddError($"選單「{menu.Title}」的內容匯入失敗，請查看匯入異常。", ex);
+                result.AddError($"選單「{menu.Title}」的內容匯入失敗，請查看匯入紀錄。", ex);
             }
         }
         foreach (var (key, menu) in menus)
@@ -98,7 +99,7 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
                 if (!saved.Success)
                 {
                     logger.LogWarning("Site crawl empty page save failed for menu {MenuId}: {Reason}", menu.Id, saved.Error);
-                    result.AddError($"選單「{menu.Title}」的暫無資料內容儲存失敗，請查看匯入異常。", saved.Error);
+                    result.AddError($"選單「{menu.Title}」的暫無資料內容儲存失敗，請查看匯入紀錄。", saved.Error);
                     return;
                 }
                 await menuContent.CompleteAsync(websiteId, menu, write, result);
@@ -123,7 +124,7 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
         if (!response.Success)
         {
             logger.LogWarning("Site crawl content save failed for menu {MenuId}: {Reason}", menu.Id, response.Error);
-            result.AddError($"選單「{menu.Title}」的內容儲存失敗，請查看匯入異常。", response.Error);
+            result.AddError($"選單「{menu.Title}」的內容儲存失敗，請查看匯入紀錄。", response.Error);
             return;
         }
 
@@ -190,9 +191,26 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
         // 舊站載入中狀態：#moduleCont.opacity > .span12 { opacity:0 }，等舊站 JS 載完才拿掉 class；新站沒有那段 JS，內容會一直透明。
         foreach (var loading in node.SelectNodes(LoadingStateSelector) ?? Enumerable.Empty<HtmlNode>())
             loading.RemoveClass(LoadingStateClass);
+        RemovePageJump(node);
         SiteSwiperMarkup.ConvertCarousels(node);
         SiteLegacyBootstrap.Convert(node);
         return node;
+    }
+
+    // 舊站下載頁的「前往：1」分頁下拉靠舊站 JS 動作，新站沒有作用；拿掉後空的外層一併移除。
+    private static void RemovePageJump(HtmlNode node)
+    {
+        foreach (var item in node.SelectNodes(".//select[@id='pageJump'] | .//label[@for='pageJump']")?.ToArray() ?? [])
+        {
+            var holder = item.ParentNode;
+            item.Remove();
+            while (holder != null && holder != node && !HasContent(holder))
+            {
+                var parent = holder.ParentNode;
+                holder.Remove();
+                holder = parent;
+            }
+        }
     }
 
     // 舊站頁尾最外層常自帶 container（例 dingyu9989 #foot.container），拿掉讓頁尾滿版；裡面的 container 是內容排版，保留。

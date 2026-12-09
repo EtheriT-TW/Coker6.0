@@ -401,7 +401,7 @@
                         @foreach (var imageSrc in Model.Bannners)
                         {
                             <div class="swiper-slide image_link_slide d-flex align-self-center">
-                                <a href="@imageSrc.Link" class="w-100">
+                                <a href="@(string.IsNullOrEmpty(imageSrc.Link) ? null : imageSrc.Link)" class="w-100">
                                     @if (!string.IsNullOrEmpty(imageSrc.MobileImage))
                                     {
                                         <img src="@imageSrc.DesktopImage" class="w-100 d-none d-md-block" alt="Desktop Image" asp-append-version="true" />

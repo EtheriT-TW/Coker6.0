@@ -7,7 +7,8 @@ namespace EtheriT.Coker.Application.SiteCrawl;
 
 internal sealed record SiteArticleInfo(string Key, string Title);
 // ImageUrl／Description 取自列表項目：訊息公告是 .album_img img、#myNewsConten；職缺是 img.mainImg、.imgCont。
-internal sealed record SiteArticleItem(string Key, Uri Url, DateTime? Date, string? ImageUrl = null, string? Description = null);
+internal sealed record SiteArticleItem(string Key, Uri Url, DateTime? Date, string? ImageUrl = null, string? Description = null,
+    string? Title = null);
 internal sealed record SiteArticleList(string Name, IReadOnlyList<SiteArticleItem> Items);
 
 // 舊站（同一套舊 Cocker）的文章判斷，2026-11-11 對 988job.com.tw 實測：
@@ -58,18 +59,27 @@ internal static partial class SiteArticleDetector
                 || SiteLayoutScanner.PageKey(target) == SiteLayoutScanner.PageKey(pageUrl))
                 continue;
             var item = new SiteArticleItem(key, target, ParseDate(Text(link.SelectSingleNode(DateNode))),
-                ImageUrl(link, pageUrl), Text(link.SelectSingleNode(DescriptionNode)));
+                ImageUrl(link, pageUrl), Text(link.SelectSingleNode(DescriptionNode)), ListTitle(link));
             items[key] = items.TryGetValue(key, out var existing)
                 ? existing with
                 {
                     Date = existing.Date ?? item.Date,
                     ImageUrl = existing.ImageUrl ?? item.ImageUrl,
-                    Description = existing.Description ?? item.Description
+                    Description = existing.Description ?? item.Description,
+                    Title = existing.Title ?? item.Title
                 }
                 : item;
         }
         if (items.Count == 0) return null;
         return new SiteArticleList(Truncate(PageName(document) ?? pageUrl.PathAndQuery, MaxListNameLength), items.Values.ToList());
+    }
+
+    // 列表上的標題，給沒有詳細頁可讀的項目（轉到外站的文章）用；沒有標題區塊時用連結的 title「連結至:第八期」。
+    private static string? ListTitle(HtmlNode link)
+    {
+        var title = Text(link.SelectSingleNode(TitleNode))
+            ?? Regex.Replace(HtmlEntity.DeEntitize(link.GetAttributeValue("title", "")), @"^\s*連結至\s*[:：]", "").Trim();
+        return title.Length == 0 ? null : Truncate(title, MaxTitleLength);
     }
 
     private static string? ImageUrl(HtmlNode link, Uri pageUrl)
@@ -119,6 +129,13 @@ internal static partial class SiteArticleDetector
         var title = Text(document.DocumentNode.SelectSingleNode(Container)?.SelectSingleNode(TitleNode)) ?? PageName(document) ?? key;
         return new SiteArticleInfo(key, Truncate(title, MaxTitleLength));
     }
+
+    // 只有 sub_id 的頁面沒有文章標題可讀，<title> 又可能只有站名（例 一心育幼院的認助養辦法），所以優先用列表上的標題。
+    // 列表標題被舊站截短（結尾是…）時不用。
+    internal static SiteArticleInfo PreferListTitle(SiteArticleInfo article, string? listTitle) =>
+        !IsSubPageKey(article.Key) || string.IsNullOrWhiteSpace(listTitle)
+            || listTitle.EndsWith("...", StringComparison.Ordinal) || listTitle.EndsWith('…')
+            ? article : article with { Title = listTitle };
 
     // 舊站內容區上方的分類標題（#titleBlock 裡的 h2#sub_title，例 泡湯游泳、花鹿三追一），在 #cont 之外。
     internal static string? ReadSubTitle(HtmlDocument document) =>

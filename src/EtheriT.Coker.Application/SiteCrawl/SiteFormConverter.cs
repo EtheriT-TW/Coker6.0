@@ -24,7 +24,7 @@ internal static partial class SiteFormConverter
     private static readonly HashSet<string> SkippedInputTypes =
         new(StringComparer.OrdinalIgnoreCase) { "hidden", "submit", "button", "image", "reset", "file" };
 
-    [GeneratedRegex(@"validate|captcha|checkcode|verify", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"validate|captcha|checkcode|safecode|validcode|verify", RegexOptions.IgnoreCase)]
     private static partial Regex CaptchaName();
 
     [GeneratedRegex(@"同意|隱私|個資|條款|agree|privacy", RegexOptions.IgnoreCase)]
@@ -232,7 +232,9 @@ internal static partial class SiteFormConverter
 
     // 舊站必填是 label 加 class="must"，新寫法是欄位上的 required。
     private static bool IsRequired(HtmlNode form, HtmlNode control) =>
-        control.Attributes["required"] != null || IsRequiredLabel(form, control.GetAttributeValue("id", ""));
+        control.Attributes["required"] != null || IsRequiredLabel(form, control.GetAttributeValue("id", ""))
+        || LabelNode(form, control.GetAttributeValue("id", "")) == null && NeighborLabel(control) is { } text
+            && (text.StartsWith('*') || text.StartsWith('＊'));
 
     private static bool IsRequiredLabel(HtmlNode form, string target) =>
         LabelNode(form, target)?.GetClasses().Contains("must") == true;
@@ -249,8 +251,32 @@ internal static partial class SiteFormConverter
     private static string? LabelOf(HtmlNode form, HtmlNode control)
     {
         var label = LabelNode(form, control.GetAttributeValue("id", ""));
-        return label == null ? null : CleanLabel(Text(label));
+        var text = label != null ? Text(label) : NeighborLabel(control);
+        return text == null ? null : CleanLabel(text);
     }
+
+    // 沒有 <label> 的舊表單（例 留言板：<div>＊發表者：</div><div><input></div>），欄位名稱寫在欄位前面。
+    // 往外找到只包著這個欄位的最外層為止；前面是別的欄位或太長的文字都不算。單選、複選前面的文字是群組標題，不適用。
+    private static string? NeighborLabel(HtmlNode control)
+    {
+        if (TypeOf(control) is "radio" or "checkbox") return null;
+        for (var node = control; node != null && node.Name != "form"; node = node.ParentNode)
+        {
+            if (Fields(node).Count() > 1) return null;
+            for (var previous = node.PreviousSibling; previous != null; previous = previous.PreviousSibling)
+            {
+                if (previous.NodeType == HtmlNodeType.Comment) continue;
+                if (Fields(previous).Any()) return null;
+                var text = Text(previous);
+                if (text.Length == 0) continue;
+                return text.Length <= MaxGroupTitleLength && CleanLabel(text).Length > 0 ? text : null;
+            }
+        }
+        return null;
+    }
+
+    private static IEnumerable<HtmlNode> Fields(HtmlNode node) =>
+        node.DescendantsAndSelf().Where(x => x.Name is ("input" or "textarea" or "select") && IsField(x));
 
     // 舊站群組標題會寫成 <span class="must" for="sex">，不一定是 label。
     private static HtmlNode? LabelNode(HtmlNode form, string target) =>
@@ -274,7 +300,7 @@ internal static partial class SiteFormConverter
     }
 
     private static string CleanLabel(string text) =>
-        Regex.Replace(text.Replace("必填", "").Replace("*", ""), @"\s+", " ").Trim().TrimEnd(':', '：').Trim();
+        Regex.Replace(text.Replace("必填", "").Replace("*", "").Replace("＊", ""), @"\s+", " ").Trim().TrimEnd(':', '：').Trim();
 
     private static string Text(HtmlNode node) =>
         Regex.Replace(HtmlEntity.DeEntitize(node.InnerText), @"\s+", " ").Trim();

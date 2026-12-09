@@ -113,6 +113,12 @@ namespace EtheriT.Coker.Application.Article
                     throw new Exception("活動結束日期不可早於開始日期");
                 }
 
+                dto.LinkUrl = dto.LinkUrl?.Trim();
+                if (!string.IsNullOrEmpty(dto.LinkUrl) && !IsValidLinkUrl(dto.LinkUrl))
+                {
+                    throw new Exception("外部連結請輸入 http:// 或 https:// 開頭的完整網址");
+                }
+
                 if (dto.Id == null || dto.Id == 0)
                 {
                     Core.Models.Article a = mapper.Map<Core.Models.Article>(dto);
@@ -181,6 +187,10 @@ namespace EtheriT.Coker.Application.Article
             }
             return output;
         }
+        private static bool IsValidLinkUrl(string value) =>
+            value.Length <= 2048 && Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            && uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0;
+
         public async Task<JsonResult> GetAllList(DataSourceLoadOptions loadOptions)
         {
             try
@@ -388,6 +398,7 @@ namespace EtheriT.Coker.Application.Article
                         Title = result.Title,
                         Subtitle = result.Subtitle,
                         Description = result.Description,
+                        LinkUrl = result.LinkUrl,
                         Longitude = result.Longitude,
                         Latitude = result.Latitude,
                         Visible = result.Visible,
@@ -549,6 +560,7 @@ namespace EtheriT.Coker.Application.Article
                                 output_data.type = DirectoryTypeEnum.文章;
                                 output_data = mapper.Map(data, output_data);
                                 output_data.Link = $"/article/{data.Id}";
+                                output_data.IsExternalLink = !string.IsNullOrEmpty(data.LinkUrl);
                                 output_data.MainImage = imageMap.TryGetValue(data.Id, out var image)
                                     ? image
                                     : StringHandler.ExtractHtmlMainImage(data.Html);
@@ -970,6 +982,7 @@ namespace EtheriT.Coker.Application.Article
                         result.NoIndex = !articl.Visible;
                         result.Title = articl.Title;
                         result.Description = articl.Description;
+                        result.LinkUrl = articl.LinkUrl ?? "";
                         result.Html = stringHandler.HtmlEncode(sanitized.Html);
                         result.Css = sanitized.Css;
                         result.Html = result.Html != null ? result.Html.Replace("&lt;body&gt;", "").Replace("&lt;/body&gt;", "") : result.Html;

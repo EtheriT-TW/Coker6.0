@@ -34,9 +34,11 @@ internal static class SiteCategoryLists
 
     // 分類頁：列表上有子分類，剩下的項目（頁數上限沒掃到的）也都只有 sub_id、不是文章或商品。
     // 剩下的有真正的文章或商品時照舊當列表，子分類照樣是選單。
-    internal static bool IsCategoryPage(SiteLayoutScanner.LayoutPage page) =>
+    // articlePages：掃描到、會建成文章的頁面。列表上還有這種只有 sub_id 的文章時（例 社團參訪）也不算分類頁。
+    internal static bool IsCategoryPage(SiteLayoutScanner.LayoutPage page, IReadOnlySet<string> articlePages) =>
         page.SubCategories is { Count: > 0 }
-        && (page.List == null || page.List.Items.All(item => SiteArticleDetector.IsSubPageKey(item.Key)));
+        && (page.List == null || page.List.Items.All(item => SiteArticleDetector.IsSubPageKey(item.Key)
+            && !articlePages.Contains(SiteLayoutScanner.PageKey(item.Url))));
 
     // 選單類型目錄（FK_Mid＝分類選單）由前台 .menu_directory 元件列出它底下的子選單；同一個選單重新匯入時沿用。
     internal static async Task<Core.Models.Directory> EnsureMenuDirectoryAsync(CokerDbContext db, LoginUserData user,

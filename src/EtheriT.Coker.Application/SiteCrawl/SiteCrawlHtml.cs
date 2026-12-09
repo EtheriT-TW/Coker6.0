@@ -1,4 +1,5 @@
-﻿using System.Security.Cryptography;
+﻿using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using EtheriT.Coker.Application.Dto;
@@ -15,15 +16,48 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
     private static readonly Regex ImagePath = new(@"\.(png|jpe?g|gif|webp|svg|bmp|ico)$", RegexOptions.IgnoreCase);
     private static readonly Regex DefaultDocument = new(@"/(index|default)\.(asp|aspx|php|html?|jsp)$", RegexOptions.IgnoreCase);
     private const string PageParameter = "page";
+    private const string VideoModal = "#videoModal";
+    private static readonly Regex YouTubeHost = new(@"(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$", RegexOptions.IgnoreCase);
+    private static readonly Regex EmojiImage = new(
+        @"^(https?:)?//([\w.-]+\.)?(facebook\.com|fbcdn\.net)/images/emoji\.php/.*/(?<code>[0-9a-f]+(_[0-9a-f]+)*)\.png", RegexOptions.IgnoreCase);
+    private static readonly Regex HeightProperty = new(@"(?<![\w-])height\s*:", RegexOptions.IgnoreCase);
+    private static readonly Regex HeightValue = new(@"^\d+(\.\d+)?(px)?$", RegexOptions.IgnoreCase);
 
     // 回傳該段 HTML 用到的 CSS：<style> 原樣保留；style 屬性會被淨化器擋掉，改成 class＋規則。
     internal async Task<string> CleanAsync(HtmlNode node, Uri pageUrl, SiteLayoutResult result, bool allowIframes,
         Func<Task> checkpoint, CancellationToken token)
     {
+        var videos = TakeVideoLinks(node, pageUrl);
+        ReplaceEmojiImages(node);
         var css = CollectCss(node);
         RemoveElements(node);
         await CleanElementsAsync(node, pageUrl, result, allowIframes, checkpoint, token);
+        // data-* 在清理時會全部拿掉，所以清理完才加上。
+        foreach (var (link, video) in videos)
+        {
+            link.SetAttributeValue("href", VideoModal);
+            link.SetAttributeValue("data-bs-toggle", "modal");
+            link.SetAttributeValue("data-bs-target", VideoModal);
+            link.SetAttributeValue("data-model-target", video.AbsoluteUri);
+            link.Attributes.Remove("target");
+        }
         return await RewriteCssUrlsAsync(css, pageUrl, result, checkpoint, token);
+    }
+
+    // 舊站影片頁（2026-12-08 一心育幼院 影音紀錄）：<a href="#window" link="https://www.youtube.com/embed/…">，由舊站 JS 開視窗。
+    // YouTube 改用新站版面內建的影片彈窗；其他影片直接連過去。
+    private static List<(HtmlNode Link, Uri Video)> TakeVideoLinks(HtmlNode node, Uri pageUrl)
+    {
+        var videos = new List<(HtmlNode, Uri)>();
+        foreach (var anchor in node.DescendantsAndSelf("a").Where(x => x.Attributes["link"] != null).ToArray())
+        {
+            var value = HtmlEntity.DeEntitize(anchor.GetAttributeValue("link", "")).Trim();
+            anchor.Attributes.Remove("link");
+            if (value.Length == 0 || !Uri.TryCreate(pageUrl, value, out var video) || video.Scheme is not ("http" or "https")) continue;
+            if (YouTubeHost.IsMatch(video.IdnHost)) videos.Add((anchor, video));
+            else anchor.SetAttributeValue("href", video.AbsoluteUri);
+        }
+        return videos;
     }
 
     private static string CollectCss(HtmlNode node)
@@ -36,6 +70,7 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         foreach (var element in node.DescendantsAndSelf().Where(x => x.NodeType == HtmlNodeType.Element))
         {
             var declarations = Regex.Replace(HtmlEntity.DeEntitize(element.GetAttributeValue("style", "")), "[{}<>]", "").Trim();
+            if (element.Name is "td" or "th" or "tr") declarations = UseMinHeight(element, declarations);
             if (declarations.Length == 0) continue;
             var name = InlineClassPrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(declarations)))[..10].ToLowerInvariant();
             element.AddClass(name);
@@ -44,6 +79,17 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         foreach (var (name, declarations) in inlineRules)
             css.AppendLine($".{name}{{{declarations}}}");
         return css.ToString();
+    }
+
+    // 表格的高度原意是「至少這麼高」，但前台把表格改成 flex 後會變成固定高度，文字溢出重疊（使用者 2026-12-08 決定統一改成最小高度）。
+    private static string UseMinHeight(HtmlNode cell, string declarations)
+    {
+        declarations = HeightProperty.Replace(declarations, "min-height:");
+        var height = cell.GetAttributeValue("height", "").Trim();
+        cell.Attributes.Remove("height");
+        if (!HeightValue.IsMatch(height) || declarations.Contains("min-height:", StringComparison.Ordinal)) return declarations;
+        var pixels = height.EndsWith("px", StringComparison.OrdinalIgnoreCase) ? height : height + "px";
+        return declarations.Length == 0 ? $"min-height:{pixels};" : $"{declarations.TrimEnd(';', ' ')};min-height:{pixels};";
     }
 
     internal async Task<string> RewriteCssUrlsAsync(string css, Uri baseUrl, SiteLayoutResult result,
@@ -107,6 +153,40 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         }
     }
 
+    // 從 Facebook 貼過來的表情圖（…/images/emoji.php/v9/f2/1/16/1f60d.png）不在舊站網域、搬不過來；
+    // 檔名就是表情的 Unicode 編碼（多個用 _ 連接），換成表情文字（alt 常是空的，不能用）。
+    // 外層 <span> 是給 16px 圖片用的固定尺寸／行高 0，換成文字後會和旁邊的字重疊，所以一併拿掉樣式；
+    // ._7oe 是 Facebook 藏起來（字級 0）的同一個表情，不留以免重複。要在樣式收成 class 之前做。
+    private static void ReplaceEmojiImages(HtmlNode node)
+    {
+        foreach (var image in node.Descendants("img").ToArray())
+        {
+            if (image.ParentNode is not { } parent || EmojiText(ImageSource(image)) is not { } emoji) continue;
+            foreach (var copy in parent.ChildNodes.Where(child => child.HasClass("_7oe")).ToArray()) copy.Remove();
+            parent.ReplaceChild(image.OwnerDocument.CreateTextNode(emoji), image);
+            for (var holder = parent; holder != node && holder.Name == "span"
+                && HtmlEntity.DeEntitize(holder.InnerText).Trim() == emoji; holder = holder.ParentNode)
+            {
+                holder.Attributes.Remove("style");
+                holder.Attributes.Remove("class");
+            }
+        }
+    }
+
+    private static string? EmojiText(string src)
+    {
+        var match = EmojiImage.Match(src);
+        if (!match.Success) return null;
+        var text = new StringBuilder();
+        foreach (var part in match.Groups["code"].Value.Split('_'))
+        {
+            if (!int.TryParse(part, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var code)
+                || !Rune.IsValid(code)) return null;
+            text.Append(new Rune(code).ToString());
+        }
+        return text.ToString();
+    }
+
     private static bool IsHttps(HtmlNode iframe, Uri pageUrl) =>
         Uri.TryCreate(pageUrl, HtmlEntity.DeEntitize(iframe.GetAttributeValue("src", "")), out var src)
         && src.Scheme == "https";
@@ -119,11 +199,22 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         if (node.Name == "a" && value.StartsWith('#')) return;
         if (node.Name == "a" && Uri.TryCreate(pageUrl, value, out var href) &&
             href.Scheme is "http" or "https" or "mailto" or "tel")
-            link.Value = FindRoute(result, href)
+        {
+            var route = FindRoute(result, href);
+            link.Value = route
                 ?? await ImportLinkedFileAsync(href, pageUrl, result, checkpoint, token)
                 ?? href.AbsoluteUri;
+            SetLinkTarget(node, href, isRoute: route != null);
+        }
         else
             node.Attributes.Remove(link);
+    }
+
+    // 開啟方式（使用者 2026-12-08 決定）：新站頁面同頁開啟；外站、PDF 等檔案開新分頁；點圖放大（連到圖片檔）維持舊站設定。
+    private static void SetLinkTarget(HtmlNode link, Uri href, bool isRoute)
+    {
+        if (isRoute || href.Scheme is not ("http" or "https")) link.Attributes.Remove("target");
+        else if (!ImagePath.IsMatch(href.AbsolutePath)) link.SetAttributeValue("target", "_blank");
     }
 
     // 內文連到舊站的檔案：圖片（例 sf2 證書縮圖點開的 /upload/iso01.jpg）、PDF、Word 等附件都搬到新站，連結改指新站，
@@ -173,6 +264,18 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
             result.AddWarningAt(pageUrl, $"圖片 {uri.AbsolutePath} 匯入失敗。{ex.Message}");
             return false;
         }
+    }
+
+    // 舊站用預設圖（NO IMAGE）當封面的文章改用 cover；已有其他圖片（編輯自己上傳、上次匯入）就沿用，只拿掉預設圖。
+    internal async Task<bool> ReplaceDefaultCoverAsync(string defaultUrl, string cover, Uri pageUrl, long sid, FileBindTypeEnum type,
+        SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
+    {
+        var source = new Uri(defaultUrl);
+        if (await files.HasOtherImageAsync(source, sid, type, token))
+            return await files.UnbindCrawlImageAsync(source, sid, type, token);
+        if (!await BindImageAsync(cover, pageUrl, sid, type, result, checkpoint, token)) return false;
+        await files.UnbindCrawlImageAsync(source, sid, type, token);
+        return true;
     }
 
     // 舊站 Logo 下載後設成網站資料的網站Logo；失敗只記錯誤，不中斷匯入。回傳 SiteLayoutResult.LogoStatus 的值。

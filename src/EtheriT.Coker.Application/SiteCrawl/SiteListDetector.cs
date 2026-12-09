@@ -22,6 +22,8 @@ public sealed class SiteDetectResult
     public List<SiteMenuCandidate> Menus { get; } = [];
     // 網站上既有選單的路徑名稱（含這次沒有參與匯入的），確認畫面用來標黃撞名（使用者 2026-12-01 要求）。
     public List<string> SiteRoutes { get; } = [];
+    // 先前匯入放錯的選單，勾選後這次匯入才會調整。
+    public List<SiteMenuAdjustment> Adjustments { get; } = [];
     public List<string> Errors { get; } = [];
     public int ErrorCount { get; private set; }
 

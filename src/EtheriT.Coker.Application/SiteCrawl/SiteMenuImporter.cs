@@ -43,7 +43,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             return entry;
         }
         links = SiteMenuSelection.Apply(links, result);
-        result.IsFirstImport = result.ImportState is { HasSavedState: false }
+        result.IsFirstImport = result.ImportState is { HasSavedState: false, KeepsExisting: false }
             && !await db.WebMenus.AnyAsync(x => x.FK_WebsiteId == websiteId && !x.IsDeleted
                 && x.RouterName != null && x.RouterName.StartsWith("import-"), token);
         var state = await LoadStateAsync(entry.IdnHost, websiteId, result, checkpoint, hiddenByDefault: false, token);
@@ -108,8 +108,10 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
                      && menu.PageType == PageTypeEnum.一般頁面 && !parentIds.Contains(menu.Id)).DistinctBy(menu => menu.Id))
         {
             if (!pages.TryGetValue(SiteLayoutScanner.PageKey(new Uri(menu.SourceUrl!)), out var page)
-                || page.SectionLinks is not { Count: > 0 } links)
+                || page.SectionLinks is not { Count: > 0 } sectionLinks)
                 continue;
+            var links = sectionLinks.Where(link => !IsListedArticle(link.Url!, page, pages, result)).ToList();
+            if (links.Count == 0) continue;
             var ownKey = SiteLayoutScanner.PageKey(new Uri(menu.SourceUrl!));
             var keys = links.Select(link => SiteLayoutScanner.PageKey(link.Url!)).ToList();
             // 使用者取消勾選的主選單也算「其他選單」：左欄列出它們代表這頁只是兄弟之一，不能把它們建成這頁的子選單。
@@ -140,7 +142,9 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             if (links.Count == 0) continue;
             // 確認畫面沒有列出（偵測時沒讀到）的左欄子頁也請 AI 命名。
             links = await NameNewLinksAsync(links, state, parentKey ?? menu.SourceTitle.Trim(), token);
-            // 子頁放進主選單下拉；舊站分類首頁是空白頁時（例 房型介紹），點進去改顯示選單目錄列出子頁（使用者 2026-11-13 決定）。
+            // 主選單以舊站為準（使用者 2026-12-08 決定，取代 11-13 的放進下拉）：左欄子頁不顯示於主選單，由選單目錄列出。
+            links = links.Select(link => link with { IsSection = true }).ToList();
+            // 舊站分類首頁是空白頁時（例 房型介紹），點進去改顯示選單目錄列出子頁（使用者 2026-11-13 決定）。
             // 分類首頁自己有內容時保留內容。
             var useDirectory = page.Content == null
                 || !SiteContentImporter.HasContent(SiteContentImporter.PrepareContent(page.Content));
@@ -149,6 +153,20 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             result.SectionMenus += result.ImportedMenus.Count - before;
             if (useDirectory) await BindMenuDirectoryAsync(menu, page, websiteId, result, token);
         }
+    }
+
+    // 左欄也會列出單篇內容（例 社團參訪：112年度是列表、其餘是單篇）。這頁列表上的單篇要建成文章，不建選單，
+    // 否則文章匯入會因為「已是選單」而略過，列表就空了（2026-12-08 一心育幼院）。列表與空列表照舊建選單；
+    // 以前已匯入成選單的沿用選單，要改成文章由使用者在確認畫面的「建議調整」勾選（SiteMenuAdjuster）。
+    private static bool IsListedArticle(Uri url, SiteLayoutScanner.LayoutPage parent,
+        Dictionary<string, SiteLayoutScanner.LayoutPage> pages, SiteLayoutResult result)
+    {
+        var key = SiteLayoutScanner.PageKey(url);
+        return parent.List?.Items.Any(item => SiteLayoutScanner.PageKey(item.Url) == key) == true
+            && pages.TryGetValue(key, out var page) && page.Article != null && page.List == null
+            && !result.ProductListKeys.Contains(SiteListDetector.ListKey(page.Url))
+            && !SiteArticleImporter.HasEmptyList(page.Content)
+            && (result.ImportState is not { } imports || imports.Find(imports.MenuKey(page.Url)) == null);
     }
 
     internal static long? RootOf(ImportedSiteMenu menu, SiteLayoutResult result)
@@ -176,7 +194,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         if (!response.Success)
         {
             logger.LogWarning("Site crawl menu directory bind failed for menu {MenuId}: {Reason}", menu.Id, response.Error);
-            result.AddErrorAt(page.Url, menu.Title, $"選單「{menu.Title}」改用選單目錄失敗，請查看匯入異常。", response.Error);
+            result.AddErrorAt(page.Url, menu.Title, $"選單「{menu.Title}」改用選單目錄失敗，請查看匯入紀錄。", response.Error);
             result.HandledMenuIds.Remove(menu.Id);
             return;
         }
@@ -194,8 +212,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         var menuKeys = result.ImportedMenus.Where(menu => menu.SourceUrl != null)
             .Select(menu => SiteLayoutScanner.PageKey(new Uri(menu.SourceUrl!))).ToHashSet(StringComparer.Ordinal);
         var menusByTitle = result.ImportedMenus.Where(SiteLayoutScanner.CanHoldContent)
-            .GroupBy(menu => menu.SourceTitle.Trim(), StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            .ToLookup(menu => menu.SourceTitle.Trim(), StringComparer.Ordinal);
 
         var pending = new Queue<string>(menuKeys.Where(pages.ContainsKey));
         var visited = new HashSet<string>(pending, StringComparer.Ordinal);
@@ -208,7 +225,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
                     || !pages.TryGetValue(target, out var page)) continue;
                 if (page.Article != null || page.Content == null || string.IsNullOrWhiteSpace(page.Title)) continue;
                 var imports = result.ImportState;
-                if (imports?.Find(imports.MenuKey(page.Url)) == null && menusByTitle.TryGetValue(page.Title.Trim(), out var same))
+                if (imports?.Find(imports.MenuKey(page.Url)) == null && menusByTitle[page.Title.Trim()].FirstOrDefault(menu => IsSameBranch(menu, page, result)) is { } same)
                 {
                     result.ImportedMenus.Add(same with { SourceUrl = page.Url.AbsoluteUri, IsAlias = true });
                     continue;
@@ -225,7 +242,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         var before = result.ImportedMenus.Count;
         // 子分類在確認畫面上的勾選與路徑名稱（使用者 2026-11-18 要求子分類也能改路徑名稱）；
         // 確認畫面沒有的隱藏頁（例 988job 地區類別專區）匯入時請 AI 命名（使用者 2026-11-30 決定）。
-        var tree = await NameNewLinksAsync(SiteMenuSelection.ApplyHidden(BuildHiddenTree(hidden, layout.Pages), result),
+        var tree = await NameNewLinksAsync(SiteMenuSelection.ApplyHidden(BuildHiddenTree(hidden, layout.Pages, result), result),
             state, null, token);
         await CreateChildrenAsync(tree, state, parentId: null, rootId: null);
         result.HiddenMenus += result.ImportedMenus.Count - before;
@@ -287,9 +304,13 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
     // 依舊站麵包屑放到對應上層：上層名稱和既有選單相同就放進去，沒有就建一個隱藏的空白一般頁面當上層。
     // 舊站麵包屑只有兩層（superiorlink 2026-11-17：10/100M乙太網路 的麵包屑是 HOME > 產品資訊，實際在 乙太網路光電轉換器 底下），
     // 所以頁面出現在另一個隱藏頁的子分類列表裡時，改放到那一頁底下；順序照子分類列表。
+    // 列出它的是已匯入的選單時（例 日常剪影 列出 107年度），放到那個選單底下，選單目錄才列得出來。
     private static List<SiteMenuLink> BuildHiddenTree(IReadOnlyList<SiteLayoutScanner.LayoutPage> hidden,
-        IEnumerable<SiteLayoutScanner.LayoutPage> pages)
+        IEnumerable<SiteLayoutScanner.LayoutPage> pages, SiteLayoutResult result)
     {
+        var menus = result.ImportedMenus.Where(menu => !menu.IsAlias && menu.SourceUrl != null)
+            .GroupBy(menu => SiteLayoutScanner.PageKey(new Uri(menu.SourceUrl!)))
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var listed = SiteCategoryLists.ListedCategories(pages);
         var byKey = hidden.GroupBy(page => SiteLayoutScanner.PageKey(page.Url))
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
@@ -307,7 +328,9 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             var category = listed.GetValueOrDefault(key);
             var parent = category != null && byKey.ContainsKey(category.ParentKey) && depth < MaxHiddenDepth
                 ? Place(category.ParentKey, depth + 1) : null;
-            var level = parent?.Children ?? BreadcrumbLevel(roots, page.Breadcrumb);
+            var level = parent?.Children
+                ?? (category != null && menus.TryGetValue(category.ParentKey, out var menu)
+                    ? MenuLevel(roots, menu, result) : BreadcrumbLevel(roots, page.Breadcrumb));
             var title = page.Title!.Trim();
             var node = level.FirstOrDefault(item => item.Title == title);
             if (node == null) level.Add(node = new MenuNode(title, page.Url));
@@ -321,6 +344,33 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             placing.Remove(key);
             return node;
         }
+    }
+
+    // 已匯入選單的完整路徑（例 天使園地 > 日常剪影）。帶上來源網址，建立時才會對到原選單而不是另建一個。
+    private static List<MenuNode> MenuLevel(List<MenuNode> roots, ImportedSiteMenu menu, SiteLayoutResult result)
+    {
+        var path = new List<ImportedSiteMenu> { menu };
+        while (path.Count < MaxHiddenDepth && path[0].ParentId is { } parentId
+            && result.ImportedMenus.FirstOrDefault(item => item.Id == parentId && !item.IsAlias) is { } parent)
+            path.Insert(0, parent);
+        var level = roots;
+        foreach (var item in path)
+        {
+            var node = level.FirstOrDefault(x => x.Title == item.Title);
+            if (node == null) level.Add(node = new MenuNode(item.Title, null));
+            if (item.SourceUrl != null) node.Url ??= new Uri(item.SourceUrl);
+            level = node.Children;
+        }
+        return level;
+    }
+
+    // 同名還要在同一個主選單分支才算同一頁（例 財務公開資訊 和 日常剪影 底下都有「108年度」）；
+    // 沒有麵包屑、或選單本身就在第一層時無從比較，照舊視為同一頁。
+    private static bool IsSameBranch(ImportedSiteMenu menu, SiteLayoutScanner.LayoutPage page, SiteLayoutResult result)
+    {
+        if (page.Breadcrumb is not { Count: > 0 } breadcrumb || RootOf(menu, result) is not { } rootId) return true;
+        var root = result.ImportedMenus.FirstOrDefault(item => item.Id == rootId && !item.IsAlias);
+        return root == null || root.SourceTitle.Trim() == breadcrumb[0];
     }
 
     private static List<MenuNode> BreadcrumbLevel(List<MenuNode> roots, IReadOnlyList<string>? breadcrumb)
@@ -439,8 +489,14 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         {
             await state.Checkpoint();
             if (MakeMenu(link, state, siblings, parentId, rootId) is not { } target
-                || (target.Dto.Id == 0 && !target.ReplacingDeleted && siblings.SavedTitles.Contains(target.Dto.Title!))
-                || (target.Dto.Id > 0 && state.Result.ImportedMenus.Any(x => x.Id == target.Dto.Id && !x.IsAlias))) continue;
+                || (target.Dto.Id == 0 && !target.ReplacingDeleted && siblings.SavedTitles.Contains(target.Dto.Title!))) continue;
+            if (target.Dto.Id > 0 && state.Result.ImportedMenus.Any(x => x.Id == target.Dto.Id && !x.IsAlias))
+            {
+                // 隱藏頁的上層是這次已匯入的選單：上層不重複儲存，但底下的隱藏頁要繼續建。
+                if (state.HiddenByDefault && link.Children.Count > 0)
+                    await CreateChildrenAsync(link.Children, state, target.Dto.Id, rootId ?? target.Dto.Id);
+                continue;
+            }
             var id = await SaveAsync(target.Dto, state, link, target.HasSource, target.Persist);
             if (id.HasValue) siblings.SavedTitles.Add(target.Dto.Title!);
             if (id.HasValue && link.Children.Count > 0)
@@ -565,6 +621,8 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         var sections = new Dictionary<string, IReadOnlyList<SiteMenuLink>>(StringComparer.Ordinal);
         var categories = new Dictionary<string, IReadOnlyList<SiteMenuLink>>(StringComparer.Ordinal);
         var explored = new HashSet<string>(StringComparer.Ordinal);
+        // 列表上的單篇內容會建成文章（IsListedArticle），確認畫面不當選單列出。
+        var listedArticles = new Dictionary<string, SiteListedArticle>(StringComparer.Ordinal);
         var scratch = new SiteLayoutResult();
         await using (var renderer = new SiteCrawlRenderSession(browsers, host, scratch, logger))
         {
@@ -588,7 +646,12 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             }
         }
         foreach (var error in scratch.Errors) addError(error);
-        return new SitePageExtras(sections, categories);
+        var menuSections = sections
+            .Select(pair => (pair.Key, Links: pair.Value.Where(link =>
+                !listedArticles.ContainsKey(SiteLayoutScanner.PageKey(link.Url!))).ToList()))
+            .Where(pair => pair.Links.Count > 0)
+            .ToDictionary(pair => pair.Key, pair => (IReadOnlyList<SiteMenuLink>)pair.Links, StringComparer.Ordinal);
+        return new SitePageExtras(menuSections, categories, listedArticles);
 
         async Task AddCategoriesAsync(Uri url, (Uri Url, HtmlDocument Document) page, SiteCrawlRenderSession renderer)
         {
@@ -628,9 +691,14 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             foreach (var item in items)
             {
                 if (!explored.Add(SiteLayoutScanner.PageKey(item.Url))) continue;
-                if (await ReadPageAsync(item.Url, renderer) is not { } target
-                    || SiteArticleDetector.ReadList(target.Document, target.Url, host) == null
-                    || SiteArticleDetector.PageName(target.Document) is not { } title || string.IsNullOrWhiteSpace(title))
+                if (await ReadPageAsync(item.Url, renderer) is not { } target) continue;
+                if (SiteArticleDetector.ReadList(target.Document, target.Url, host) == null)
+                {
+                    if (!SiteArticleImporter.HasEmptyList(target.Document.DocumentNode))
+                        listedArticles.TryAdd(SiteLayoutScanner.PageKey(item.Url), new SiteListedArticle(item.Url, pageUrl));
+                    continue;
+                }
+                if (SiteArticleDetector.PageName(target.Document) is not { } title || string.IsNullOrWhiteSpace(title))
                     continue;
                 var grandChildren = await ReadCategoriesAsync(target.Url, target.Document, renderer, depth + 1);
                 children.Add(new SiteMenuLink(title.Trim(), item.Url, false, grandChildren, IsCategory: true));
@@ -743,7 +811,8 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             // 內容空白時前台主選單連結是 #，和結構頁面一樣點不進去。
             dto.PageType = PageTypeEnum.一般頁面;
             dto.LinkUrl = external ? sameAsMenu ?? url!.AbsoluteUri : null;
-            dto.Target = external && sameAsMenu == null && link.OpensNewTab;
+            // 連到外站一律開新分頁（使用者 2026-12-08 決定）。
+            dto.Target = external && sameAsMenu == null;
             if (external && existing == null) dto.RouterName = "";
         }
         // 隱藏選單（含主選單沒有、另建的首頁）第一次建立時關閉；重新匯入時保留使用者後來的設定。
@@ -752,7 +821,8 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         dto.ShowToMenu = true;
         // 子分類（舊站分類頁的子分類列表）：前台選單目錄只列 Visible 的子選單，所以要開啟，但不顯示於主選單（舊站主選單也沒有）。
         // 已經是「不顯示於主選單」的表示之前就這樣匯入過，保留使用者後來對 Visible 的設定。
-        if (link.IsCategory)
+        // 左欄子頁同樣處理。
+        if (link.IsCategory || link.IsSection)
         {
             dto.Visible = existing is { ShowToMenu: false } ? existing.Visible : true;
             dto.ShowToMenu = false;
@@ -797,7 +867,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             if (updated ? !response.Success : !long.TryParse(response.Message, out id) || id <= 0)
             {
                 logger.LogWarning("Site crawl menu save failed: {Reason}", response.Error);
-                state.Result.AddErrorAt(link.Url, link.Title, $"選單「{dto.Title}」儲存失敗，請查看匯入異常。", response.Error);
+                state.Result.AddErrorAt(link.Url, link.Title, $"選單「{dto.Title}」儲存失敗，請查看匯入紀錄。", response.Error);
                 return null;
             }
             if (!response.Success)
@@ -811,6 +881,8 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         if (source != null && !updated)
             await state.Result.RecordImportTargetAsync(state.Result.ImportState?.MenuKey(source) ?? "Menu|" + SiteLayoutScanner.PageKey(source),
                 id, source, link.Title, true, dto.Title);
+        if (source != null && !updated && state.Result.ImportState is { } imports)
+            imports.RecordParent(imports.MenuKey(source), id, dto.FK_TopNodeId);
         state.Result.ImportedMenus.Add(new ImportedSiteMenu(id, dto.FK_TopNodeId, dto.Title!, link.Title,
             source?.AbsoluteUri, dto.RouterName ?? "", dto.PageType));
         if (!updated)

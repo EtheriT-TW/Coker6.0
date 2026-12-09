@@ -1,3 +1,29 @@
+## 2026-12-09 LINE Pay V4 與全流程觀測
+
+LinePayAppService 全部七處呼叫切換 V4（付款請求、前台與後台確認、取消授權、狀態查詢、退款、明細），前台 Request／Confirm／Cancel、後台操作及取消訂單接續 Check／Refund 均經共用 LinePayApiClient 與追蹤邊界。使用每個 HttpRequestMessage 獨立標頭、UUID 與實際 JSON／query 計算 HMAC，不再改共用 DefaultRequestHeaders；維持現有 Sandbox／正式主機設定。未新增未使用的 capture／regKey 扣款業務。
+
+Request／Confirm／Package／Products DTO 的金額、費用、數量、單價改為 JSON 數值，CustomDtoMapper 同步維護。Confirm 與付款明細 DTO 接收 paymentProvider；TSP／EPI 保存於每次 API 回應紀錄，不新增訂單欄位。交易與退款編號仍用字串。全額退款省略 refundAmount；Void 不再建立付款商品資料，避免無故增加 RepayTimes；取消回呼改用已匹配本站訂單的內部 ID，避免帶日期／重付尾碼的外部 orderId 解析失敗。空退款明細不再索引例外；未知錯誤碼保留文字，不 int.Parse。已付款再次確認不重送 Confirm 或再次寄信，但未新增跨程序並行鎖，不能宣稱同時回呼已完全序列化。
+
+LinePayDiagnostics 沿既有 AuditLogs 保存 ServiceName=LinePay、MethodName=入口、CustomData=追蹤編號，Parameters 包含站台／內部訂單／外部訂單／交易編號，ReturnValue 包含事件／階段、金流結果、清算單位及安全細節。API 記錄方法／路徑／主機、金額幣別、HTTP 狀態、耗時、returnCode、遮蔽後 returnMessage；另外記錄流程開始／完成、回呼、訂單狀態更新、寄信結果與本地例外型別及堆疊。追蹤編號在每個獨立入口產生，取消訂單內部接續步驟共用；不同入口以訂單／交易編號關聯。無回呼就沒有回呼紀錄，不能宣稱可取得 LINE Pay 畫面上所有錯誤。
+
+紀錄使用獨立 DbContext，不能提交呼叫端尚未儲存的訂單；不記原始封包、HTTP 標頭、金鑰、簽章、付款 URL／Token、regKey、商品或客戶個資及例外訊息。外部文字有長度與遮蔽處理。稽核保存失敗只向既有 ILogger 寫入安全摘要，不讓 Log 故障改變金流結果；主機是否持久保存 ILogger 仍由部署設定決定。沿既有稽核頁權限及站台隔離查看，未另開對外讀取 API 或畫面。
+
+明確 API 拒絕與逾時／HTTP／無效 JSON／缺回傳碼的未知結果分開；未知結果不自動重送，不因網路失敗直接將付款標成失敗，人工先查狀態再決定後續。金流成功後本地更新／寄信失敗保留成功回應與失敗階段供追查。沒有新增補償扣退費或自動重試。
+
+新增 OrderManagement.Index.linepay-v4-contracts，綁 sandbox/linepay-v4 與 BackofficeSandboxLinePayChecks：在既有獨立 InMemory 容器內使用正式 Mapper／DTO／ApiClient／Diagnostics，加不連外的 HttpMessageHandler；斷言所有已使用端點的簽章與 query、數值、空 Void／全額退款、19 位交易編號、EPI／TSP 解析、原始拒絕原因、HTTP／逾時／格式異常未知且僅送一次、敏感資訊不記錄、稽核獨立儲存不提交業務變更與稽核保存故障不改付款結果。此 executor 依既有訂單頁功能範圍篩選，不建立客戶交易、不連網、不寄信。尚未執行，不能當作 LINE Pay、SQL 或瀏覽器通過。
+
+維護原 OrderManagement.Index.payment 人工規格及來源，補各入口、跨站／權限、取消訂單、重複回呼、未知結果、日誌權限與敏感資訊、本地故障和舊 V3 交易後續操作。未綁 executor 的外部人工規格仍只保留內部，不列自動通過數。Online Sandbox 固定回傳 TSP；假回應 EPI 解析斷言不等於真實 EPI 交易已驗證。
+
+本輪僅修改上述 Application 共用來源、六份 LINE Pay DTO、Mapper、Diagnostics 執行器／清單及本文件，並做靜態閱讀、直接引用、JSON／唯一 ID／executor 與 diff 檢查。沒有執行 build、test、restore、bundle、Migration、實際 HTTP 或資料庫寫入；不需要 Migration 或 bundle。工作區同時存在的 GrapesJS／產物變更不是本輪修改，保留不動。
+
+請在 Visual Studio 手動編譯並重啟 MVC 與 Public，或在 Repository 根目錄手動執行：
+
+- dotnet build src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj
+- dotnet build src/EtheriT.Coker.Web.Public/EtheriT.Coker.Web.Public.csproj
+
+兩條命令會編譯共用相依、可能自動還原套件並寫入 bin／obj，可能較久、時間依環境，本次未執行。編譯後在適用站台的後台功能檢測執行「LINE Pay 付款與錯誤紀錄」，再由使用者依原 payment 規格在隔離金流沙盒手動驗收。檢查既有稽核紀錄中 ServiceName=LinePay，以 CustomData 追蹤編號或 Parameters 的訂單／交易編號關聯事件，核對成功／失敗原因及遮蔽；不以人工執行真實金流檢測作為本輪已驗證結果。
+
+
 ## 2026-12-08 商品工作 EF 設定編譯引用修正
 
 Add-Migration前置編譯出現多筆找不到AssistantProductOperations與CancellationToken成員的錯誤。唯讀核對目前CokerDbContext來源已有DbSet，但現有EF參考組件仍為12/7且確實沒有get_AssistantProductOperations；Core已更新。追查新AssistantProductOperationConfiguration發現User實際宣告在EtheriT.Coker.Web.Core.Models（儘管檔案放Core/Models），新設定只有Core.Models引用，缺少正確User namespace；原AssistantChatConversationConfiguration已有兩個引用。補上相同namespace，保留原DbSet及資料表／外鍵設計，不用替代資料儲存或變更Migration。

@@ -5,7 +5,7 @@ namespace EtheriT.Coker.Application.Shared.Dto.ThirdParty.LinePayDto
 {
     public class LinePayRequestBodyDto
     {
-        public string amount { get; set; }
+        public int amount { get; set; }
         public string currency { get; set; }
         public string orderId { get; set; }
         public List<LinePayPackageDto> packages { get; set; }

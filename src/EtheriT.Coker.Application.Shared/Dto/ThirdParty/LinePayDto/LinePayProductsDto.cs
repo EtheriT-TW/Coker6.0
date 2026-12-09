@@ -5,7 +5,7 @@
         public string id { get; set; }
         public string name { get; set; }
         public string imageUrl { get; set; }
-        public string quantity { get; set; }
-        public string price { get; set; }
+        public int quantity { get; set; }
+        public int price { get; set; }
     }
 }

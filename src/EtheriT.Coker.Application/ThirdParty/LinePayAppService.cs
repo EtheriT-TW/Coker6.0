@@ -14,9 +14,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Newtonsoft.Json;
-using System.Security.Cryptography;
-using System.Text;
+using Microsoft.Extensions.Logging;
 using static EtheriT.Coker.Application.Shared.Dto.ThirdParty.LinePayDto.LinePayRequestBodyDto;
 
 namespace EtheriT.Coker.Application.ThirdParty
@@ -30,6 +28,8 @@ namespace EtheriT.Coker.Application.ThirdParty
         private readonly IOrderAppService orderAppService;
         private readonly IHttpContextAccessor _httpContextAccessor;
         private readonly IMapper mapper;
+        private readonly LinePayDiagnostics diagnostics;
+        private readonly LinePayApiClient api;
         public LinePayAppService(
             IHttpClientFactory httpClientFactory,
             CokerDbContext db,
@@ -37,7 +37,9 @@ namespace EtheriT.Coker.Application.ThirdParty
             IConfiguration configuration,
             IOrderAppService orderAppService,
             IMapper mapper,
-            IHttpContextAccessor httpContextAccessor
+            IHttpContextAccessor httpContextAccessor,
+            DbContextOptions<CokerDbContext> dbOptions,
+            ILogger<LinePayAppService> logger
         )
         {
             ThirdPartyClient_Line = httpClientFactory.CreateClient("ThirdPartyClient_Line");
@@ -47,11 +49,33 @@ namespace EtheriT.Coker.Application.ThirdParty
             this.orderAppService = orderAppService;
             this.mapper = mapper;
             this._httpContextAccessor = httpContextAccessor;
+            diagnostics = new LinePayDiagnostics(dbOptions, logger);
+            api = new LinePayApiClient(ThirdPartyClient_Line, diagnostics.WriteAsync);
         }
-        public async Task<ResponseMessageDto> LinePayRequest(long ohid)
+        public Task<ResponseMessageDto> LinePayRequest(long ohid) =>
+            ObserveAsync("Request", ohid, null, null, flow => LinePayRequestCore(ohid, flow));
+        public Task<IActionResult> LinePayConfirm(string transactionId, string orderId) =>
+            ObserveCallbackAsync("ConfirmCallback", transactionId, orderId, flow => LinePayConfirmCore(transactionId, orderId, flow));
+        public Task<ResponseMessageDto> LinePayConfirm(long ohid) =>
+            ObserveAsync("ManualConfirm", ohid, null, null, flow => LinePayConfirmCore(ohid, flow));
+        public Task<IActionResult> LinePayCancel(string transactionId, string orderId) =>
+            ObserveCallbackAsync("CancelCallback", transactionId, orderId, flow => LinePayCancelCore(transactionId, orderId, flow));
+        public Task<ResponseMessageDto> LinePayVoid(long ohid) =>
+            ObserveAsync("Void", ohid, null, null, flow => LinePayVoidCore(ohid, flow));
+        public Task<ResponseMessageDto> LinePayCheckPaymentStatus(long ohid) =>
+            ObserveAsync("Check", ohid, null, null, flow => LinePayCheckPaymentStatusCore(ohid, flow));
+        public Task<ResponseMessageDto> LinePayRefund(long ohid, int? refund) =>
+            ObserveAsync("Refund", ohid, null, null, flow => LinePayRefundCore(ohid, refund, flow));
+        public Task<ResponseMessageDto> LinePayRefundState(long ohid) =>
+            ObserveAsync("PaymentDetails", ohid, null, null, flow => LinePayRefundStateCore(ohid, flow));
+        public Task<ResponseMessageDto> LinePayPayCancelOrder(long ohid) =>
+            ObserveAsync("CancelOrder", ohid, null, null, flow => LinePayPayCancelOrderCore(ohid, flow));
+
+        private async Task<ResponseMessageDto> LinePayRequestCore(long ohid, LinePayOperation flow)
         {
             ResponseMessageDto response = new ResponseMessageDto();
-            var ohdata = await db.Order_Headers.Where(e => e.Id == ohid).FirstOrDefaultAsync();
+            var ohdata = await db.Order_Headers.Where(e => e.Id == ohid && e.FK_WebsiteId == flow.SiteId).FirstOrDefaultAsync();
+            BindOrder(flow, ohdata);
             try
             {
                 if (ohdata != null)
@@ -60,68 +84,72 @@ namespace EtheriT.Coker.Application.ThirdParty
 
                     if (RequestBody != null)
                     {
-                        var RequestUri = "/v3/payments/request";
-                        var RequestBodyStr = JsonConvert.SerializeObject(RequestBody);
-                        response = await LinePayDefaultRequestHeaders(RequestUri, RequestBodyStr);
+                        flow.MerchantOrderId = RequestBody.orderId;
+                        var RequestUri = "/v4/payments/request";
+                        var linePayResponse = await SendAsync<LinePayRequestResponseDto>(flow, HttpMethod.Post, RequestUri, RequestBody);
 
-                        if (response.Success)
+                        if (linePayResponse.ReturnCode == "0000")
                         {
-                            var RequestContent = new StringContent(RequestBodyStr, Encoding.UTF8, "application/json");
-                            var PostResponse = await ThirdPartyClient_Line.PostAsync(RequestUri, RequestContent);
-                            PostResponse.EnsureSuccessStatusCode();
-                            var jsonResponse = await PostResponse.Content.ReadAsStringAsync();
-                            var linePayResponse = JsonConvert.DeserializeObject<LinePayRequestResponseDto>(jsonResponse);
-
-                            if (linePayResponse.ReturnCode == "0000")
-                            {
-                                response.Success = true;
-                                response.Message = linePayResponse.Info.PaymentUrl.Web;
-                                ohdata.TransactionId = linePayResponse.Info.TransactionId;
-                                if (ohdata.RepayTimes != null) ohdata.RepayDate = DateTime.Now;
-                                ohdata.State = OrderStatusEnum.待確認;
-                                db.SaveChanges();
-                            }
-                            else
-                            {
-                                response.Success = false;
-                                response.Error = linePayResponse.ReturnCode;
-                                response.Message = $"{(LinePayErrorCodeEnum)int.Parse(linePayResponse.ReturnCode)}({linePayResponse.ReturnMessage})";
-                            }
+                            response.Success = true;
+                            response.Message = linePayResponse.Info.PaymentUrl.Web;
+                            ohdata.TransactionId = linePayResponse.Info.TransactionId;
+                            if (ohdata.RepayTimes != null) ohdata.RepayDate = DateTime.Now;
+                            ohdata.State = OrderStatusEnum.待確認;
+                            flow.Phase = "SavingOrder";
+                            db.SaveChanges();
+                            flow.Phase = "OrderSaved";
+                        }
+                        else
+                        {
+                            response.Success = false;
+                            response.Error = linePayResponse.ReturnCode;
+                            response.Message = FormatError(linePayResponse);
                         }
                     }
                 }
             }
             catch (HttpRequestException ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 // Http 請求錯誤
                 response.Message = $"Request failed: {ex.Message}";
             }
             catch (Exception ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 // 其他未知錯誤
                 response.Message = $"Other Error: {ex.Message}";
             }
-            if (!response.Success && ohdata != null)
+            if (!response.Success && ohdata != null && flow.ApiOutcome == "Rejected")
             {
-                var temp_response = await orderAppService.OrderStateChange(ohdata.Id, (int)OrderStatusEnum.付款失敗);
+                var temp_response = await ChangeOrderStateAsync(flow, ohdata.Id, (int)OrderStatusEnum.付款失敗);
                 if (!temp_response.Success) response.Message += $"&{temp_response.Message}";
             }
             return response;
         }
-        public async Task<IActionResult> LinePayConfirm(string transactionId, string orderId)
+        private async Task<IActionResult> LinePayConfirmCore(string transactionId, string orderId, LinePayOperation flow)
         {
             ResponseMessageDto response = new ResponseMessageDto();
             LinePayConfirmResponseDto linePayResponse = new LinePayConfirmResponseDto();
-            string RequestBodyStr = "";
-            var WebsiteId = configuration.GetValue<long>("WebConfig:SiteId");
+            var WebsiteId = flow.SiteId;
             var Website = await db.Websites.Where(e => e.Id == WebsiteId).FirstOrDefaultAsync();
-            var ohdata = await db.Order_Headers.Where(e => e.TransactionId == transactionId).FirstOrDefaultAsync();
+            var ohdata = await db.Order_Headers.Where(e => e.TransactionId == transactionId && e.FK_WebsiteId == flow.SiteId).FirstOrDefaultAsync();
+            BindOrder(flow, ohdata);
             var ohidstr = "";
             try
             {
                 if (ohdata != null)
                 {
                     ohidstr = $"000000000{ohdata.Id}".Substring(ohdata.Id.ToString().Length);
+                    if (ohdata.State == OrderStatusEnum.已付款)
+                    {
+                        await diagnostics.WriteAsync(flow, "AlreadyPaid");
+                        return new LocalRedirectResult($"/{Website.OrgName}/ShoppingCar?{ohidstr}");
+                    }
                     var paymentResult = await orderAppService.GetForPaymentAsync(ohdata.Id);
                     if (!paymentResult.Success)
                         throw new Exception(paymentResult.Message ?? "取得付款資料失敗");
@@ -130,67 +158,65 @@ namespace EtheriT.Coker.Application.ThirdParty
                     if (payData == null)
                         throw new Exception("付款資料格式錯誤");
 
-                    var RequestUri = $"/v3/payments/{transactionId}/confirm";
+                    var RequestUri = $"/v4/payments/{transactionId}/confirm";
                     LinePayConfirmRequestDto RequestBody = new LinePayConfirmRequestDto()
                     {
-                        amount = payData.PayableAmount.ToString(),
+                        amount = payData.PayableAmount,
                         currency = "TWD",
                     };
-                    RequestBodyStr = JsonConvert.SerializeObject(RequestBody);
-                    response = await LinePayDefaultRequestHeaders(RequestUri, RequestBodyStr);
+                    linePayResponse = await SendAsync<LinePayConfirmResponseDto>(flow, HttpMethod.Post, RequestUri, RequestBody);
 
-                    if (response.Success)
+                    if (linePayResponse.ReturnCode == "0000")
                     {
-                        var RequestContent = new StringContent(RequestBodyStr, Encoding.UTF8, "application/json");
-                        var PostResponse = await ThirdPartyClient_Line.PostAsync(RequestUri, RequestContent);
-                        PostResponse.EnsureSuccessStatusCode();
-                        var jsonResponse = await PostResponse.Content.ReadAsStringAsync();
-                        linePayResponse = JsonConvert.DeserializeObject<LinePayConfirmResponseDto>(jsonResponse);
-                        Console.WriteLine($"-------------錯誤訊息查看-------------");
-                        Console.WriteLine($"LinePay=>LinePayConfirm回傳資料：({linePayResponse.ReturnCode}：{linePayResponse.ReturnCode})");
-
-                        if (linePayResponse.ReturnCode == "0000")
-                        {
-                            ohdata.State = OrderStatusEnum.已付款;
-                            var send_mail = await orderAppService.PaySuccessMailSend(ohdata.Id, DateTime.Now);
-                            db.SaveChanges();
-                        }
-                        else
-                        {
-                            await orderAppService.OrderStateChange(
-                                ohdata.Id,
-                                (int)OrderStatusEnum.付款失敗);
-                        }
+                        ohdata.State = OrderStatusEnum.已付款;
+                        flow.Phase = "SendingPaymentMail";
+                        var send_mail = await orderAppService.PaySuccessMailSend(ohdata.Id, DateTime.Now);
+                        await diagnostics.WriteAsync(flow, "PaymentMailResult", new { send_mail.Success }, !send_mail.Success);
+                        flow.Phase = "SavingOrder";
+                        db.SaveChanges();
+                        flow.Phase = "OrderSaved";
+                    }
+                    else
+                    {
+                        response.Success = false;
+                        await ChangeOrderStateAsync(flow,
+                            ohdata.Id,
+                            (int)OrderStatusEnum.付款失敗);
                     }
                 }
             }
             catch (HttpRequestException ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
                 // Http 請求錯誤
-                Console.WriteLine($"-------------錯誤訊息查看-------------");
-                Console.WriteLine($"LinePay=>LinePayConfirm回傳資料：Request failed: {ex.Message}");
             }
             catch (Exception ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
                 // 其他未知錯誤
-                Console.WriteLine($"-------------錯誤訊息查看-------------");
-                Console.WriteLine($"LinePay=>LinePayConfirm回傳資料：Other Error: {ex.Message}");
             }
             return new LocalRedirectResult($"/{Website.OrgName}/ShoppingCar?{ohidstr}");
         }
-        public async Task<ResponseMessageDto> LinePayConfirm(long ohid)
+        private async Task<ResponseMessageDto> LinePayConfirmCore(long ohid, LinePayOperation flow)
         {
             ResponseMessageDto response = new ResponseMessageDto();
             LinePayConfirmResponseDto linePayResponse = new LinePayConfirmResponseDto();
-            string RequestBodyStr = "";
-            var WebsiteId = configuration.GetValue<long>("WebConfig:SiteId");
+            var WebsiteId = flow.SiteId;
             var Website = await db.Websites.Where(e => e.Id == WebsiteId).FirstOrDefaultAsync();
             try
             {
-                var ohdata = await db.Order_Headers.Where(e => e.Id == ohid).FirstOrDefaultAsync();
+                var ohdata = await db.Order_Headers.Where(e => e.Id == ohid && e.FK_WebsiteId == flow.SiteId).FirstOrDefaultAsync();
+                BindOrder(flow, ohdata);
 
                 if (ohdata != null)
                 {
+                    if (ohdata.State == OrderStatusEnum.已付款)
+                    {
+                        await diagnostics.WriteAsync(flow, "AlreadyPaid");
+                        return new ResponseMessageDto { Success = true, Message = "訂單已付款。" };
+                    }
                     var paymentResult = await orderAppService.GetForPaymentAsync(ohdata.Id);
                     if (!paymentResult.Success)
                         throw new Exception(paymentResult.Message ?? "取得付款資料失敗");
@@ -199,135 +225,132 @@ namespace EtheriT.Coker.Application.ThirdParty
                     if (payData == null)
                         throw new Exception("付款資料格式錯誤");
 
-                    var RequestUri = $"/v3/payments/{ohdata.TransactionId}/confirm";
+                    var RequestUri = $"/v4/payments/{ohdata.TransactionId}/confirm";
                     LinePayConfirmRequestDto RequestBody = new LinePayConfirmRequestDto()
                     {
-                        amount = payData.PayableAmount.ToString(),
+                        amount = payData.PayableAmount,
                         currency = "TWD",
                     };
-                    RequestBodyStr = JsonConvert.SerializeObject(RequestBody);
-                    response = await LinePayDefaultRequestHeaders(RequestUri, RequestBodyStr);
+                    response = new ResponseMessageDto();
+                    linePayResponse = await SendAsync<LinePayConfirmResponseDto>(flow, HttpMethod.Post, RequestUri, RequestBody);
 
-                    if (response.Success)
+                    if (linePayResponse.ReturnCode == "0000")
                     {
-                        response = new ResponseMessageDto();
-                        var RequestContent = new StringContent(RequestBodyStr, Encoding.UTF8, "application/json");
-                        var PostResponse = await ThirdPartyClient_Line.PostAsync(RequestUri, RequestContent);
-                        PostResponse.EnsureSuccessStatusCode();
-                        var jsonResponse = await PostResponse.Content.ReadAsStringAsync();
-                        linePayResponse = JsonConvert.DeserializeObject<LinePayConfirmResponseDto>(jsonResponse);
+                        ohdata.State = OrderStatusEnum.已付款;
+                        flow.Phase = "SavingOrder";
+                        db.SaveChanges();
+                        flow.Phase = "OrderSaved";
+                        response.Success = true;
+                    }
+                    else
+                    {
+                        var stateResponse = await ChangeOrderStateAsync(flow,
+                            ohdata.Id,
+                            (int)OrderStatusEnum.付款失敗);
+                        if (!stateResponse.Success)
+                            throw new Exception(stateResponse.Message ?? stateResponse.Error ?? "訂單付款失敗狀態更新失敗。");
 
-                        if (linePayResponse.ReturnCode == "0000")
-                        {
-                            ohdata.State = OrderStatusEnum.已付款;
-                            db.SaveChanges();
-                            response.Success = true;
-                        }
-                        else
-                        {
-                            var stateResponse = await orderAppService.OrderStateChange(
-                                ohdata.Id,
-                                (int)OrderStatusEnum.付款失敗);
-                            if (!stateResponse.Success)
-                                throw new Exception(stateResponse.Message ?? stateResponse.Error ?? "訂單付款失敗狀態更新失敗。");
-
-                            response.Error = linePayResponse.ReturnCode;
-                            response.Message = $"{(LinePayErrorCodeEnum)int.Parse(linePayResponse.ReturnCode)}({linePayResponse.ReturnMessage})";
-                        }
+                        response.Error = linePayResponse.ReturnCode;
+                        response.Message = FormatError(linePayResponse);
                     }
                 }
             }
             catch (HttpRequestException ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 response.Error = "Http Request Error";
                 response.Message = ex.Message;
             }
             catch (Exception ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 response.Error = "Other Error";
                 response.Message = ex.Message;
             }
             return response;
         }
-        public async Task<IActionResult> LinePayCancel(string transactionId, string orderId)
+        private async Task<IActionResult> LinePayCancelCore(string transactionId, string orderId, LinePayOperation flow)
         {
-            var WebsiteId = configuration.GetValue<long>("WebConfig:SiteId");
+            var WebsiteId = flow.SiteId;
             var Website = await db.Websites.Where(e => e.Id == WebsiteId).FirstOrDefaultAsync();
-            var ohdata = await db.Order_Headers.Where(e => e.TransactionId == transactionId).FirstOrDefaultAsync();
+            var ohdata = await db.Order_Headers.Where(e => e.TransactionId == transactionId && e.FK_WebsiteId == flow.SiteId).FirstOrDefaultAsync();
+            BindOrder(flow, ohdata);
             var ohidstr = "";
             try
             {
                 if (ohdata != null)
                 {
                     ohidstr = $"000000000{ohdata.Id}".Substring(ohdata.Id.ToString().Length);
-                    ResponseMessageDto linePayResponse = await LinePayCheckPaymentStatus(int.Parse(orderId));
+                    ResponseMessageDto linePayResponse = await LinePayCheckPaymentStatusCore(ohdata.Id, flow);
                 }
             }
             catch (HttpRequestException ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
                 // Http 請求錯誤
-                Console.WriteLine($"-------------錯誤訊息查看-------------");
-                Console.WriteLine($"LinePay=>LinePayCancel回傳資料：Request failed: {ex.Message}");
             }
             catch (Exception ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
                 // 其他未知錯誤
-                Console.WriteLine($"-------------錯誤訊息查看-------------");
-                Console.WriteLine($"LinePay=>LinePayCancel回傳資料：Other Error: {ex.Message}");
             }
             return new LocalRedirectResult($"/{Website.OrgName}/ShoppingCar?{ohidstr}");
         }
-        public async Task<ResponseMessageDto> LinePayVoid(long ohid)
+        private async Task<ResponseMessageDto> LinePayVoidCore(long ohid, LinePayOperation flow)
         {
             ResponseMessageDto response = new ResponseMessageDto();
             try
             {
-                var ohdata = await db.Order_Headers.Where(e => e.Id == ohid).FirstOrDefaultAsync();
+                var ohdata = await db.Order_Headers.Where(e => e.Id == ohid && e.FK_WebsiteId == flow.SiteId).FirstOrDefaultAsync();
+                BindOrder(flow, ohdata);
 
                 if (ohdata != null && ohdata.State == OrderStatusEnum.待付款)
                 {
-                    LinePayRequestBodyDto RequestBody = await LinePayGetRequestBody(ohdata);
+                    object? RequestBody = null;
 
-                    if (RequestBody != null)
+                    if (!string.IsNullOrWhiteSpace(ohdata.TransactionId))
                     {
-                        var RequestUri = $"/v3/payments/authorizations/{ohdata.TransactionId}/void";
-                        var RequestBodyStr = JsonConvert.SerializeObject(RequestBody);
-                        response = await LinePayDefaultRequestHeaders(RequestUri, RequestBodyStr);
+                        var RequestUri = $"/v4/payments/authorizations/{ohdata.TransactionId}/void";
 
-                        if (response.Success)
+                        response = new ResponseMessageDto();
+                        var linePayResponse = await SendAsync<LinePayResponseDto>(flow, HttpMethod.Post, RequestUri, RequestBody);
+
+                        if (linePayResponse.ReturnCode == "0000")
                         {
-                            response = new ResponseMessageDto();
-                            var RequestContent = new StringContent(RequestBodyStr, Encoding.UTF8, "application/json");
-                            var PostResponse = await ThirdPartyClient_Line.PostAsync(RequestUri, RequestContent);
-                            PostResponse.EnsureSuccessStatusCode();
-                            var jsonResponse = await PostResponse.Content.ReadAsStringAsync();
-                            var linePayResponse = JsonConvert.DeserializeObject<LinePayResponseDto>(jsonResponse);
-
-                            if (linePayResponse.ReturnCode == "0000")
-                            {
-                                response = await orderAppService.OrderStateChange(
-                                    ohdata.Id,
-                                    (int)OrderStatusEnum.已取消);
-                            }
-                            response.Error = linePayResponse.ReturnCode;
-                            response.Message = $"{(LinePayErrorCodeEnum)int.Parse(linePayResponse.ReturnCode)}({linePayResponse.ReturnMessage})";
+                            response = await ChangeOrderStateAsync(flow,
+                                ohdata.Id,
+                                (int)OrderStatusEnum.已取消);
                         }
+                        response.Error = linePayResponse.ReturnCode;
+                        response.Message = FormatError(linePayResponse);
                     }
                 }
             }
             catch (HttpRequestException ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 // Http 請求錯誤
                 response.Message = $"Request failed: {ex.Message}";
             }
             catch (Exception ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 // 其他未知錯誤
                 response.Message = $"Other Error: {ex.Message}";
             }
             return response;
         }
-        public async Task<ResponseMessageDto> LinePayCheckPaymentStatus(long ohid)
+        private async Task<ResponseMessageDto> LinePayCheckPaymentStatusCore(long ohid, LinePayOperation flow)
         {
             ResponseMessageDto response = new ResponseMessageDto();
             LinePayResponseDto linePayResponse = new LinePayResponseDto();
@@ -335,205 +358,199 @@ namespace EtheriT.Coker.Application.ThirdParty
             {
                 if (ohid > 0)
                 {
-                    var ohdata = await db.Order_Headers.Where(e => e.Id == ohid).FirstOrDefaultAsync();
+                    var ohdata = await db.Order_Headers.Where(e => e.Id == ohid && e.FK_WebsiteId == flow.SiteId).FirstOrDefaultAsync();
+                    BindOrder(flow, ohdata);
 
                     if (ohdata != null)
                     {
-                        var RequestUri = $"/v3/payments/requests/{ohdata.TransactionId}/check";
-                        response = await LinePayDefaultRequestHeaders(RequestUri, "");
-
+                        var RequestUri = $"/v4/payments/requests/{ohdata.TransactionId}/check";
+                        response = new ResponseMessageDto();
+                        linePayResponse = await SendAsync<LinePayResponseDto>(flow, HttpMethod.Get, RequestUri);
+                        response.Error = linePayResponse.ReturnCode;
+                        switch (linePayResponse.ReturnCode)
+                        {
+                            case "0000":
+                                response = await ChangeOrderStateAsync(flow,
+                                    ohdata.Id,
+                                    (int)OrderStatusEnum.待確認);
+                                break;
+                            case "0110":
+                                response = await ChangeOrderStateAsync(flow,
+                                    ohdata.Id,
+                                    (int)OrderStatusEnum.待付款);
+                                break;
+                            case "0121":
+                                response = await ChangeOrderStateAsync(flow, ohdata.Id, (int)OrderStatusEnum.已取消);
+                                break;
+                            case "0122":
+                                response = await ChangeOrderStateAsync(flow,
+                                    ohdata.Id,
+                                    (int)OrderStatusEnum.付款失敗);
+                                break;
+                            case "0123":
+                                response = await ChangeOrderStateAsync(flow,
+                                    ohdata.Id,
+                                    (int)OrderStatusEnum.已付款);
+                                break;
+                            default:
+                                response.Success = false;
+                                break;
+                        }
                         if (response.Success)
                         {
-                            response = new ResponseMessageDto();
-                            var GetResponse = await ThirdPartyClient_Line.GetAsync(RequestUri);
-                            GetResponse.EnsureSuccessStatusCode();
-                            var jsonResponse = await GetResponse.Content.ReadAsStringAsync();
-                            linePayResponse = JsonConvert.DeserializeObject<LinePayResponseDto>(jsonResponse);
-                            response.Error = linePayResponse.ReturnCode;
-                            switch (linePayResponse.ReturnCode)
-                            {
-                                case "0000":
-                                    response = await orderAppService.OrderStateChange(
-                                        ohdata.Id,
-                                        (int)OrderStatusEnum.待確認);
-                                    break;
-                                case "0110":
-                                    response = await orderAppService.OrderStateChange(
-                                        ohdata.Id,
-                                        (int)OrderStatusEnum.待付款);
-                                    break;
-                                case "0121":
-                                    response = await orderAppService.OrderStateChange(ohdata.Id, (int)OrderStatusEnum.已取消);
-                                    break;
-                                case "0122":
-                                    response = await orderAppService.OrderStateChange(
-                                        ohdata.Id,
-                                        (int)OrderStatusEnum.付款失敗);
-                                    break;
-                                case "0123":
-                                    response = await orderAppService.OrderStateChange(
-                                        ohdata.Id,
-                                        (int)OrderStatusEnum.已付款);
-                                    break;
-                                default:
-                                    response.Success = false;
-                                    break;
-                            }
-                            if (response.Success)
-                            {
-                                response.Message = $"{(int)ohdata.State},{linePayResponse.ReturnMessage}";
-                            }
-                            else
-                            {
-                                response.Message = linePayResponse.ReturnCode == "1150"
-                                    ? "LINE Pay 查無此交易，請確認交易建立時與目前使用相同的 Sandbox/正式環境及 Channel。"
-                                    : $"{(LinePayErrorCodeEnum)int.Parse(linePayResponse.ReturnCode)}({linePayResponse.ReturnMessage})";
-                            }
+                            response.Message = $"{(int)ohdata.State},{linePayResponse.ReturnMessage}";
+                        }
+                        else
+                        {
+                            response.Message = linePayResponse.ReturnCode == "1150"
+                                ? "LINE Pay 查無此交易，請確認交易建立時與目前使用相同的 Sandbox/正式環境及 Channel。"
+                                : FormatError(linePayResponse);
                         }
                     }
                 }
             }
             catch (HttpRequestException ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 // Http 請求錯誤
                 response.Error = "Request failed";
                 response.Message = $"{0},{ex.Message}";
             }
             catch (Exception ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 response.Error = "Other Error";
                 response.Message = $"{0},{ex.Message}";
             }
             return response;
         }
-        public async Task<ResponseMessageDto> LinePayRefund(long ohid, int? refund)
+        private async Task<ResponseMessageDto> LinePayRefundCore(long ohid, int? refund, LinePayOperation flow)
         {
             ResponseMessageDto response = new ResponseMessageDto();
             try
             {
-                var ohdata = await db.Order_Headers.Where(e => e.Id == ohid).FirstOrDefaultAsync();
+                var ohdata = await db.Order_Headers.Where(e => e.Id == ohid && e.FK_WebsiteId == flow.SiteId).FirstOrDefaultAsync();
+                BindOrder(flow, ohdata);
 
                 if (ohdata != null)
                 {
-                    var RequestBody = new { refundAmount = refund };
+                    var RequestBody = refund.HasValue ? new { refundAmount = refund.Value } : (object)new { };
 
                     if (RequestBody != null)
                     {
-                        var RequestUri = $"/v3/payments/{ohdata.TransactionId}/refund";
-                        var RequestBodyStr = JsonConvert.SerializeObject(RequestBody);
-                        response = await LinePayDefaultRequestHeaders(RequestUri, RequestBodyStr);
+                        var RequestUri = $"/v4/payments/{ohdata.TransactionId}/refund";
+                        response = new ResponseMessageDto();
+                        var linePayResponse = await SendAsync<LinePayRefundResponseDto>(flow, HttpMethod.Post, RequestUri, RequestBody);
 
-                        if (response.Success)
+                        if (linePayResponse.ReturnCode == "0000")
                         {
-                            response = new ResponseMessageDto();
-                            var RequestContent = new StringContent(RequestBodyStr, Encoding.UTF8, "application/json");
-                            var PostResponse = await ThirdPartyClient_Line.PostAsync(RequestUri, RequestContent);
-                            PostResponse.EnsureSuccessStatusCode();
-                            var jsonResponse = await PostResponse.Content.ReadAsStringAsync();
-                            var linePayResponse = JsonConvert.DeserializeObject<LinePayRefundResponseDto>(jsonResponse);
+                            ohdata.refundTransactionId = linePayResponse.info.refundTransactionId;
+                            ohdata.refundTransactionDate = linePayResponse.info.refundTransactionDate != null ? DateTime.Parse(linePayResponse.info.refundTransactionDate).ToLocalTime() : null;
 
-                            if (linePayResponse.ReturnCode == "0000")
-                            {
-                                ohdata.refundTransactionId = linePayResponse.info.refundTransactionId;
-                                ohdata.refundTransactionDate = linePayResponse.info.refundTransactionDate != null ? DateTime.Parse(linePayResponse.info.refundTransactionDate).ToLocalTime() : null;
+                            var stateResponse = await ChangeOrderStateAsync(flow,
+                                ohdata.Id,
+                                (int)OrderStatusEnum.已取消);
+                            if (!stateResponse.Success)
+                                throw new Exception(stateResponse.Message ?? stateResponse.Error ?? "LINE Pay 退款成功，但訂單取消狀態更新失敗。");
 
-                                var stateResponse = await orderAppService.OrderStateChange(
-                                    ohdata.Id,
-                                    (int)OrderStatusEnum.已取消);
-                                if (!stateResponse.Success)
-                                    throw new Exception(stateResponse.Message ?? stateResponse.Error ?? "LINE Pay 退款成功，但訂單取消狀態更新失敗。");
-
-                                response.Success = true;
-                                response.Message = $"Message: {linePayResponse.ReturnMessage}; RefundId: {linePayResponse.info.refundTransactionId}; Date: {linePayResponse.info.refundTransactionDate}";
-                            }
-                            else
-                            {
-                                response.Message = $"{(LinePayErrorCodeEnum)int.Parse(linePayResponse.ReturnCode)}({linePayResponse.ReturnMessage})";
-                            }
-                            response.Error = linePayResponse.ReturnCode;
+                            response.Success = true;
+                            response.Message = $"Message: {linePayResponse.ReturnMessage}; RefundId: {linePayResponse.info.refundTransactionId}; Date: {linePayResponse.info.refundTransactionDate}";
                         }
+                        else
+                        {
+                            response.Message = FormatError(linePayResponse);
+                        }
+                        response.Error = linePayResponse.ReturnCode;
                     }
                 }
             }
             catch (HttpRequestException ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 // Http 請求錯誤
                 response.Message = $"Request failed: {ex.Message}";
             }
             catch (Exception ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 // 其他未知錯誤
                 response.Message = $"Other Error: {ex.Message}";
             }
             return response;
         }
-        public async Task<ResponseMessageDto> LinePayRefundState(long ohid)
+        private async Task<ResponseMessageDto> LinePayRefundStateCore(long ohid, LinePayOperation flow)
         {
             ResponseMessageDto response = new ResponseMessageDto();
             try
             {
-                var RequestUri = $"/v3/payments";
-                var ohdata = await db.Order_Headers.Where(e => e.Id == ohid).FirstOrDefaultAsync();
+                var RequestUri = $"/v4/payments";
+                var ohdata = await db.Order_Headers.Where(e => e.Id == ohid && e.FK_WebsiteId == flow.SiteId).FirstOrDefaultAsync();
+                BindOrder(flow, ohdata);
                 if (ohdata != null)
                 {
                     string queryString = $"transactionId={ohdata.TransactionId}";
-                    response = await LinePayDefaultRequestHeaders(RequestUri, queryString);
-                    RequestUri += $"?{queryString}";
+                    response = new ResponseMessageDto();
+                    var linePayResponse = await SendAsync<LinePayRefundCheckResponseDto>(flow, HttpMethod.Get, RequestUri, queryString: queryString);
 
-                    if (response.Success)
+                    if (linePayResponse.ReturnCode == "0000")
                     {
-                        response = new ResponseMessageDto();
-                        var GetResponse = await ThirdPartyClient_Line.GetAsync(RequestUri);
-                        GetResponse.EnsureSuccessStatusCode();
-                        var jsonResponse = await GetResponse.Content.ReadAsStringAsync();
-                        response.Message = jsonResponse.ToString();
-                        var linePayResponse = JsonConvert.DeserializeObject<LinePayRefundCheckResponseDto>(jsonResponse);
-
-                        if (linePayResponse.ReturnCode == "0000")
+                        if (linePayResponse.info?.FirstOrDefault()?.refundList?.Count > 0)
                         {
-                            if (linePayResponse.info[0].refundList != null)
-                            {
-                                response.Success = true;
-                                response.Message = $"退款編號{linePayResponse.info[0].refundList[0].refundTransactionId}已於{linePayResponse.info[0].refundList[0].refundTransactionDate.ToString("yyyy/MM/dd")}退款，退款金額為{(linePayResponse.info[0].refundList[0].refundAmount * -1).ToString("$#,##0")}";
-                            }
-                            else response.Message = "該筆訂單不存在退款資訊";
+                            response.Success = true;
+                            response.Message = $"退款編號{linePayResponse.info[0].refundList[0].refundTransactionId}已於{linePayResponse.info[0].refundList[0].refundTransactionDate.ToString("yyyy/MM/dd")}退款，退款金額為{(linePayResponse.info[0].refundList[0].refundAmount * -1).ToString("$#,##0")}";
                         }
-                        else response.Message = $"{(LinePayErrorCodeEnum)int.Parse(linePayResponse.ReturnCode)}({linePayResponse.ReturnMessage})";
-                        response.Error = linePayResponse.ReturnCode;
+                        else response.Message = "該筆訂單不存在退款資訊";
                     }
+                    else response.Message = FormatError(linePayResponse);
+                    response.Error = linePayResponse.ReturnCode;
                 }
                 else throw new Exception("查無訂單資訊");
             }
             catch (HttpRequestException ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 // Http 請求錯誤
                 response.Message = $"Request failed: {ex.Message}";
             }
             catch (Exception ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 // 其他未知錯誤
                 response.Message = $"Other Error: {ex.Message}";
             }
             return response;
         }
-        public async Task<ResponseMessageDto> LinePayPayCancelOrder(long ohid)
+        private async Task<ResponseMessageDto> LinePayPayCancelOrderCore(long ohid, LinePayOperation flow)
         {
             ResponseMessageDto response = new ResponseMessageDto();
             try
             {
-                var ohdata = await db.Order_Headers.Where(e => e.Id == ohid).FirstOrDefaultAsync();
+                var ohdata = await db.Order_Headers.Where(e => e.Id == ohid && e.FK_WebsiteId == flow.SiteId).FirstOrDefaultAsync();
+                BindOrder(flow, ohdata);
                 if (ohdata != null)
                 {
                     if (string.IsNullOrWhiteSpace(ohdata.TransactionId))
                     {
-                        response = await orderAppService.OrderStateChange(
+                        response = await ChangeOrderStateAsync(flow,
                             ohdata.Id,
                             (int)OrderStatusEnum.已取消);
                         if (response.Success) response.Message = "訂單已取消。";
                     }
                     else
                     {
-                        ResponseMessageDto temp_response = await LinePayCheckPaymentStatus(ohid);
+                        ResponseMessageDto temp_response = await LinePayCheckPaymentStatusCore(ohid, flow);
                         if (!temp_response.Success)
                             return temp_response;
 
@@ -541,23 +558,23 @@ namespace EtheriT.Coker.Application.ThirdParty
                         switch (ohdata.State)
                         {
                             case OrderStatusEnum.待付款:
-                                response = await orderAppService.OrderStateChange(
+                                response = await ChangeOrderStateAsync(flow,
                                     ohdata.Id,
                                     (int)OrderStatusEnum.已取消);
                                 if (response.Success) response.Message = "訂單已取消。";
                                 break;
                             case OrderStatusEnum.待確認:
-                                response = await orderAppService.OrderStateChange(
+                                response = await ChangeOrderStateAsync(flow,
                                     ohdata.Id,
                                     (int)OrderStatusEnum.已取消);
                                 if (response.Success) response.Message = "訂單已取消。";
                                 break;
                             case OrderStatusEnum.已付款:
-                                response = await LinePayRefund(ohdata.Id, null);
+                                response = await LinePayRefundCore(ohdata.Id, null, flow);
                                 if (response.Success) response.Message = "訂單已取消並送出退款申請。";
                                 break;
                             case OrderStatusEnum.付款失敗:
-                                response = await orderAppService.OrderStateChange(
+                                response = await ChangeOrderStateAsync(flow,
                                     ohdata.Id,
                                     (int)OrderStatusEnum.已取消);
                                 if (response.Success) response.Message = "訂單已取消。";
@@ -572,57 +589,111 @@ namespace EtheriT.Coker.Application.ThirdParty
             }
             catch (Exception ex)
             {
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                response.Success = false;
                 response.Error = "Other Error";
                 response.Message = ex.Message;
             }
             return response;
         }
-        private async Task<ResponseMessageDto> LinePayDefaultRequestHeaders(string RequestUri, string RequestBody)
+        private static string FormatError(LinePayResponseDto result) =>
+            int.TryParse(result.ReturnCode, out var code) && Enum.IsDefined(typeof(LinePayErrorCodeEnum), code)
+                ? $"{(LinePayErrorCodeEnum)code}({result.ReturnMessage})"
+                : $"{result.ReturnCode}({result.ReturnMessage})";
+
+        private void BindOrder(LinePayOperation flow, Order_Header? order)
         {
-            ResponseMessageDto response = new ResponseMessageDto();
+            if (order == null)
+            {
+                flow.FailureReason = "OrderNotFound";
+                throw new InvalidOperationException("查無訂單資訊");
+            }
+            if (order.FK_WebsiteId != flow.SiteId)
+            {
+                flow.FailureReason = "OrderSiteMismatch";
+                throw new InvalidOperationException("訂單不屬於目前站台");
+            }
+            flow.OrderId = order.Id;
+            flow.TransactionId = order.TransactionId;
+        }
+
+        private async Task<ResponseMessageDto> ChangeOrderStateAsync(LinePayOperation flow, long orderId, int state)
+        {
+            flow.Phase = "SavingOrderState";
+            var result = await orderAppService.OrderStateChange(orderId, state);
+            await diagnostics.WriteAsync(flow, "OrderStateResult", new { State = state, result.Success }, !result.Success);
+            flow.Phase = result.Success ? "OrderStateSaved" : "OrderStateFailed";
+            return result;
+        }
+
+        private async Task<T> ObserveAsync<T>(string operation, long? orderId, string? transactionId,
+            string? merchantOrderId, Func<LinePayOperation, Task<T>> action)
+        {
+            var flow = new LinePayOperation { Operation = operation, OrderId = orderId,
+                TransactionId = transactionId, MerchantOrderId = merchantOrderId };
             try
             {
-                var WebsiteId = configuration.GetValue<long>("WebConfig:SiteId") != 0 ? configuration.GetValue<long>("WebConfig:SiteId") : await loginUserData.GetWebsiteId();
-                var thirdPartyKeypairValues = await (from tpkv in db.ThirdPartyKeypairValues
-                                                     join tpk in db.ThirdPartyKeypairs on tpkv.FK_ThirdPartyKeypairId equals tpk.Id
-                                                     join tp in db.ThirdParties on tpk.FK_TPid equals tp.Id
-                                                     where tp.Title == "LINE Pay"
-                                                     where tpkv.FK_WebsiteId == WebsiteId
-                                                     select new KeyValueDto() { Key = tpk.Title, Value = tpkv.Value }).ToListAsync();
-                var ChannelId = "";
-                var ChannelSecretKey = "";
-
-                if (thirdPartyKeypairValues.Any())
+                flow.SiteId = configuration.GetValue<long>("WebConfig:SiteId");
+                if (flow.SiteId == 0) flow.SiteId = await loginUserData.GetWebsiteId();
+                await diagnostics.WriteAsync(flow, "FlowStarted");
+                var result = await action(flow);
+                if (result is ResponseMessageDto response)
                 {
-                    ChannelId = thirdPartyKeypairValues.Find(e => e.Key == "Channel ID").Value;
-                    ChannelSecretKey = thirdPartyKeypairValues.Find(e => e.Key == "Channel Secret Key").Value;
+                    if (flow.ApiOutcome == "Unknown")
+                    {
+                        response.Success = false;
+                        response.Error = "LINE_PAY_RESULT_UNKNOWN";
+                        response.Message = $"交易結果尚未確認，請先查詢付款狀態，勿直接重複付款／退款。追蹤編號：{flow.TraceId}";
+                    }
+                    await diagnostics.WriteAsync(flow, "FlowCompleted", new { response.Success,
+                        Error = LinePayDiagnostics.SafeText(response.Error) }, !response.Success);
                 }
-                if (ChannelId != "" && ChannelSecretKey != "")
+                else
                 {
-                    String Nonce = Guid.NewGuid().ToString("N");
-
-                    ThirdPartyClient_Line.DefaultRequestHeaders.Clear();
-                    ThirdPartyClient_Line.DefaultRequestHeaders.Add("X-LINE-ChannelId", ChannelId);
-                    ThirdPartyClient_Line.DefaultRequestHeaders.Add("X-LINE-Authorization-Nonce", Nonce);
-
-                    String signature = encrypt(ChannelSecretKey, ChannelSecretKey + RequestUri + RequestBody + Nonce);
-                    ThirdPartyClient_Line.DefaultRequestHeaders.Add("X-LINE-Authorization", signature);
-
-                    response.Success = true;
+                    var completed = flow.Phase is not ("ProcessingFailed" or "OrderStateFailed")
+                        && (flow.ApiOutcome is null or "Success" or "Status");
+                    await diagnostics.WriteAsync(flow, "CallbackCompleted", new { Success = completed }, !completed);
                 }
-                else throw new Exception("查無LinePay所需參數");
+                return result;
             }
-            catch (Exception e)
+            catch (Exception ex)
             {
-                response.Error = "LINE Pay 設定錯誤";
-                response.Message = e.Message;
+                await diagnostics.ExceptionAsync(flow, ex);
+                flow.Phase = "ProcessingFailed";
+                if (typeof(T) == typeof(ResponseMessageDto))
+                    return (T)(object)new ResponseMessageDto { Success = false, Error = "LINE Pay 處理失敗",
+                        Message = $"請提供追蹤編號 {flow.TraceId} 聯絡管理人員。" };
+                throw;
             }
-            return response;
         }
+
+        private Task<IActionResult> ObserveCallbackAsync(string operation, string transactionId, string orderId,
+            Func<LinePayOperation, Task<IActionResult>> action) =>
+            ObserveAsync(operation, null, transactionId, orderId, action);
+
+        private async Task<T> SendAsync<T>(LinePayOperation flow, HttpMethod method, string apiPath,
+            object? body = null, string queryString = "") where T : LinePayResponseDto
+        {
+            var keys = await (from value in db.ThirdPartyKeypairValues
+                              join key in db.ThirdPartyKeypairs on value.FK_ThirdPartyKeypairId equals key.Id
+                              join party in db.ThirdParties on key.FK_TPid equals party.Id
+                              where party.Title == "LINE Pay" && value.FK_WebsiteId == flow.SiteId
+                              select new { key.Title, value.Value }).ToListAsync();
+            var channelId = keys.FirstOrDefault(x => x.Title == "Channel ID")?.Value;
+            var secret = keys.FirstOrDefault(x => x.Title == "Channel Secret Key")?.Value;
+            if (string.IsNullOrWhiteSpace(channelId) || string.IsNullOrWhiteSpace(secret))
+            {
+                flow.FailureReason = "MissingChannelCredentials";
+                throw new InvalidOperationException("查無 LINE Pay 所需參數");
+            }
+            return await api.SendAsync<T>(flow, method, apiPath, body, queryString, channelId, secret);
+        }
+
         private async Task<LinePayRequestBodyDto> LinePayGetRequestBody(Order_Header ohdata)
         {
             LinePayRequestBodyDto RequestBody = new LinePayRequestBodyDto();
-            var WebsiteId = configuration.GetValue<long>("WebConfig:SiteId");
+            var WebsiteId = ohdata.FK_WebsiteId;
             var Website = await db.Websites.Where(e => e.Id == WebsiteId).FirstOrDefaultAsync();
 
             try
@@ -703,11 +774,6 @@ namespace EtheriT.Coker.Application.ThirdParty
                        host,
                        out var address)
                    && System.Net.IPAddress.IsLoopback(address);
-        }
-        private string encrypt(string keys, string data)
-        {
-            HMACSHA256 hmac = new HMACSHA256(Encoding.UTF8.GetBytes(keys));
-            return Convert.ToBase64String(hmac.ComputeHash(Encoding.UTF8.GetBytes(data)));
         }
     }
 }

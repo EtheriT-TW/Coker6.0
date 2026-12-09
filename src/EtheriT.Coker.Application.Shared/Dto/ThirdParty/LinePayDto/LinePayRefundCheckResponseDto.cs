@@ -7,6 +7,7 @@ namespace EtheriT.Coker.Application.Shared.Dto.ThirdParty.LinePayDto
         public class InfoDto
         {
             public string transactionId { get; set; }
+            public string? paymentProvider { get; set; }
             public DateTime transactionDate { get; set; }
             public string transactionType { get; set; }
             public string productName { get; set; }

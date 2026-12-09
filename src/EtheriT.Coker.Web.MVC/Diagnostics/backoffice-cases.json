@@ -488,7 +488,14 @@
         "Views/OrderManagement/OrderList.cshtml",
         "Controllers/api/OrderController.cs",
         "wwwroot/js/OrderManagement/OrderList.js",
-        "Diagnostics/BackofficeReadOnlyChecks.cs"
+        "Diagnostics/BackofficeReadOnlyChecks.cs",
+        "Controllers/api/ThirdPartyController.cs",
+        "Diagnostics/BackofficeSandboxLinePayChecks.cs",
+        "Diagnostics/BackofficeSandboxChecks.cs",
+        "../EtheriT.Coker.Application/ThirdParty/LinePayAppService.cs",
+        "../EtheriT.Coker.Application/ThirdParty/LinePayDiagnostics.cs",
+        "../EtheriT.Coker.Web.Public/Controllers/api/ThirdPartyController.cs",
+        "../EtheriT.Coker.Application/CustomDtoMapper.cs"
       ],
       "cases": [
         {
@@ -576,8 +583,8 @@
         {
           "id": "OrderManagement.Index.payment",
           "title": "付款確認、退款及狀態同步",
-          "steps": "以金流沙盒訂單操作付款確認與退款，重查付款狀態。",
-          "expected": "付款與退款狀態符合沙盒結果，重複操作不重複扣退費。",
+          "steps": "僅在已授權的金流沙盒與測試信箱：建立 LINE Pay V4 付款，完成前台 Confirm 回呼及後台手動確認；取消付款（包含重付訂單號尾碼），查詢待認證／已認證／完成／失敗狀態；測試取消授權、全額與部分退款、空退款明細，以及取消訂單接續查詢／退款。使用不同站台及無權限帳號確認既有入口拒絕；模擬重複回呼、逾時、HTTP 非 2xx、金流成功後本地儲存或寄信失敗。由具備既有稽核紀錄權限的人員比對同一追蹤編號。",
+          "expected": "所有實際送出端點為 V4；數值欄位為 JSON number，交易編號維持精確字串。站台使用自己的金鑰，跨站不得處理。已付款再次確認不再次寄信；取消回呼使用已匹配的內部訂單。各階段留下站台、訂單、交易、追蹤編號、HTTP 狀態、耗時、原始錯誤碼與遮蔽後原因，確認與明細包含清算單位。逾時／連線中斷／格式異常保留結果未知，不自動重送或判定付款失敗；先查狀態再由人員決定。金流成功與本地失敗可區分，Log 不含金鑰、簽章、Token、商品或客戶個資。紀錄保存失敗不改變金流結果，改由主機 Log 留下安全摘要。Sandbox Online 固定 TSP，不能宣稱實際 EPI、SQL、並行回呼或瀏覽器通過；舊 V3 交易的 V4 查詢與退款另以商家測試交易驗收。本人工規格未執行、不列自動通過數。",
           "mode": "external"
         },
         {
@@ -600,6 +607,14 @@
           "steps": "修改測試訂單托運單號，連續點擊儲存並重新載入。",
           "expected": "單號正確保存，送出期間禁止重複操作，錯誤時保留可重試狀態。",
           "mode": "isolated"
+        },
+        {
+          "id": "OrderManagement.Index.linepay-v4-contracts",
+          "title": "LINE Pay 付款與錯誤紀錄",
+          "steps": "在獨立記憶體資料庫使用正式 V4 共用呼叫、Mapper、回應 DTO 與稽核寫入器，搭配不連外的假 HTTP 回應，涵蓋付款請求、確認、狀態查詢、取消授權、全額／部分退款與明細；核對簽章、數值、交易編號、清算單位、錯誤回應、逾時與紀錄隔離。環境要求：已編譯部署的後台與記憶體資料庫；不需金流金鑰，不連外、不寄信、不修改客戶資料庫。",
+          "expected": "每次簽章涵蓋實際 V4 路徑及原樣 body/query，請求與回應均有本站追蹤紀錄；V4 DTO 保留精確交易編號與清算單位。取消授權不送商品，全額退款省略退款金額。拒絕與未知分開，逾時／HTTP／無效 JSON／缺錯誤碼不重送；Log 不含敏感封包與例外訊息，獨立紀錄不保存呼叫端尚未提交的業務變更，稽核保存失敗仍保留金流成功。這是隔離規則檢測，不代表真實 LINE Pay、SQL、回呼或瀏覽器通過；尚未執行。 編譯回歸：稽核 Entity 使用完整命名空間別名，避免與 Application.AuditLog 命名空間衝突；Application 與 MVC 均需由使用者重新編譯確認，新型別不得改為複製到 MVC。",
+          "mode": "isolated",
+          "executor": "sandbox/linepay-v4"
         }
       ]
     },

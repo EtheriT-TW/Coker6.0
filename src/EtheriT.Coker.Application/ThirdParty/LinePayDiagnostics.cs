@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using EtheriT.Coker.Application.Shared.Dto.ThirdParty.LinePayDto;
-using EtheriT.Coker.Core.Models;
+using AuditLogEntity = EtheriT.Coker.Core.Models.AuditLog;
 using EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -60,7 +60,7 @@ public sealed class LinePayDiagnostics(DbContextOptions<CokerDbContext> options,
         try
         {
             await using var logDb = new CokerDbContext(options);
-            logDb.AuditLogs.Add(new AuditLog
+            logDb.AuditLogs.Add(new AuditLogEntity
             {
                 ServiceName = "LinePay", MethodName = flow.Operation,
                 FK_WebsiteId = flow.SiteId > 0 ? flow.SiteId : null,

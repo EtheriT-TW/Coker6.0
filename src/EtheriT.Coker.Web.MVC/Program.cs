@@ -394,6 +394,13 @@ builder.Services.AddSingleton<EtheriT.Coker.Web.MVC.Services.Ai.CanvasAiAvailabi
 builder.Services.AddDataProtection();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.WebsiteAiSettingsService>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiObservationService>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantKnowledgeRegistry>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantKnowledgeWorking>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantGapVerification>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantEngine>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantModelTransport>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantProductCreator>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantProductWorkflow>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiModelCatalog>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.WebsiteAiAvailability>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.IAiClient, EtheriT.Coker.Web.MVC.Services.Ai.AiClient>();

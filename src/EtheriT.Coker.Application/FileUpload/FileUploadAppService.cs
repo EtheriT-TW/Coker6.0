@@ -1232,6 +1232,11 @@ namespace EtheriT.Coker.Application
                         }
                     }
                 }
+                using var productVariants = files.Count == 1 &&
+                    (type == (int)FileBindTypeEnum.產品 || type == (int)FileBindTypeEnum.產品規格圖) &&
+                    files[0].ContentType is ("image/png" or "image/jpeg" or "image/webp")
+                        ? ProductImageVariants.Create(files[0]) : null;
+                if (productVariants != null) files = productVariants.Files;
                 List<FileItemDto> items = await SaveImage(files, type, (int)FileBindMoreEnum.壓縮圖片, serno, page, sid, convert);
                 foreach (var item in items)
                 {

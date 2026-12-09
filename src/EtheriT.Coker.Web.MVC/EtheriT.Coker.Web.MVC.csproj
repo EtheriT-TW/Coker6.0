@@ -7,6 +7,22 @@
 	<ItemGroup>
 		<Content Remove="Diagnostics\backoffice-cases.json" />
 		<EmbeddedResource Include="Diagnostics\backoffice-cases.json" LogicalName="Coker.Diagnostics.BackofficeCases.json" />
+        <EmbeddedResource Include="Controllers/**/*.cs;Views/**/*.cshtml;wwwroot/js/**/*.js;Services/**/*.cs;Diagnostics/BackofficeSourceInventory.cs" Exclude="wwwroot/js/**/*.min.js;wwwroot/js/vendor.js;wwwroot/js/devextreme/**;wwwroot/js/Grapes/**;wwwroot/js/Dist/**">
+            <LogicalName>Coker.Workflow.Source.%(Identity)</LogicalName>
+        </EmbeddedResource>
+        <EmbeddedResource Include="../EtheriT.Coker.Application/**/*.cs" Exclude="../EtheriT.Coker.Application/obj/**;../EtheriT.Coker.Application/bin/**">
+            <LogicalName>Coker.Workflow.Source.%(Identity)</LogicalName>
+        </EmbeddedResource>
+        <EmbeddedResource Include="../EtheriT.Coker.Application.Shared/**/*.cs" Exclude="../EtheriT.Coker.Application.Shared/obj/**;../EtheriT.Coker.Application.Shared/bin/**">
+            <LogicalName>Coker.Workflow.Source.%(Identity)</LogicalName>
+        </EmbeddedResource>
+		<EmbeddedResource Include="Diagnostics/BackofficeWorkflowCatalog.cs" LogicalName="Coker.Workflow.Product.analysis" />
+		<EmbeddedResource Include="Views/ProductManagement/ProductList.cshtml" LogicalName="Coker.Workflow.Product.view" />
+		<EmbeddedResource Include="wwwroot/js/ProductManagement/ProductList.js" LogicalName="Coker.Workflow.Product.script" />
+		<EmbeddedResource Include="wwwroot/js/CokerCore/Product.js" LogicalName="Coker.Workflow.Product.client" />
+		<EmbeddedResource Include="Controllers/api/ProductController.cs" LogicalName="Coker.Workflow.Product.api" />
+		<EmbeddedResource Include="../EtheriT.Coker.Application.Shared/Dto/Product/ProdAddUpDto.cs" LogicalName="Coker.Workflow.Product.dto" />
+		<EmbeddedResource Include="../EtheriT.Coker.Application/Product/ProductAppService.cs" LogicalName="Coker.Workflow.Product.service" />
 		<EmbeddedResource Include="Diagnostics\Browser\PublicFeatureObserver.js" LogicalName="Coker.Diagnostics.PublicFeatureObserver.js" />
 		<EmbeddedResource Include="Diagnostics\Browser\PublicFeatureWorkflows.js" LogicalName="Coker.Diagnostics.PublicFeatureWorkflows.js" />
 		<EmbeddedResource Include="Diagnostics\Browser\PublicFeatureLegacy.js" LogicalName="Coker.Diagnostics.PublicFeatureLegacy.js" />

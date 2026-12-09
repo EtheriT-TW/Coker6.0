@@ -1,5 +1,6 @@
 @model EtheriT.Coker.Web.MVC.Diagnostics.BackofficeTestListModel
 @inject EtheriT.Coker.Application.LoginUserData LoginUserData
+@using EtheriT.Coker.Web.MVC.Diagnostics
 <div class="row page-tilte align-items-center">
     <div class="col-md-auto">
         <h1 class="weight-300 h3 title">後台功能測試</h1>
@@ -16,6 +17,20 @@
         頁面操作使用獨立測試資料，不修改目前網站資料；不會執行實際寄送或付款。
         尚未執行的項目不代表通過，也不需要操作人員把每個通過項目再手動重做一次。
     </div>
+    @{
+        var sourceInventory = Model.Pages.Select(page => new { Page = page, Workflow = BackofficeWorkflowCatalog.For(page.Id) }).ToArray();
+    }
+    <details class="card mb-3">
+        <summary class="card-header">來源初始化盤點：目前適用 @sourceInventory.Length 項，主要來源已連結 @sourceInventory.Count(x => x.Workflow?.Linked == true) 項，待補追蹤 @sourceInventory.Count(x => x.Workflow?.Linked != true) 項</summary>
+        <div class="card-body">
+            <p class="text-secondary">目前部署已初始化 @BackofficeSourceInventory.InitializedPages 項功能來源。初始化自動完成，不必先執行功能測試。以下只列目前站台適用功能；來源連結成功不等於操作已測試通過。</p>
+            <div class="table-responsive"><table class="table"><thead><tr><th>功能</th><th>來源盤點</th><th>欄位與規則</th></tr></thead><tbody>
+            @foreach (var item in sourceInventory) {
+                <tr><td>@item.Page.Module / @item.Page.Title</td><td>@(item.Workflow?.Linked == true ? "主要來源已連結" : "待補追蹤")；@(item.Workflow?.SourceCount ?? 0) 份來源</td><td>@(item.Workflow?.Fields.Count ?? 0) 項欄位宣告；@(item.Workflow?.ServerRules.Count ?? 0) 項條件訊息</td></tr>
+            }
+            </tbody></table></div>
+        </div>
+    </details>
     <div class="card mb-3"><div class="card-body">
         <form id="diagnostics-run-form">
             @Html.AntiForgeryToken()

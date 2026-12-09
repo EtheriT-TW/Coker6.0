@@ -3,6 +3,7 @@
 let prodListModalInstance = null;
 let prodModalTagFilter = null;
 let prodModalTagOptionsPromise = null;
+let prodModalBrandFilter = null;
 
 function refreshModalGrid() {
     if (!window.jQuery) return;
@@ -58,6 +59,8 @@ function initModalFilters() {
         }).dxTagBox("instance");
     }
 
+    initModalBrandFilter();
+
     window.jQuery("#ProdModalExcludeUnavailable")
         .off("change.prodModalFilter")
         .on("change.prodModalFilter", refreshModalGrid);
@@ -66,6 +69,7 @@ function initModalFilters() {
         .off("click.prodModalFilter")
         .on("click.prodModalFilter", function () {
             if (prodModalTagFilter) prodModalTagFilter.option("value", []);
+            if (prodModalBrandFilter) prodModalBrandFilter.option("value", null);
             window.jQuery("#ProdModalExcludeUnavailable").prop("checked", false);
             refreshModalGrid();
         });
@@ -93,6 +97,43 @@ function initModalFilters() {
                 }
             });
         });
+}
+
+// 品牌過濾：只有網站商品有綁「品牌」標籤時才顯示，沒設定品牌時維持原本畫面。
+function initModalBrandFilter() {
+    if (prodModalBrandFilter || !document.querySelector("#ProdModalBrandFilter")) return;
+
+    loadModalTagOptions().then(function (tagOptions) {
+        if (prodModalBrandFilter) return;
+
+        const brandItems = (tagOptions || [])
+            .filter(function (item) { return (item.isBrand ?? item.IsBrand) === true; })
+            .map(function (item) {
+                return {
+                    value: String(item.fK_TId ?? item.FK_TId),
+                    text: item.tag_Name ?? item.Tag_Name ?? ""
+                };
+            });
+        if (!brandItems.length) return;
+
+        const items = [
+            { value: "none", text: "未綁定品牌標籤" },
+            { value: "multiple", text: "多個品牌標籤" }
+        ].concat(brandItems);
+
+        window.jQuery("#ProdModal .prod-modal-brand-filter").removeClass("d-none");
+        window.jQuery("#ProdModal .prod-modal-filter-panel").addClass("has-brand");
+
+        prodModalBrandFilter = window.jQuery("#ProdModalBrandFilter").dxSelectBox({
+            dataSource: items,
+            valueExpr: "value",
+            displayExpr: "text",
+            placeholder: "全部品牌",
+            searchEnabled: true,
+            showClearButton: true,
+            onValueChanged: refreshModalGrid
+        }).dxSelectBox("instance");
+    });
 }
 
 function ensureElement(target) {
@@ -398,6 +439,11 @@ const ProdListModalApi = {
         tagIds: function () {
             if (!prodModalTagFilter) return "";
             return (prodModalTagFilter.option("value") || []).join(",");
+        },
+
+        brand: function () {
+            if (!prodModalBrandFilter) return "";
+            return prodModalBrandFilter.option("value") || "";
         },
 
         excludeUnavailable: function () {

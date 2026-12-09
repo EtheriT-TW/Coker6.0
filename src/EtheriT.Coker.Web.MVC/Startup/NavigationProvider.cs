@@ -35,14 +35,8 @@ namespace EtheriT.Coker.Web.MVC.Startup
             this.memoryCache = memoryCache;
             this.permissionStateStore = permissionStateStore;
         }
-        public async Task<Site> getMenus(bool includePlatformDiagnostics = false)
-        {
-            Site site = new Site
-            {
-                Title = await loginUserData.GetWebsiteName(),
-                WebRootLink = await loginUserData.GetWebsiteUrl(),
-                OrgName = await loginUserData.GetWebsiteOrgName(),
-                Jobs = new List<JobMenu> {
+        // Fresh definitions shared by navigation and assistant inventory; contains no user grants.
+        public static List<JobMenu> CreateFeatureDefinitions() => new List<JobMenu> {
                     new JobMenu{
                         PageName="OrderManagement",
                         Title="訂單管理",
@@ -556,17 +550,14 @@ namespace EtheriT.Coker.Web.MVC.Startup
                         Icon="palette",
                         CollapseId="",
                     }
-                }
-            };
-            if (await loginUserData.IsPlatformAdministrator())
-                site.Jobs.Single(j => j.PageName == "AiManagement").jobItemModels!.Insert(0, new JobMenu {
+                };
+
+        public static JobMenu CreateKnowledgeDefinition() => new JobMenu {
                     PageName="AiSystemKnowledge", Title="系統認知", Controller="AiManagement", Action="Knowledge",
                     Icon="hub", CanVisble=true, CanUpdate=true
-                });
-            // Platform diagnostics are not customer-assignable website permissions.
-            if (includePlatformDiagnostics && await loginUserData.IsPlatformAdministrator())
-            {
-                site.Jobs.Add(new JobMenu
+                };
+
+        public static JobMenu CreateDiagnosticsDefinition() => new JobMenu
                 {
                     PageName = "SystemDiagnostics",
                     Title = "系統檢測",
@@ -603,7 +594,23 @@ namespace EtheriT.Coker.Web.MVC.Startup
                             CanVisble = true
                         }
                     }
-                });
+                };
+
+        public async Task<Site> getMenus(bool includePlatformDiagnostics = false)
+        {
+            Site site = new Site
+            {
+                Title = await loginUserData.GetWebsiteName(),
+                WebRootLink = await loginUserData.GetWebsiteUrl(),
+                OrgName = await loginUserData.GetWebsiteOrgName(),
+                Jobs = CreateFeatureDefinitions()
+            };
+            if (await loginUserData.IsPlatformAdministrator())
+                site.Jobs.Single(j => j.PageName == "AiManagement").jobItemModels!.Insert(0, CreateKnowledgeDefinition());
+            // Platform diagnostics are not customer-assignable website permissions.
+            if (includePlatformDiagnostics && await loginUserData.IsPlatformAdministrator())
+            {
+                site.Jobs.Add(CreateDiagnosticsDefinition());
             }
             site.PageTitleMap = BuildPageTitleMap(site.Jobs);
             return site;
@@ -621,9 +628,9 @@ namespace EtheriT.Coker.Web.MVC.Startup
 
             return site;
         }
-        public async Task<Site> BuildDiagnosticsScopeAsync()
+        public async Task<Site> BuildDiagnosticsScopeAsync(bool includePlatformDiagnostics = false)
         {
-            var site = await getMenus();
+            var site = await getMenus(includePlatformDiagnostics);
             await SetWebsite(site);
             // Website feature grants must not override the edition ceiling.
             await SetPower(site);
@@ -654,7 +661,7 @@ namespace EtheriT.Coker.Web.MVC.Startup
 
             SetJobs(site.Jobs, settings, allowOverwriteEnable: true);
         }
-        private static List<string> GetDisabledPageNamesByWebsiteLevel(WebsiteLevelEnum level)
+        internal static List<string> GetDisabledPageNamesByWebsiteLevel(WebsiteLevelEnum level)
         {
             var disabled = new HashSet<string>();
 

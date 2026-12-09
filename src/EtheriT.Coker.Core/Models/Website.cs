@@ -30,6 +30,9 @@ namespace EtheriT.Coker.Core.Models
 		public string? Css { get; set; }
         [StringLength(200)]
         public string? ContactMail { get; set; }
+        // 預設品牌／自有品牌：商品沒有品牌標籤時使用；純代理經銷站留空。
+        [StringLength(100)]
+        public string? DefaultBrandName { get; set; }
         public WebsiteLevelEnum Level { get; set; }
 
         // ── 客戶管理平台（Web.Platform）維護的欄位 ──

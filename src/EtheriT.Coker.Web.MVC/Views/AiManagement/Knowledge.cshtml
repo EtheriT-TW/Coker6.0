@@ -1,22 +1,87 @@
 @using EtheriT.Coker.Web.MVC.Services.Ai
-@model IReadOnlyList<SystemAiFeature>
+@using EtheriT.Coker.Web.MVC.Diagnostics
+@model AssistantRegistryPage
+@{
+    var canUpdate = ViewData["CanReviewKnowledge"] is true;
+    var site = ViewData["WebsiteId"];
+    var own = ViewData["KnowledgeGaps"] as IReadOnlyList<AssistantGapDetail> ?? Array.Empty<AssistantGapDetail>();
+    bool Closed(string status) => status is "resolved" or "human-confirmed" or "verified" or "dismissed";
+    var gaps = own.Where(x => !Closed(x.Status)).GroupBy(x => new { x.FeatureKey, x.Topic }).Select(g => g.First()).ToArray();
+}
 <div class="px-4 pb-4">
     <h1 class="title fw-bold fs-3 mb-3">系統認知</h1>
-    <div class="alert alert-info">平台管理者專用，內容跨站共用。這是共用助理的系統認識，不是某個店家的設定，也不是舊畫布 class 快取。</div>
+    <p>查看 AI 助理已了解的功能、可回答的範圍，以及仍需補充的描述。認知隨部署來源自動更新，不需逐項審核。</p>
+    @if (TempData["KnowledgeMessage"] is string message) { <div class="alert alert-info" role="status">@message</div> }
+    <div class="d-flex flex-wrap gap-3 align-items-center mb-4">
+        <span class="text-secondary">最近整理：@(Model.LastCheckedAtUtc?.AddHours(8).ToString("yyyy/MM/dd HH:mm") ?? "整理中")</span>
+        @if (canUpdate) {
+            <form method="post" action="@Url.Action("RefreshKnowledge", "AiManagement", new { _site = site })">
+                @Html.AntiForgeryToken()<input type="hidden" name="websiteId" value="@site" />
+                <button class="btn btn-outline-primary" type="submit">重新整理認知</button>
+            </form>
+        }
+    </div>
     <section class="card mb-4"><div class="card-body">
-        <h2 class="h5">系統用途</h2><p>@SystemAiKnowledge.Overview</p>
-        <p>目前知識版本：@SystemAiKnowledge.Version。已整理 @Model.Count 個功能概述；其餘功能僅依授權選單辨識入口，詳細規則尚未整理。</p>
-        <p class="text-secondary">功能概述由程式維護，不需訓練模型。後台功能檢測是規格與驗證來源之一，不會自動變成操作工具或知識通過證明。</p>
-        <h2 class="h5">目前助理能做什麼</h2>
-        <p>依本站開放功能與操作者權限說明用途、辨識目前頁面、釐清需求，並整理你提供的文案。可分析本次附上的圖片與文件文字；尚未自動讀取指定商品、文章、訂單或網站素材。</p>
-        <p>尚未接入導頁、商品／規格／文章寫入、畫布執行與發布工具，因此不能宣稱已完成這些操作。詳細欄位規則與實際操作驗證仍待補。</p>
+        <h2 class="h5">對話中發現的認知缺口</h2>
+        <p class="text-secondary">只顯示你在本站的紀錄。系統會自動比對與補查，已有描述涵蓋的項目會移出清單；留下的項目才需要工程師補充描述或改善來源分析。</p>
+        <p class="js-knowledge-empty" hidden="@(gaps.Length != 0)">目前沒有待補的認知缺口。</p>
+        @foreach (var gap in gaps) {
+            <div class="border rounded p-3 mb-2 js-knowledge-gap" data-site="@site" data-key="@gap.Key" data-status="@gap.Status">
+                <strong>@gap.Feature · @gap.Topic</strong>
+                <p class="text-secondary mt-2 js-knowledge-status">@gap.State</p>
+                <p class="js-knowledge-description">@(gap.Status is "queued" or "verifying" ? "系統正在比對最新來源，無需人工確認版本。" : gap.Validation)</p>
+                @if (canUpdate) {
+                    <form class="js-knowledge-actions d-flex gap-2" method="post" action="@Url.Action("UpdateKnowledgeGap", "AiManagement", new { _site = site })">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="websiteId" value="@site" /><input type="hidden" name="key" value="@gap.Key" />
+                        <input type="hidden" name="revision" value="@gap.Token" /><input type="hidden" name="feature" value="@gap.FeatureKey" />
+                        <input type="hidden" name="topic" value="@gap.Topic" /><input type="hidden" name="note" value="@gap.Note" />
+                        <button class="btn btn-outline-primary btn-sm" type="submit" name="command" value="verify">重新比對</button>
+                        <button class="btn btn-outline-secondary btn-sm" type="submit" name="command" value="ignore">排除此項</button>
+                    </form>
+                }
+            </div>
+        }
+        <details class="mt-3 js-knowledge-history" hidden="@(!own.Any(x => Closed(x.Status)))"><summary>已處理紀錄</summary>
+            <div class="js-knowledge-history-items">
+                @foreach (var gap in own.Where(x => Closed(x.Status))) {
+                    <p class="mt-2">@gap.Feature · @gap.Topic<br /><span class="text-secondary">@gap.Validation</span></p>
+                }
+            </div>
+        </details>
     </div></section>
-    <h2 class="h5 mt-4">功能對象與資料關係</h2>
-    @foreach (var feature in Model) {
+    @if (Model.Items.Count == 0) { <p>正在從部署來源建立功能認知。</p> }
+    @foreach (var row in Model.Items.OrderBy(x => x.State.Definition.Name)) {
+        var definition = row.State.Definition;
+        var workflow = BackofficeWorkflowCatalog.For(definition.Key);
+        var missing = row.State.KnowledgeState == "source-missing";
         <section class="card mb-3"><div class="card-body">
-            <h3 class="h6">@feature.Name</h3><p>@feature.Purpose</p><p>@feature.Relationship</p>
-            <span class="badge text-bg-secondary">概述已整理；詳細操作規則與工具待接入</span>
-            <details class="mt-2"><summary>維護依據</summary><p class="small text-secondary">@feature.Source；這是人工維護的功能說明，不代表檢測已執行通過。</p></details>
+            <h2 class="h5">@definition.Name <span class="badge text-bg-secondary">@(missing ? "來源已移除" : workflow?.Linked == true ? "已有操作來源" : definition.Detailed ? "已有功能規則" : "已了解功能用途")</span></h2>
+            @if (missing) { <p>目前部署已找不到此功能來源，助理不再沿用舊描述。</p> }
+            else {
+                <p>@definition.Purpose</p>
+                <h3 class="h6">助理目前可回答</h3>
+                @if (workflow?.Linked == true) {
+                    <p>可依下列來源流程說明操作方式，並引用已辨識的欄位與規則。</p>
+                    <details><summary>查看已了解的流程與規則</summary>
+                        <ol class="mt-2">@foreach (var step in workflow.Steps.Where(x => !x.Contains("請求") && !x.Contains("契約") && !x.Contains("檢測"))) { <li>@step</li> }</ol>
+                        @if (workflow.Fields.Count > 0) {
+                            <ul>@foreach (var field in workflow.Fields) { <li>@field.Label：@(field.Conditional ? "依啟用條件檢查" : field.Required ? "畫面必填" : "未宣告必填")@(field.MaxLength.HasValue ? $"，最多 {field.MaxLength} 字" : "")</li> }</ul>
+                        }
+                        @if (workflow.ServerRules.Count > 0) { <ul>@foreach (var rule in workflow.ServerRules) { <li>@rule</li> }</ul> }
+                    </details>
+                } else if (definition.Detailed) {
+                    <p>@definition.Relationship</p>
+                } else {
+                    <p>可說明功能用途與相關入口；尚無完整操作流程依據，遇到具體欄位或設定問題會補查來源。</p>
+                }
+                @if (workflow?.Linked == true && workflow.DescriptionGaps.Count > 0) {
+                    <details class="mt-2"><summary>目前尚未涵蓋的描述範圍</summary><ul class="mt-2">@foreach (var gap in workflow.DescriptionGaps) { <li>@gap</li> }</ul></details>
+                }
+            }
         </div></section>
     }
 </div>
+@section scripts {
+    <script src="~/js/AiManagement/Knowledge.min.js" asp-append-version="true"></script>
+}

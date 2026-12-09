@@ -8,5 +8,7 @@ namespace EtheriT.Coker.Application.Shared.Dto.Tag
         public string Title { get; set; }
         public string? TagGroupTitle { get; set; }
         public string? SiteNameTitle { get; set; }
+        public bool IsBrand { get; set; }
+        public string? BrandName { get; set; }
     }
 }

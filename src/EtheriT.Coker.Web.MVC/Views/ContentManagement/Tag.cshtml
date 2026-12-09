@@ -62,6 +62,10 @@
                         .Columns(c =>
                         {
                             c.AddFor(e => e.Title).Caption("標籤名稱");
+                            // 品牌：勾選後，貼了這個標籤的商品會以此作為商品品牌（結構化資料、商品頁標題連結、商品列表品牌欄）。
+                            c.AddFor(e => e.IsBrand).Caption("品牌").Width(70);
+                            c.AddFor(e => e.BrandName).Caption("品牌正式名稱").Width(130)
+                                .EditorOptions(new { placeholder = "空白則用標籤名稱", maxLength = 100 });
                             c.Add()
                             .Type(GridCommandColumnType.Buttons)
                             .Buttons(b =>
@@ -187,6 +191,7 @@
             </div>
         </div>
         <div class="text-end my-2 text-danger">※名稱不可以符號開頭</div>
+        <div class="text-end my-2 text-muted small">※勾選「品牌」的標籤代表商品品牌，「品牌正式名稱」可填品牌的正式寫法（例如標籤「MOTUL 魔特機油」填「MOTUL」）。一個商品只能貼一個品牌標籤，貼多個會在商品列表顯示「多個品牌標籤」且不輸出品牌。</div>
     </div>
 </div>
 

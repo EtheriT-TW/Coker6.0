@@ -21,6 +21,7 @@ namespace EtheriT.Coker.Application.Shared.Dto.Webs
         public string? Description { get; set; }
         public string? Contact { get; set; }
         public string? ContactMail { get; set; }
+        public string? DefaultBrandName { get; set; }
         public DateTime? StartDate { get; set; }
         public DateTime? EndDate { get; set; }
         public string? OrgName { get; set; }

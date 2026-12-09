@@ -107,8 +107,17 @@ public static partial class BackofficeSandboxChecks
                 "Expired execution metadata must be hidden before cleanup runs.");
             await Reject(async () => { await store.Get(site, person, expiredIds[0], default); }, 404);
             Require((await store.List(site, person, 1, default)).Items.Length == 1, "Expired history must disappear before physical cleanup.");
+            var oldOperation = new AssistantProductOperation { Id = Guid.NewGuid(), ConversationId = expiredIds[0], WebsiteId = site, UserId = person,
+                Revision = Guid.NewGuid(), State = "completed", ProductId = 123, UpdatedAtUtc = DateTime.UtcNow.AddDays(-3660), CreatedAtUtc = DateTime.UtcNow.AddDays(-3660) };
+            var liveOperation = new AssistantProductOperation { Id = Guid.NewGuid(), ConversationId = activeId, WebsiteId = site, UserId = person,
+                Revision = Guid.NewGuid(), UpdatedAtUtc = DateTime.UtcNow.AddDays(-3660), CreatedAtUtc = DateTime.UtcNow.AddDays(-3660) };
+            db.AssistantProductOperations.AddRange(oldOperation, liveOperation);
+            await db.SaveChangesAsync();
             var job = new AssistantChatRetentionWorking(db, options);
             await job.CleanupExpiredAsync();
+            Require(!await db.AssistantProductOperations.AsNoTracking().AnyAsync(x => x.Id == oldOperation.Id) &&
+                await db.AssistantProductOperations.AsNoTracking().AnyAsync(x => x.Id == liveOperation.Id),
+                "Expired orphan product receipts must be cleaned while live conversation leases retain their operations; business products are never part of this cleanup.");
             Require(await db.AssistantChatConversations.AsNoTracking().CountAsync(x => expiredIds.Contains(x.Id)) == 1,
                 "Cleanup must honor the configured batch limit.");
             await job.CleanupExpiredAsync();

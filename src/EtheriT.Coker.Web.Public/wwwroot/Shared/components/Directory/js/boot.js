@@ -196,6 +196,55 @@
         };
     }
 
+    // 伺服器預先輸出的目錄第一頁（Views/Page/Index.cshtml #coker-catalog-prefill）。
+    // 只在首次載入、且查詢條件仍是預設第一頁時使用一次；之後排序、篩選、換頁照常呼叫 API。
+    let catalogPrefillData = null;
+
+    function isEmptyValue(value) {
+        if (value === null || typeof value === "undefined") return true;
+        if (Array.isArray(value)) return value.length === 0;
+        return String(value).trim() === "" || String(value).trim() === "0";
+    }
+
+    function takeCatalogPrefill($self, option) {
+        const key = $self.attr("data-prefill-key");
+        if (!key) return null;
+
+        // 不論是否符合條件都只給一次機會，避免之後的操作誤用舊資料。
+        $self.removeAttr("data-prefill-key");
+
+        if (catalogPrefillData === null) {
+            catalogPrefillData = {};
+            const script = document.getElementById("coker-catalog-prefill");
+            if (script) {
+                try {
+                    catalogPrefillData = JSON.parse(script.textContent || "{}") || {};
+                } catch (_) {
+                    catalogPrefillData = {};
+                }
+            }
+        }
+
+        const result = catalogPrefillData[key];
+        delete catalogPrefillData[key];
+        if (!result) return null;
+
+        const sortBy = String(option.SearchSortBy || "default").toLowerCase();
+        const isDefaultQuery =
+            String(option.Page) === "1" &&
+            option.ContentSource === "directory" &&
+            sortBy === "default" &&
+            isEmptyValue(option.Type) &&
+            isEmptyValue(option.SearchText) &&
+            isEmptyValue(option.ProductNameFilter) &&
+            isEmptyValue(option.Filters) &&
+            isEmptyValue(option.DirectoryType) &&
+            isEmptyValue(option.Facet) &&
+            !option.FindNearest;
+
+        return isDefaultQuery ? result : null;
+    }
+
     function bindCatalogFilterReload($self, page) {
         $self.off("filter.directory").on("filter.directory", function () {
             $self.removeData("page");
@@ -244,7 +293,12 @@
         $self.data("previousContentSource", $self.attr("data-content-source") || "directory");
         $self.find(".catalog>.template").remove();
 
-        if (w.DirectoryService && typeof w.DirectoryService.getCatalogData === "function") {
+        const prefillResult = takeCatalogPrefill($self, option);
+        if (prefillResult && w.DirectoryRenderer && typeof w.DirectoryRenderer.renderCatalogResult === "function") {
+            const requestId = Number($self.data("directoryRequestId") || 0) + 1;
+            $self.data("directoryRequestId", requestId);
+            w.DirectoryRenderer.renderCatalogResult($self, option, prefillResult, requestId);
+        } else if (w.DirectoryService && typeof w.DirectoryService.getCatalogData === "function") {
             const requestId = Number($self.data("directoryRequestId") || 0) + 1;
             $self.data("directoryRequestId", requestId);
 

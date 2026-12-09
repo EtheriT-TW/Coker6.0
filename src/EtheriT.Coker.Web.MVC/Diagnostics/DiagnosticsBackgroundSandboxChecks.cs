@@ -37,7 +37,36 @@ public static partial class BackofficeSandboxChecks
             && DiagnosticsWork.SelectTargets(0, false, _ => true).Count == 0,
             "Retry selection broadened or lost the authorized target list.");
 
+        var page = new BackofficeTestPage("fixture", "module", "controller", "action", "title", new(),
+            new() { new("case", "check", "steps", "expected", "isolated") { Status = BackofficeTestStatus.Passed } });
+        var failedPage = DiagnosticsBackgroundJob.FailedPage(page, new InvalidOperationException("fixture-private-error"));
+        Require(failedPage.Page.BasicStatus == BackofficeTestStatus.Failed &&
+            failedPage.Page.Cases.All(x => x.Status == BackofficeTestStatus.Skipped) &&
+            failedPage.Errors["fixture"].Contains("fixture-private-error") &&
+            !failedPage.Page.Cases.Any(x => x.ResultMessage!.Contains("fixture-private-error")) &&
+            page.Cases.Single().Status == BackofficeTestStatus.Passed,
+            "Page infrastructure errors must remain internal, preserve the original plan and mark unexecuted checks honestly.");
+        var interrupted = work with { State = "Interrupted", FailureStage = "save-results", FailurePage = "fixture", InternalError = "fixture-private-error" };
+        store.Save(connection, 1, 1, interrupted);
+        Require(store.Load(1, 1)?.InternalError == "fixture-private-error" &&
+            DiagnosticsBackgroundJob.InterruptedMessage("save-results").Contains("保存") &&
+            !DiagnosticsBackgroundJob.InterruptedMessage("save-results").Contains("fixture-private-error"),
+            "Interruption evidence must survive storage without leaking raw errors into the user message.");
+
         var root = box.Services.GetRequiredService<IWebHostEnvironment>().ContentRootPath;
+        var backofficeStore = new BackofficeResultStore(root);
+        await backofficeStore.SaveAsync(91, 92, "snapshot-scope", new[] { page });
+        var snapshotPath = Path.Combine(root, "App_Data", "BackofficeDiagnostics", "91-92.json");
+        await using (var reader = BackofficeResultStore.OpenSnapshot(snapshotPath))
+        {
+            await backofficeStore.SaveAsync(91, 92, "snapshot-scope", new[] { failedPage.Page });
+            var oldSnapshot = await System.Text.Json.JsonSerializer.DeserializeAsync<BackofficeResultStore.Snapshot>(reader);
+            var newSnapshot = await backofficeStore.LoadAsync(91, 92, "snapshot-scope");
+            Require(reader.CanRead && !reader.CanWrite, "Snapshot sharing must permit replacement without granting the reader write access.");
+            Require(oldSnapshot?.Pages[page.Id].BasicStatus == page.BasicStatus &&
+                newSnapshot?.Pages[page.Id].BasicStatus == BackofficeTestStatus.Failed,
+                "Windows ReplaceFile publication must allow an old read handle to retain its snapshot while a new lookup reads the complete replacement.");
+        }
         var publicStore = new PublicResultStore(root);
         var first = new PublicPageResult("first", "https://example.invalid/first", DateTime.UtcNow, new());
         var second = first with { Title = "second", Url = "https://example.invalid/second" };

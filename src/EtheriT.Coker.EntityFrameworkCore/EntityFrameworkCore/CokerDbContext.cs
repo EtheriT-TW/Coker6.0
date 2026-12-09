@@ -27,6 +27,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
     {
         public DbSet<User> Users { get; set; }
         public DbSet<AssistantChatConversation> AssistantChatConversations { get; set; }
+        public DbSet<AssistantProductOperation> AssistantProductOperations { get; set; }
         public DbSet<AiMemoryEntry> AiMemoryEntries { get; set; }
         public DbSet<AiMemoryRevision> AiMemoryRevisions { get; set; }
         public DbSet<FrontUser> FrontUsers { get; set; }
@@ -170,6 +171,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
 
             base.OnModelCreating(modelBuilder);
             modelBuilder.ApplyConfiguration(new AssistantChatConversationConfiguration());
+            modelBuilder.ApplyConfiguration(new AssistantProductOperationConfiguration());
             modelBuilder.ApplyConfiguration(new AiMemoryEntryConfiguration());
             modelBuilder.ApplyConfiguration(new AiMemoryRevisionConfiguration());
             modelBuilder.Entity<FrontUser>(o =>

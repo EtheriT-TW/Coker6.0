@@ -264,7 +264,7 @@
             const $root = this.$root;
             const $content = this.$contentRoot;
 
-            $content.find(selectors.title).text(result.title || '');
+            this.renderTitle($content.find(selectors.title), result.title || '');
             $content.find(selectors.itemNo).text(result.itemNo || '');
 
             const introHtml = (result.introduction || '')
@@ -474,6 +474,39 @@
             }
 
             $sections.removeClass('d-none');
+        }
+
+        // 與 Views/Page/ProductContent/_ProductTitle.cshtml 相同：標題中第一個品牌名稱（不分大小寫）加上品牌標籤搜尋頁連結，
+        // 找不到時在標題前加品牌連結。品牌資料由伺服器放在 h1 的 data-brand-* 屬性。
+        renderTitle($title, title) {
+            const brandName = String($title.attr('data-brand-name') || '').trim();
+            const brandTag = String($title.attr('data-brand-tag') || '').trim();
+            const brandHref = String($title.attr('data-brand-href') || '').trim();
+            if (!brandName || !brandHref) {
+                $title.text(title);
+                return;
+            }
+
+            const lowerTitle = title.toLowerCase();
+            let index = -1;
+            let length = 0;
+            [brandName, brandTag].some(candidate => {
+                if (!candidate) return false;
+                index = lowerTitle.indexOf(candidate.toLowerCase());
+                length = candidate.length;
+                return index >= 0;
+            });
+
+            const $link = $('<a class="pro_brand_link"></a>').attr({ href: brandHref, title: brandName });
+            $title.empty();
+            if (index >= 0) {
+                $link.text(title.substring(index, index + length));
+                $title.append(document.createTextNode(title.substring(0, index)), $link,
+                    document.createTextNode(title.substring(index + length)));
+            } else {
+                $link.text(brandName);
+                $title.append($link, document.createTextNode(' ' + title));
+            }
         }
 
         renderTags() {

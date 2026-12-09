@@ -37,6 +37,7 @@ public static partial class BackofficeSandboxChecks
         ["sandbox/ai-personal-preferences"] = "AiManagement.Personal",
         ["sandbox/assistant-attachments"] = "SystemManagement.AiSettings",
         ["sandbox/assistant-history"] = "SystemManagement.AiSettings",
+        ["sandbox/assistant-engine"] = "AiManagement.Knowledge",
         ["sandbox/company-address"] = "SystemManagement.Index",
         ["sandbox/ai-provider-contracts"] = "SystemManagement.AiSettings",
         ["sandbox/diagnostics-guards"] = "SystemDiagnostics.Backoffice",
@@ -51,6 +52,8 @@ public static partial class BackofficeSandboxChecks
         ["sandbox/recurring-job-initialization"] = "SystemDiagnostics.Backoffice",
         ["sandbox/historical-maintenance"] = "SystemDiagnostics.Backoffice",
         ["sandbox/product-core"] = "ProductManagement.ProductList",
+        ["sandbox/product-workflow"] = "ProductManagement.ProductList",
+        ["sandbox/workflow-inventory"] = "SystemDiagnostics.Backoffice",
         ["sandbox/product-stock"] = "ProductManagement.ProductList",
         ["sandbox/product-prices"] = "ProductManagement.ProductList",
         ["sandbox/product-batch-stock"] = "ProductManagement.ProductList",
@@ -125,6 +128,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/ai-personal-preferences": await AssistantPreferenceContracts(sandbox); break;
             case "sandbox/assistant-attachments": AssistantAttachmentContracts(); break;
             case "sandbox/assistant-history": await AssistantHistoryContracts(sandbox); break;
+            case "sandbox/assistant-engine": await AssistantEngineContracts(sandbox); break;
             case "sandbox/ai-provider-contracts": await AiProviderContracts(sandbox); break;
             case "sandbox/diagnostics-history": await DiagnosticsHistory(sandbox); break;
             case "sandbox/diagnostics-guards": await DiagnosticsGuards(sandbox); break;
@@ -134,6 +138,8 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/recurring-job-initialization": await RecurringJobInitializationRegression(token); break;
             case "sandbox/historical-maintenance": await HistoricalMaintenance(sandbox); break;
             case "sandbox/product-core": await ProductCore(sandbox); break;
+            case "sandbox/product-workflow": ProductWorkflow(); break;
+            case "sandbox/workflow-inventory": WorkflowInventory(); break;
             case "sandbox/product-stock": await ProductStock(sandbox); break;
             case "sandbox/product-prices": await ProductPrices(sandbox); break;
             case "sandbox/product-batch-stock": await ProductBatch(sandbox); break;

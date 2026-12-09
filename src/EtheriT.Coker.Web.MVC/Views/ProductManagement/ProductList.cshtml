@@ -234,6 +234,26 @@
                         清除
                     </button>
                 </div>
+                @* 品牌過濾：網站有勾選「品牌」的標籤才顯示，沒設定品牌時不出現空的過濾。 *@
+                @if (Model.HasBrandTags)
+                {
+                <div class="product-list-filter-panel mb-3">
+                    <div class="product-list-filter-title">
+                        <span class="material-symbols-outlined">verified</span>
+                        <span>品牌過濾</span>
+                    </div>
+
+                    <div class="product-tag-filter-control">
+                        <div id="ProductBrandFilter"></div>
+                    </div>
+
+                    <button type="button"
+                            id="ProductBrandFilterClear"
+                            class="product-tag-filter-clear">
+                        清除
+                    </button>
+                </div>
+                }
                 @(
                     Html.DevExtreme().DataGrid<ProductGetAllListDto>()
                     .DataSource(d => d.RemoteController().Key("Id")
@@ -241,7 +261,8 @@
                         .LoadMethod("Get")
                         .LoadParams(new
                         {
-                            tagIds = new JS("getProductTagFilterIds")
+                            tagIds = new JS("getProductTagFilterIds"),
+                            brand = new JS("getProductBrandFilter")
                         })
                     )
                     .ID("devProdListGrid")
@@ -313,6 +334,25 @@
                                 </div>
                             <% } %>
                         </text>);
+                        // 品牌：品牌標籤 → 網站預設品牌 → 未設定；多個品牌標籤時提示整理。
+                        // 網站沒有品牌標籤也沒有預設品牌時不顯示此欄。
+                        if (Model.HasBrandSetting)
+                        {
+                        c.Add()
+                            .DataField("BrandText")
+                            .Caption("品牌")
+                            .Width(140)
+                            .AllowSearch(false)
+                            .AllowFiltering(false)
+                            .AllowSorting(false)
+                            .CellTemplate(@<text>
+                            <%
+                                var brandText = data.BrandText || "未設定";
+                                var brandClass = data.BrandSource === 3 ? "text-danger" : (data.BrandSource === 0 ? "text-muted" : "");
+                            %>
+                                <span class="<%- brandClass %>"><%- brandText %></span>
+                        </text>);
+                        }
                         if(Model.HasAnyItemNo){
                             c.AddFor(e => e.ItemNo).Caption("產品型號").Width(150).HidingPriority(2);
                         }

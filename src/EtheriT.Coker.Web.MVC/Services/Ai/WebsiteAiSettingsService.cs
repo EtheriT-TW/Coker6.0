@@ -59,7 +59,12 @@ public sealed class WebsiteAiSettingsService(CokerDbContext db, LoginUserData us
 
     public async Task<WebsiteAiSettings> GetAsync(CancellationToken token)
     {
-        var site = await user.GetWebsiteId();
+        return await GetForWebsiteAsync(await user.GetWebsiteId(), token);
+    }
+
+    // Internal background jobs use a server-owned scope, never a model/client-selected website.
+    internal async Task<WebsiteAiSettings> GetForWebsiteAsync(long site, CancellationToken token)
+    {
         if (site <= 0) throw new AiSettingsException("請先選擇站台。");
         var definitions = await Definitions(token);
         var ids = definitions.Select(s => s.Id).ToArray();

@@ -163,6 +163,14 @@
                             <label class="required" for="InputWebsiteDescription">META網站描述</label>
                             <div class="textarea_placeholder">簡單描述網站主要內容，將有助於搜尋結果。建議不超過100個中文字。</div>
                         </div>
+                        <div class="form-floating mb-3">
+                            <input id="InputWebsiteDefaultBrandName" name="DefaultBrandName" class="form-control" type="text" maxlength="100" placeholder="預設品牌／自有品牌名稱" value="@Model.Website.DefaultBrandName">
+                            <label for="InputWebsiteDefaultBrandName">預設品牌／自有品牌名稱（選填）</label>
+                            <div class="form-text mt-1">
+                                <i class="fa-solid fa-circle-info me-1" aria-hidden="true"></i>
+                                商品沒有貼品牌標籤時，以此作為商品品牌提供給搜尋引擎。販售自有品牌的網站可填入品牌名稱；代理、經銷多品牌的網站請留空，改用標籤設定的「品牌」。
+                            </div>
+                        </div>
                         <div class="mb-3 mx-1">
                             <div class="d-flex row-cols-2">
                                 <div class="form-floating me-1">

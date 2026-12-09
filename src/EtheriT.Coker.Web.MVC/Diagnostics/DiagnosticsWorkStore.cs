@@ -8,6 +8,10 @@ namespace EtheriT.Coker.Web.MVC.Diagnostics;
 // never selected by a caller-supplied Hangfire job ID.
 public sealed record DiagnosticsWork(string Id, bool PublicScan, string Stamp, List<int> Targets)
 {
+    // Internal diagnostics only; status endpoints explicitly project safe public fields.
+    public string? FailureStage { get; init; }
+    public string? FailurePage { get; init; }
+    public string? InternalError { get; init; }
     public bool FunctionScan { get; init; }
     public string? JobId { get; init; }
     public string State { get; init; } = "Queued";

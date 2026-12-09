@@ -3,6 +3,19 @@
 @using EtheriT.Coker.Application.Shared.i18n;
 @model PageViewModel
 
+@functions {
+    // 與前端 controller.js render() 相同的逐行拆分；伺服器端去除標籤後以純文字輸出，JS 載入後會覆蓋。
+    private static IEnumerable<string> ProductTextLines(string? value) =>
+        (value ?? string.Empty)
+            .Replace("\r\n", "\n")
+            .Split('\n')
+            .Select(line => System.Text.RegularExpressions.Regex.Replace(line, "<[^>]*>", string.Empty).Trim())
+            .Where(line => line.Length > 0);
+}
+@{
+    var serverProduct = ViewBag.ProductSeoData as EtheriT.Coker.Application.Shared.Dto.Product.ProductSeoDataDto;
+}
+
 @{
     bool isLogin = ViewBag.isLogin ?? false;
     bool loginEnable = ViewBag.LoginEnable ?? false;
@@ -179,7 +192,15 @@
                     <div class="ProductSwiper swiper">
                         <div class="swiper-wrapper">
                             <div class="swiper-slide product-media-loading">
-                                <img class="pro_display img-fluid" src="~/images/directory-loading.svg" alt="商品圖片載入中" />
+                                @if (ViewBag.ProductImageUrl is string serverImageUrl && !string.IsNullOrWhiteSpace(serverImageUrl))
+                                {
+                                    @* 主圖預先輸出，JS 載入媒體後會清空並重建輪播 *@
+                                    <img class="pro_display img-fluid" src="@serverImageUrl" alt="@Model.PageData.Title" />
+                                }
+                                else
+                                {
+                                    <img class="pro_display img-fluid" src="~/images/directory-loading.svg" alt="商品圖片載入中" />
+                                }
                             </div>
                         </div>
                     </div>
@@ -202,11 +223,16 @@
             </div>
 
             <div class="content col-md-6 col-sm-12">
-                <div class="pro_itemNo title fs-6 py-1"></div>
-                <h1 class="pro_title title fs-2">@Model.PageData.Title</h1>
+                <div class="pro_itemNo title fs-6 py-1">@serverProduct?.ItemNo</div>
+                <partial name="ProductContent/_ProductTitle" />
 
                 <div class="describe d-flex align-items-center justify-content-between position-relative">
-                    <ul class="introduce my-2"></ul>
+                    <ul class="introduce my-2">
+                        @foreach (var line in ProductTextLines(serverProduct?.Introduction))
+                        {
+                            <li>@line</li>
+                        }
+                    </ul>
 
                     @if (ViewBag.LoginEnable)
                     {
@@ -225,7 +251,12 @@
 
                 <div class="specification text-center my-2">
                     <div id="SpecCollapse" class="collapse">
-                        <ul class="text-start w-100"></ul>
+                        <ul class="text-start w-100">
+                            @foreach (var line in ProductTextLines(serverProduct?.Description))
+                            {
+                                <li>@line</li>
+                            }
+                        </ul>
                     </div>
                     <button class="btn_detailed px-4 py-1 border-0 rounded-pill d-none" type="button" data-bs-toggle="collapse" data-bs-target="#SpecCollapse" aria-expanded="false" aria-controls="SpecCollapse">
                         詳細規格
@@ -314,11 +345,20 @@
                 {
                     <partial name="_ProductAddOnPurchase" />
                 }
-                <div class="spec-list mt-3"></div>
+                <div class="spec-list mt-3">
+                    <partial name="ProductContent/_ProductServerPrice" />
+                </div>
             </div>
             <div id="ProductDescription" class="container tab-pane fade" role="tabpanel" aria-labelledby="pills-description" tabindex="0">
-                @* 商品說明由 GetMainDisplayOne 回傳已清洗、已 Decode 的 HTML。 *@
-                <Content></Content>
+                @* 商品說明先由伺服器輸出，供不執行 JS 的搜尋引擎與 AI 爬蟲讀取；GetMainDisplayOne 回傳後再以同一份已清洗 HTML 覆蓋。 *@
+                <Content><coker-safe-html content="@Model.SafeHtml"
+                                     css="@Model.SafeCss"
+                                     lazy-load-images="true"
+                                     website-id="@Model.HtmlSanitizeWebsiteId"
+                                     source-type="@Model.HtmlSanitizeSourceType"
+                                     source-id="@Model.HtmlSanitizeSourceId"
+                                     content-key="@Model.HtmlSanitizeContentKey"
+                                     sanitize-policy="@Model.HtmlSanitizePolicy"></coker-safe-html></Content>
             </div>
 
             <div id="TechnicalDocuments" class="pro_tc_content container tab-pane fade" role="tabpanel" aria-labelledby="pills-documents" tabindex="0">

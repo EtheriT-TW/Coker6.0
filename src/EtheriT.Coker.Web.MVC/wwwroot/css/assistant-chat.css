@@ -65,3 +65,7 @@
 #AssistantChat .assistant-history-pages { display: flex; justify-content: space-between; padding-top: 10px; }
 
 #AssistantChatHistoryList[aria-busy="true"] { opacity: .55; }
+
+#AssistantChat .assistant-engine-action { display: block; margin-top: 8px; white-space: normal; }
+
+#AssistantChat .assistant-wait-elapsed { display: block; margin-top: 6px; color: #6c757d; font-size: 12px; }

@@ -7,6 +7,14 @@
       "action": "Knowledge",
       "title": "系統認知",
       "sources": [
+        "Services/Ai/AssistantGapSuggestion.cs",
+        "Services/Ai/WebsiteAiSettingsService.cs",
+        "Services/Ai/AssistantGapVerification.cs",
+        "Services/Ai/KnowledgeAntiforgeryResultFilter.cs",
+        "bundles.json",
+        "wwwroot/js/AiManagement/Knowledge.js",
+        "wwwroot/js/CokerCore/AiManagement.js",
+        "wwwroot/js/CokerCore/sweet.js",
         "Controllers/AiManagementController.cs",
         "Controllers/api/AssistantChatController.cs",
         "Services/Ai/SystemAiKnowledge.cs",
@@ -20,23 +28,48 @@
         "Diagnostics/BackofficeSandboxChecks.cs",
         "Views/AiManagement/Knowledge.cshtml",
         "Views/AiManagement/_PreferenceEditor.cshtml",
-        "wwwroot/js/AiManagement/Preference.js"
+        "wwwroot/js/AiManagement/Preference.js",
+        "Services/Ai/AssistantCapabilityCatalog.cs",
+        "Services/Ai/AssistantKnowledgeRegistry.cs",
+        "Services/Ai/AssistantEngine.cs",
+        "Services/Ai/AssistantModelTransport.cs",
+        "Controllers/api/AssistantEngineController.cs",
+        "Diagnostics/BackofficeSandboxAssistantEngineChecks.cs",
+        "Startup/RecurringJobInitializationService.cs",
+        "Diagnostics/BackofficeSourceInventory.cs",
+        "Diagnostics/BackofficeWorkflowCatalog.cs",
+        "Services/Ai/AssistantProductDraft.cs",
+        "Services/Ai/AssistantProductWorkflow.cs",
+        "Services/Ai/AssistantProductCreator.cs",
+        "Controllers/api/AssistantProductsController.cs",
+        "Diagnostics/BackofficeSandboxAssistantProductChecks.cs"
       ],
       "cases": [
+        {
+          "id": "AiManagement.Knowledge.engine-lifecycle",
+          "title": "助理能力更新、下架與診斷邊界",
+          "mode": "isolated",
+          "executor": "sandbox/assistant-engine",
+          "requiredFeatures": [
+            "AiAssistant"
+          ],
+          "steps": "使用sandbox/assistant-engine獨立InMemory容器執行正式Registry、輸入邊界與工具規則。核對部署定義直接成為可引用認知，舊review／suspended／Replacement不再構成人工認知核准關卡，部署刪除及依賴循環仍不可採用；同步自動遷移舊狀態、相同來源不重複建立認知修訂。具體對話主題按站台／本人／功能／主題去重；單純功能概述不得建立缺口。舊審核待辦與來源變更自動進耐久佇列，已涵蓋項目自動resolved；同來源結果不重排、進行中工作與明確忽略不可覆寫。模型不得自行改權限、verified或發布規則；舊AI草稿不當人工指令。保留商品表單交接CanCreate、父層功能／版本上限、角色可見／執行權、站台與本人隔離、防偽錯誤JSON、併發Token及購物車版級／設定條件斷言。未執行，不宣稱模型、HTTP、排程或瀏覽器驗證通過。 未分類歷史由MatchFeature限制到已存在功能Key，虛構Key拒絕；明確來源缺口由DescriptionGaps共用投影。 新增父層分類回歸：商品管理與未分類須重配實際操作頁，商品列表及來源已刪除身份不任意重配；模型回父層Key在候選清單驗證中拒絕，既有父層工程缺口須自動重比對。排除後Synchronize維持dismissed，保留不改認知的歷史原因；其他操作者不能排除本人紀錄。 新增product.draft非寫入路徑回歸：RoutingMessages保留圖片、舊prepare.create附圖要求轉草稿、無圖明確表單交接保留；有新增權時草稿含來源欄位規則、無導頁動作且必須進最終模型回覆，撤權則Blocked且不可進圖片草稿回答。product.draft拒絕Article等偽造目標。未執行。 商品工作使用正式Parse／Missing／Control／SamePreview與Canvas斷言嚴格JSON、重複欄位、價格與本站貨幣精度、庫存、封面索引、不確定標示與HTML編碼；由記憶體原圖實際產生並解碼原圖／壓縮圖／縮圖，核對尺寸順序。SQL分段交易與實際模型確認屬內部人工驗收，不能以這些斷言宣稱通過。 商品工作EF模型另核對實際User／Website外鍵及Revision並行欄位，避免把Models資料夾誤認為User的namespace。 新增url.resolve唯讀工具回歸：前台網址由共用PublicUrlRules解析（標準明細、分類下明細、頁面、首頁，排除upload／api等系統路徑與非HTTP網址），目標功能由後端依網址類型決定，不採用模型Feature；僅查目前站台、其他站台代碼不查詢；回報後台功能、標準網址、描述欄位來源與目前描述，不修改資料。PublicUrlRules產生的路徑與canonical、Sitemap、前台診斷共用。未執行。",
+          "expected": "有部署來源即可自動採用功能描述，不要求人為核准；已刪除來源不能沿用。對話缺口自動比對與去重，已涵蓋者移出待補清單，真正描述不足才留下工程缺口。移除認知審核不影響即時站台版本、網站功能或操作者權限。隔離執行器測佇列與規則，不代表真實模型或瀏覽器操作已通過。"
+        },
         {
           "id": "AiManagement.Knowledge.authorized-system-context",
           "title": "系統功能認識與授權背景篩選",
           "mode": "isolated",
           "executor": "sandbox/ai-system-context",
-          "steps": "環境：獨立記憶體 fixture。建立可用商品、未開放規格、父層停用文章與無檢視權頁面；以實際 SystemAiKnowledge.Context 組裝，傳入本站介紹及合法／不合法頁面位置。驗證系統用途、資料關係、權限旗標、目前頁面、純文字化與知識版本。",
+          "steps": "環境：獨立記憶體 fixture。建立可用商品、未開放規格、父層停用文章與無檢視權頁面；以實際 SystemAiKnowledge.Context 組裝，傳入本站介紹及合法／不合法頁面位置。驗證系統用途、資料關係、權限旗標、目前頁面、純文字化與知識版本。 回歸：Instructions包含的系統背景以JSON解析檢查店家介紹，不用未跳脫的中文字串比對JSON；仍檢查授權篩選、不可偽造目前頁面與原始碼來源不外洩。",
           "expected": "只提供本站實際開放且操作者能檢視的功能；父層停用與角色不可見不能被平台身分或瀏覽器宣稱擴大。知識有明確對象及關係，提示明示沒有業務寫入／導頁工具，也未取得指定商品或文章內容。舊 class 快取不納入。隔離規則斷言不代表模型遵循、瀏覽器或 SQL 已通過。"
         },
         {
           "id": "AiManagement.Knowledge.platform-access-and-context",
           "title": "平台共用知識與聊天背景驗收",
           "mode": "review",
-          "steps": "環境：編譯後的本機測試站、平台及一般店家帳號。平台開啟「系統認知」，核對選單與標題短名、父選單展開及子選單選中；只顯示系統用途、功能對象、資料關係與能力限制，沒有語氣／詳細程度或儲存共用預設表單。前往「AI 設定」調整本站語氣，確認表單及保存不受影響。一般店家即使被手動授予同名網站功能與View／Edit，也直接請求系統認知頁及既有SystemPreference GET／POST，確認仍受平台身分檢查。切到商品／文章頁詢問用途；關閉網站功能或父層再問，核對回覆及執行紀錄。",
-          "expected": "系統認知為平台管理者的系統理解觀測頁，不重複提供對話風格設定；本站語氣在AI設定、本人覆蓋在我的AI偏好。改名保留既有URL與權限鍵，不擴權；未授權網站功能不因平台身分開放。移除表單不修改既有資料或偏好解析，舊API仍維持授權／防偽／版本保護。此為尚未執行的內部人工驗收，不列自動通過數。",
+          "steps": "以平台管理者開啟系統認知，確認頁面只呈現功能用途、助理可回答範圍、已取得的流程欄位規則及具體描述缺口；不出現啟用認知、替代功能、維護備註或確認版本表單，也不逐項顯示檢測免責文字或原始碼路徑。以非平台管理者或無頁面權限帳號確認不能存取。建立同站本人測試對話缺口，部署來源更新後觀察背景自動比對，涵蓋結果原位移出清單，工程缺口顯示短說明，舊AI草稿不當待填表單；重整可展開已處理歷史。確認其他網站與其他使用者的需求原文不出現。舊ReviewKnowledge POST不可重新建立審核狀態。此為內部人工驗收，未綁executor，不計自動通過數。 缺口每筆提供重新比對／排除此項，沿Coker共用防偽POST原位執行，成功toast且排除移入歷史，不跳頁。排除與進行中背景／輪詢競態時Token衝突不覆寫，更新最新狀態後可再操作；無更新權時不顯示按鈕且POST仍拒絕。重新比對後分類由商品管理改為商品列表時標題及隱藏feature同步更新。",
+          "expected": "這是系統理解程度的觀測頁；描述隨部署來源自動更新，不需逐條核准。角色及站台限制仍由既有權限處理。缺口自動補查且結果可追溯，已涵蓋不留在待補清單；不以功能說明或模型回答冒充完成商品寫入。",
           "requiredFeatures": [
             "AiAssistant",
             "AiSettings"
@@ -143,7 +176,9 @@
         "../EtheriT.Coker.Core/Models/AiMemoryEntry.cs",
         "Views/AiManagement/Activity.cshtml",
         "Controllers/api/AssistantChatController.cs",
-        "Services/Ai/SystemAiKnowledge.cs"
+        "Services/Ai/SystemAiKnowledge.cs",
+        "Services/Ai/AssistantKnowledgeRegistry.cs",
+        "Services/Ai/AssistantCapabilityCatalog.cs"
       ],
       "cases": [
         {
@@ -151,7 +186,7 @@
           "title": "助理執行結果與偏好版本追蹤",
           "mode": "isolated",
           "executor": "sandbox/ai-activity",
-          "steps": "環境：獨立記憶體資料庫。使用實際 metadata 寫入器建立本站本人成功／逾時、另一站台與另一操作者的執行結果；查詢實際觀測服務。檢查模型、耗時、採用偏好版本與語氣，資料分類為 observation，每次獨立一筆；檢查保存 JSON 欄位白名單與不合法資料的安全回退。 新對話紀錄另標示系統知識版本與當次操作背景；舊紀錄缺版本時標為舊紀錄，不冒稱當時使用了新知識。",
+          "steps": "環境：獨立記憶體資料庫。使用實際 metadata 寫入器建立本站本人成功／逾時、另一站台與另一操作者的執行結果；查詢實際觀測服務。檢查模型、耗時、採用偏好版本與語氣，資料分類為 observation，每次獨立一筆；檢查保存 JSON 欄位白名單與不合法資料的安全回退。 新對話紀錄另標示系統知識版本與當次操作背景；舊紀錄缺版本時標為舊紀錄，不冒稱當時使用了新知識。 metadata白名單補EngineVersion、Tool與ToolStatus；頁面僅顯示安全映射的工具名稱、結果及版本節錄，不保存查詢文字、回傳資料、附件或任意工具原文。 商品草稿工具product.draft／draft-collecting投影為商品草稿整理／圖片與資料整理中，不顯示為已建立商品；沿AiActivityContracts實作斷言，未執行。 商品工作另區分等待確認預覽／部分完成／實際建立完成，沿同executor檢查安全狀態投影。",
           "expected": "只呈現本站本人執行紀錄；保留實際模型、結果、耗時與偏好版本，不將紀錄作為知識。只保存供應商、模型、狀態、耗時、偏好版本、語氣、詳細程度，不含訊息、圖片、HTML、金鑰或任意供應商原文。不合法資料不顯示原值。隔離結果不代表真實模型、SQL、HTTP 或瀏覽器驗證。"
         },
         {
@@ -162,7 +197,7 @@
             "AiAssistant",
             "AiSettings"
           ],
-          "steps": "環境：隔離站台、已開放的新聊天室及測試供應商；詢問可能有 API 費用。儲存語氣後聊天，變更語氣後再聊，比對成功紀錄的實際語氣與版本；另測上游失敗、逾時、取消、紀錄寫入失敗。確認本機回報模型名稱、外部所選模型、空結果、分頁、UTC+8 時間；切站／換帳號、撤銷 AiActivity 或停用父層後直接存取。 開啟本頁後，核對 AI 管理維持展開且對應子選單呈現選中；瀏覽器頁籤仍顯示中文名稱。未開放的觀測頁需由網站權限設定明確啟用，不以Migration開放。 新對話紀錄另標示系統知識版本與當次操作背景；舊紀錄缺版本時標為舊紀錄，不冒稱當時使用了新知識。",
+          "steps": "環境：隔離站台、已開放的新聊天室及測試供應商；詢問可能有 API 費用。儲存語氣後聊天，變更語氣後再聊，比對成功紀錄的實際語氣與版本；另測上游失敗、逾時、取消、紀錄寫入失敗。確認本機回報模型名稱、外部所選模型、空結果、分頁、UTC+8 時間；切站／換帳號、撤銷 AiActivity 或停用父層後直接存取。 開啟本頁後，核對 AI 管理維持展開且對應子選單呈現選中；瀏覽器頁籤仍顯示中文名稱。未開放的觀測頁需由網站權限設定明確啟用，不以Migration開放。 新對話紀錄另標示系統知識版本與當次操作背景；舊紀錄缺版本時標為舊紀錄，不冒稱當時使用了新知識。 檢查「我的待補需求」只列本站本人最近25筆不同需求主題；另一站台或操作者不能讀取。不同主題不可合併成看不出用途的同一筆，平台認知頁僅看分類彙總，不顯示私有主題。",
           "expected": "紀錄只涵蓋新聊天室，不冒稱含既有畫布與匯入；顯示當次採用的偏好而非現在的設定。未取得模型名稱明示，不猜測。記錄失敗不丟棄有效回答並留安全警告；無權與跨範圍不能讀。頁面安全跳脫、不顯示原始對話或金鑰；未執行不列自動通過數。"
         }
       ]
@@ -335,13 +370,17 @@
         "../EtheriT.Coker.Application/BackgroundJob/HtmlLegacyAttributeNormalizationJob.cs",
         "Program.cs",
         "../EtheriT.Coker.Application/BackgroundJob/BackgroundJobService.cs",
-        "Controllers/SystemDiagnosticsJobs.cs"
+        "Controllers/SystemDiagnosticsJobs.cs",
+        "Diagnostics/BackofficeSourceInventory.cs",
+        "Diagnostics/BackofficeWorkflowCatalog.cs",
+        "Diagnostics/BackofficeSandboxWorkflowChecks.cs",
+        "EtheriT.Coker.Web.MVC.csproj"
       ],
       "cases": [
         {
           "id": "SystemDiagnostics.Backoffice.background-storage",
           "title": "背景檢測進度、停止與重測隔離",
-          "steps": "使用記憶體 Hangfire 連線替身呼叫實際工作狀態儲存器，檢查跨站／跨帳號、舊工作修改、進度還原、停止要求、失敗及遺失工作；檢查重測範圍，並在獨立暫存目錄重設前台目標結果。",
+          "steps": "使用記憶體 Hangfire 連線替身呼叫實際工作狀態儲存器，檢查跨站／跨帳號、舊工作修改、進度還原、停止要求、失敗及遺失工作；檢查重測範圍，並在獨立暫存目錄重設前台目標結果。 單頁執行例外回歸：產生失敗頁結果，基本檢查失敗、未執行操作標Skipped，不改原計畫，不將內部例外放使用者訊息；中斷階段／頁面與內部例外可恢復，保存失敗的對外訊息可區分。 Windows結果檔競態回歸：在獨立暫存目錄保留既有結果的開啟讀取handle，同時透過正式ResultStore保存新結果；不得因讀鎖阻擋原子替換，舊handle仍讀到完整舊版、新查詢取得完整新版，不得讀半份JSON。 本次實際UnauthorizedAccess回歸：正式OpenSnapshot使用FileAccess.Read及ReadWrite|Delete分享，保持舊handle開啟期間，以正式SaveAsync的File.Replace發佈新版；reader本身不可寫，舊版／新版各完整，不能改成略過保存或刪掉目的檔來讓測試通過。",
           "expected": "進度及停止要求可由新實例還原；舊工作與其他站台／帳號不能修改目前工作；結束工作不再啟動，失敗或遺失工作標為中斷；只清除重測頁，保留其他頁。不連線 SQL、不提交真實 Hangfire 工作、不啟動瀏覽器，不能代替實際背景執行驗收。",
           "mode": "isolated",
           "executor": "sandbox/diagnostics-background"
@@ -413,6 +452,14 @@
           "expected": "新實例可讀取歷史失敗與內部錯誤證據；不同網站、帳號或範圍無結果；複測只覆蓋目標頁並移除其舊錯誤，其他頁結果與錯誤保留。內部例外不呈現在使用者畫面。不寫入客戶資料，瀏覽器與實際部署目錄權限仍需人工驗證。",
           "mode": "isolated",
           "executor": "sandbox/diagnostics-history"
+        },
+        {
+          "id": "SystemDiagnostics.Backoffice.source-inventory",
+          "title": "全功能來源初始化與新增操作鏈結",
+          "steps": "獨立sandbox讀目前部署封裝來源，盤點全部檢測清單頁面與選單功能，不連模型或客戶DB。針對文章、標籤、目錄，核對真實新增請求與對應服務方法鏈結，檢查通用欄位required／maxlength與動態條件解析；不支援的外部名稱不得轉成任意檔案路徑。 回歸文章頁共享服務／DTO扇出超過48份時，必須先辨識畫面與Coker請求，再追服務及DTO；三個新增請求與對應服務仍須存在，缺失要記錄是哪個功能、請求或服務缺失，禁止移除斷言掩蓋問題。",
+          "expected": "每個清單頁都有盤點結果，文章／標籤／目錄新增入口連到正確服務，欄位宣告保留條件性。未完整來源有缺口狀態，不把來源連結或靜態分析當成完整業務／瀏覽器／SQL通過。",
+          "mode": "isolated",
+          "executor": "sandbox/workflow-inventory"
         }
       ]
     },
@@ -647,7 +694,14 @@
         "Diagnostics/BackofficeSandboxChecks.cs",
         "Diagnostics/BackofficeReadOnlyChecks.cs",
         "wwwroot/css/CokerCore/editor.css",
-        "bundles.json"
+        "bundles.json",
+        "Diagnostics/BackofficeWorkflowCatalog.cs",
+        "Diagnostics/BackofficeSandboxWorkflowChecks.cs",
+        "../EtheriT.Coker.Application/Product/ProductAppService.cs",
+        "../EtheriT.Coker.Application.Shared/Dto/Product/ProdAddUpDto.cs",
+        "wwwroot/js/CokerCore/Product.js",
+        "EtheriT.Coker.Web.MVC.csproj",
+        "../EtheriT.Coker.Application.Shared/Common/ProductBrandRules.cs"
       ],
       "cases": [
         {
@@ -831,6 +885,21 @@
           "steps": "選取多個測試商品規格進行批次庫存設定，再逐筆核對。",
           "expected": "只更新選取規格，非法數值被拒絕，未選取規格保持原值。",
           "mode": "isolated"
+        },
+        {
+          "id": "ProductManagement.ProductList.source-workflow",
+          "title": "商品新增流程與欄位規則來源",
+          "steps": "環境：獨立sandbox，不連客戶DB或模型。讀取部署封裝的View、JS、Coker請求、API、DTO與Service，驗證新增主要鏈結、名稱與簡介的required／maxlength、服務空名稱拒絕與既有商品新增executor關聯。以不同欄位長度與缺漏來源fixture重新分析，核對版本改變且不宣稱完整。 追加來源解析：從實際商品腳本取得規格選項／價格／庫存警示與最低數量傳遞、由服務取得無須庫存管理時存null規則；規格template的required必須標條件式，價格必填依站台設定，不得憑入口杜撰必填。獨立最小template fixture驗證一般欄位與範本欄位隔離，缺來源不產生服務規則；尚未執行。",
+          "expected": "目前商品新增來源能連結，畫面名稱150字／簡介3000字與後端空白名稱限制可擷取；來源異動改版本、缺漏不沿用舊完整描述；結果只是靜態分析，不能算SQL／瀏覽器通過，不支援功能不產生虛假描述。",
+          "mode": "isolated",
+          "executor": "sandbox/product-workflow"
+        },
+        {
+          "id": "ProductManagement.ProductList.brand",
+          "title": "商品品牌欄與品牌過濾",
+          "steps": "以有品牌標籤、未貼品牌標籤（網站有／無預設品牌）及貼了兩個不同品牌標籤的商品，檢查品牌欄顯示，並依指定品牌、未綁定品牌標籤、多個品牌標籤過濾。另以沒有品牌標籤也沒有預設品牌的網站、只有預設品牌的網站開啟商品列表。",
+          "expected": "品牌欄依品牌標籤→網站預設品牌→未設定顯示來源；多個不同品牌標籤顯示「多個品牌標籤」且前台不輸出品牌；過濾結果與條件一致並可與標籤過濾併用。未設定品牌的網站不顯示品牌欄與品牌過濾；只有預設品牌時顯示品牌欄、不顯示品牌過濾。",
+          "mode": "review"
         }
       ]
     },
@@ -1484,7 +1553,10 @@
         "Controllers/ContentManagementController.cs",
         "Views/ContentManagement/Tag.cshtml",
         "Diagnostics/BackofficeSandboxChecks.cs",
-        "Diagnostics/BackofficeReadOnlyChecks.cs"
+        "Diagnostics/BackofficeReadOnlyChecks.cs",
+        "Diagnostics/BackofficeSourceInventory.cs",
+        "Diagnostics/BackofficeWorkflowCatalog.cs",
+        "../EtheriT.Coker.Application/Tag/TagAppService.cs"
       ],
       "cases": [
         {
@@ -1563,6 +1635,13 @@
           "steps": "測試取消刪除及刪除有關聯的測試群組。",
           "expected": "取消不改資料；關聯依規則處理，不誤刪其他標籤。",
           "mode": "isolated"
+        },
+        {
+          "id": "ContentManagement.Tag.brand",
+          "title": "品牌標籤與品牌正式名稱",
+          "steps": "在標籤列表只勾選某標籤的「品牌」或只修改「品牌正式名稱」後存檔，再重新查詢；另確認只改品牌欄位時標籤名稱不被清空。",
+          "expected": "品牌勾選與正式名稱保存且不影響標籤名稱；正式名稱空白時以標籤名稱作為品牌。品牌只由各站自行勾選，不依標籤 Id 或名稱判斷。",
+          "mode": "review"
         }
       ]
     },
@@ -1588,7 +1667,9 @@
         "wwwroot/js/ContentManagement/Directory.js",
         "wwwroot/js/ContentManagement/ArticleImport.js",
         "Diagnostics/BackofficeSandboxChecks.cs",
-        "Diagnostics/BackofficeReadOnlyChecks.cs"
+        "Diagnostics/BackofficeReadOnlyChecks.cs",
+        "Diagnostics/BackofficeSourceInventory.cs",
+        "Diagnostics/BackofficeWorkflowCatalog.cs"
       ],
       "cases": [
         {
@@ -1787,7 +1868,9 @@
         "wwwroot/js/Grapes/grapesjs-Coker6.js",
         "wwwroot/js/ContentManagement/Directory.js",
         "wwwroot/js/ContentManagement/ArticleManager.js",
-        "Diagnostics/BackofficeReadOnlyChecks.cs"
+        "Diagnostics/BackofficeReadOnlyChecks.cs",
+        "Diagnostics/BackofficeSourceInventory.cs",
+        "Diagnostics/BackofficeWorkflowCatalog.cs"
       ],
       "cases": [
         {
@@ -2888,8 +2971,8 @@
         {
           "id": "PowerManagement.Index.website",
           "title": "網站功能啟用與版本限制",
-          "steps": "調整測試站功能啟用，檢查選單及直接存取。",
-          "expected": "停用功能與版本限制不能藉角色權限繞過。",
+          "steps": "調整測試站功能啟用，檢查選單及直接存取。 未開放AI的隔離站台重新登入後開權限控制，檢查沒有AssistantChat Session請求；開網站權限、角色權限、成員編輯等抽屜，測開關及取消不寫入。另在開放AI的站台載入聊天室、開新對話及跳頁前後重取GetPermission，結果仍須屬於目前頁面；模擬無Referer的fallback與並行Session，不得改成Welcome頁權限。以無修改權帳號確認原本限制不被放寬。",
+          "expected": "停用功能與版本限制不能藉角色權限繞過。 AI未開放不載入聊天資產及Session，不影響一般後台抽屜。助理授權計算不寫入頁面權限快取；仍拒絕無權直接呼叫AI端點。此案例為內部人工規格，尚未驗證。",
           "mode": "isolated"
         },
         {
@@ -3184,6 +3267,8 @@
       "sources": [
         "Controllers/StoreSettingsController.cs",
         "Views/StoreSettings/MarketingSettings.cshtml",
+        "Views/Shared/Components/Modal/ProdSelectModal.cshtml",
+        "wwwroot/js/Components/ProdListModal.js",
         "Diagnostics/BackofficeReadOnlyChecks.cs"
       ],
       "cases": [
@@ -3254,6 +3339,13 @@
           "steps": "測試固定價格及參考價打折批次套用，再刪除測試活動。",
           "expected": "商品活動價正確，刪除不影響其他活動。",
           "mode": "isolated"
+        },
+        {
+          "id": "StoreSettings.MarketingSettings.product-picker-brand",
+          "title": "選擇商品視窗的品牌過濾",
+          "steps": "在有品牌標籤的網站開啟活動的「選擇商品」，依指定品牌、未綁定品牌標籤、多個品牌標籤過濾並與商品標籤、隱藏售完併用，按「清除篩選」；再於沒有品牌標籤的網站開啟同一視窗。",
+          "expected": "有品牌標籤時顯示品牌下拉且結果與條件一致，清除篩選會一併清空品牌；沒有品牌標籤時不顯示品牌下拉，畫面與原本相同。已勾選商品不因過濾被取消。",
+          "mode": "review"
         }
       ]
     },
@@ -3941,6 +4033,13 @@
           "steps": "在測試環境取得新相依並更新 MVC／Platform 資產，開啟國家選單核對德國、比利時等名稱；選中國，檢查 Hainan／Chongqing 選項顯示海南省／重慶市，再測日本、美國及台灣。選擇並保存重開，對照送出值與原資料；另測自訂／缺譯名名稱與國家草稿切換。 回歸確認黑龍江省正確顯示；產生資產時須明確合併 zh 與 zh_Hant，中文行政區資料不完整應失敗，不可產生全英文的空翻譯表。",
           "expected": "兩端國家及行政區優先使用同一份繁體中文顯示名稱，台灣維持原中文。翻譯只改顯示文字、不改 option value，保存仍使用原 canonical 值；缺譯名或未知原文保留，不猜測、不清空舊資料。MVC 首次建置、未變更快取命中及開發／正式模式切換後，CokerAddressDisplayNames 均先於地址模組就緒，國家與行政區選項及搜尋正常，沒有未定義或重複初始化錯誤。需實際 bundle／瀏覽器驗收，未綁 executor，不列自動清單或通過數。",
           "mode": "review"
+        },
+        {
+          "id": "SystemManagement.Index.default-brand",
+          "title": "網站預設品牌／自有品牌名稱",
+          "steps": "在網站資訊填入或清空「預設品牌／自有品牌名稱」後儲存並重新開啟。",
+          "expected": "值正確保存；未貼品牌標籤的商品以此作為品牌（前台 Product JSON-LD brand、後台商品列表顯示「預設」），清空後改為未設定。",
+          "mode": "review"
         }
       ]
     },
@@ -4016,7 +4115,18 @@
         "../EtheriT.Coker.EntityFrameworkCore/Configurations/AssistantChatConversationConfiguration.cs",
         "../EtheriT.Coker.Application.Shared/Ai/AssistantChatRetentionOptions.cs",
         "../EtheriT.Coker.Application/BackgroundJob/AssistantChatRetentionWorking.cs",
-        "../EtheriT.Coker.Application/BackgroundJob/BackgroundJobService.cs"
+        "../EtheriT.Coker.Application/BackgroundJob/BackgroundJobService.cs",
+        "Services/Ai/AssistantCapabilityCatalog.cs",
+        "Services/Ai/AssistantKnowledgeRegistry.cs",
+        "Services/Ai/AssistantEngine.cs",
+        "Services/Ai/AssistantModelTransport.cs",
+        "Controllers/api/AssistantEngineController.cs",
+        "Diagnostics/BackofficeSandboxAssistantEngineChecks.cs",
+        "Startup/RecurringJobInitializationService.cs",
+        "Services/Ai/AssistantProductDraft.cs",
+        "Services/Ai/AssistantProductWorkflow.cs",
+        "Services/Ai/AssistantProductCreator.cs",
+        "Controllers/api/AssistantProductsController.cs"
       ],
       "cases": [
         {
@@ -4039,10 +4149,21 @@
           "expected": "合法內容完整提供、不截斷文件，圖片原樣保留且可解碼。非法內容推論前拒絕；不讀取外部XML資源、不保存檔案或執行業務寫入。文件不是系統指令，只有圖片走視覺通道。此為規則與解碼斷言，不代表模型、SQL或瀏覽器通過。"
         },
         {
+          "id": "SystemManagement.AiSettings.image-product-draft",
+          "title": "附圖整理、預覽確認與實際建立商品",
+          "mode": "review",
+          "requiredFeatures": [
+            "AiAssistant",
+            "ProductList"
+          ],
+          "steps": "環境：獨立測試站台與SQL資料庫、可丟棄媒體目錄、已套用AssistantProductOperations Migration及更新MVC／Gateway／前端bundle、圖片模型。附同商品正背照，依對話補售價、規格、庫存與是否上架，確認不固定商品值、不猜反光字或背景日期。資料完整前及預覽未確認時不可寫商品／規格／媒體／畫布。開完整預覽核對全部文字、貨幣、規格價格庫存、封面、圖片與進階版面；說OK並要求改價只能更新預覽，純粹同意才建立。確認後檢查同一商品、規格選項、價格、庫存、標準原圖／壓縮圖／縮圖綁定、封面及可繼續編輯的已儲存畫布，最後才按確認的上架狀態開放。回覆再次OK、重送相同request、重整、交易提交結果不明時不得重複新增商品。模擬第二張圖／封面／畫布失敗，商品維持未上架且回覆指出部分完成；重試沿相同商品及已完成照片checkpoint接續。確認預覽到期、貨幣設定或資料變動會重新給預覽；預覽後撤銷商品新增權／新規格建立權、停用AI、切站、刪除對話或到期均不得用舊確認繼續。跨站／他人預覽及照片URL拒絕。原商品上傳三檔流程保持三檔，不重複產生九檔。純文字模型／舊Gateway明確失敗不假裝讀圖；明確要求空白表單仍保留。此為內部人工驗收，無executor，不計自動通過數；不於客戶DB新增後刪除。",
+          "expected": "使用者在對話補齊資料、核對預覽並確認後，沿標準商品／規格／圖片／畫布服務實際建立；未確認不寫入，失敗不誤報全部成功，重試不重複新增。SQL／檔案與模型端驗收須實際執行，來源登錄不是執行通過。"
+        },
+        {
           "id": "SystemManagement.AiSettings.assistant-chat-window",
           "title": "後台助理開關、聊天語氣與跨頁對話",
-          "steps": "環境：完成編譯與 bundle 的隔離站台、有效測試模型、有設定檢視／編輯與 AI 輔助權限的不同帳號。分別測試新助理開關與原匯入開關四種組合；無設定權但有 AI 輔助權可聊天，有設定權但無 AI 輔助權不可聊天。儲存三種語氣與詳細程度並續問，測並行設定衝突。跨後台頁面保留完整對話，切站／換帳號不沿用，重新整理恢復與新對話保留歷史、窄螢幕、關閉／重新開啟、連點、服務失敗及瀏覽器儲存不可用。直接呼叫端點測未登入、缺防偽、跨站、撤權、停用、非法角色與超長內容；以 HTML 字串回覆測文字跳脫。分別使用本機與外部模型；檢查只傳聊天內容與固定語氣、不送整頁內容，不執行商品／文章／畫布寫入。 新版UI回歸：使用者訊息靠右、AI靠左，短泡泡不滿版；延遲回應時送出即顯示使用者訊息與等待提示。Enter送出、Shift+Enter換行、中文IME選字Enter不送出，連點不重送。失敗保留文字與附件、同一回合可重送且不重複累積。選擇及移除圖片／文件、只附檔不輸入、格式／大小拒絕及檔名HTML跳脫；圖片／文件換頁後由受保護的歷史附件恢復。簡體模型回覆在瀏覽器轉繁體，程式區段與網址保留。外部圖片與本機視覺／純文字模型各驗一次；舊Gateway不支援圖片契約時不得當成已看圖成功。 補充檢查先前回合與新選圖片合計上限，以及中文選字時 Escape 不關閉聊天室。 簡潔版UI：預設不顯示能力與附件限制長文，標題問號可開啟／關閉說明；點外部關閉，Escape先關說明、再關聊天室，鍵盤焦點可返回。迴紋針按鈕以滑鼠、Enter／Space可開選檔；新對話與送出圖示有可讀名稱。附件移除、等待／失敗、Enter／Shift+Enter及IME行為不變，窄螢幕輸入區不被說明撐開。 本機延遲驗收：先確認CLI與Gateway使用相同模型，VS HTTP逾時300秒；比較首次與已載入後問答，一般think=false、畫布不強制覆寫。區分載入、上下文配置與生成時間，不以增加逾時視為效能已改善。 統一模型回歸：重啟Parallel後，不指定model的一般HTTP測試回應model必須為qwen3.5:4b；畫布設定亦為同模型，檢查舊環境變數或User Secrets不得覆寫回舊模型。首次載入與暖機後耗時分開記錄，不將不同上下文的結果當成相同效能。 歷史回歸：完成Migration後送出兩段含圖文的對話；新對話保留上一段，歷史清單依最近活動排序且可分頁，重開／換頁／重新登入後選取可續問並讀到原圖文。檢查瀏覽器只保留站台／本人對話指標。測取消或確認刪除、刪除後附件URL不可讀；雙分頁舊版本、重複RequestId、模型失敗、回應中斷但DB已成功、生成中刪除及到期紀錄。對Session、建立、列表、恢復、附件下載、刪除及Chat逐一測未登入、無權限、助理停用、跨站與他人ID；寫入／刪除缺防偽不得執行。保留期限在問號內，不增加常駐說明；歷史操作不變更商品／文章／頁面。 左側與搜尋：760px以上展開260px歷史側欄，右側聊天維持440px；選取後列表不關閉並標示目前對話。760px以下使用左側抽屜／遮罩，選取後自動收合；切換尺寸、Tab／Shift+Tab／Escape／中文選字與關閉焦點正常。搜尋輸入300ms後查詢、Enter立即查詢、IME選字不提前查詢；清空還原，快速變更／慢回應／關閉期間舊查詢不可覆蓋新結果或重開側欄。無資料／無搜尋結果不顯示多餘分頁；刪除保留搜尋字詞，刪除最後一頁後回前頁。於實際SQL Server測標題／訊息／AI回覆、%_[]引號、大小寫、超長字詞、跨站／他人／到期，以及未授權／助理停用的搜尋拒絕。",
-          "expected": "新版聊天採左右泡泡、即時送出、等待與失敗狀態，Enter與IME操作符合一般聊天習慣。顯示使用既有OpenCC繁體轉換，不靠提示詞單獨保證；未載入元件須明示。支援PNG／JPEG／WebP及UTF-8 TXT／MD／CSV與DOCX本文，格式及完整性由後端驗證。PDF／DOC／掃描文件明確不支援，不抓外部連結。模型必須具備視覺能力，本機Gateway保留圖片且檢查能力與契約；無能力或串接過舊回錯誤、不靜默丟圖。附件與完整對話保存於獨立DB聊天表，不存網站媒體庫；執行metadata仍不記錄內容。本項為未執行的內部人工驗收，不列自動通過數。 新對話不刪上一段，歷史只可查看本站本人；開啟不延長90天期限，最後送出或回覆才更新期限，到期先隱藏再由每日排程分批刪除。刪除聊天與原始附件為同一DB操作，延遲回覆不重建已刪資料；失敗保留待重送草稿，已完成請求重送不再推論、不重複累積。歷史僅恢復聊天，不還原業務資料。 桌面左右並列，手機抽屜不擠壓聊天；搜尋狀態與錯誤顯示在歷史欄，聊天草稿不因搜尋而清除。舊回應不覆蓋新搜尋、關閉後不重開；只傳本站本人可用的對話中繼欄位。",
+          "steps": "環境：完成編譯與 bundle 的隔離站台、有效測試模型、有設定檢視／編輯與 AI 輔助權限的不同帳號。分別測試新助理開關與原匯入開關四種組合；無設定權但有 AI 輔助權可聊天，有設定權但無 AI 輔助權不可聊天。儲存三種語氣與詳細程度並續問，測並行設定衝突。跨後台頁面保留完整對話，切站／換帳號不沿用，重新整理恢復與新對話保留歷史、窄螢幕、關閉／重新開啟、連點、服務失敗及瀏覽器儲存不可用。直接呼叫端點測未登入、缺防偽、跨站、撤權、停用、非法角色與超長內容；以 HTML 字串回覆測文字跳脫。分別使用本機與外部模型；檢查只傳聊天內容與固定語氣、不送整頁內容，不執行商品／文章／畫布寫入。 新版UI回歸：使用者訊息靠右、AI靠左，短泡泡不滿版；延遲回應時送出即顯示使用者訊息與等待提示。Enter送出、Shift+Enter換行、中文IME選字Enter不送出，連點不重送。失敗保留文字與附件、同一回合可重送且不重複累積。選擇及移除圖片／文件、只附檔不輸入、格式／大小拒絕及檔名HTML跳脫；圖片／文件換頁後由受保護的歷史附件恢復。簡體模型回覆在瀏覽器轉繁體，程式區段與網址保留。外部圖片與本機視覺／純文字模型各驗一次；舊Gateway不支援圖片契約時不得當成已看圖成功。 補充檢查先前回合與新選圖片合計上限，以及中文選字時 Escape 不關閉聊天室。 簡潔版UI：預設不顯示能力與附件限制長文，標題問號可開啟／關閉說明；點外部關閉，Escape先關說明、再關聊天室，鍵盤焦點可返回。迴紋針按鈕以滑鼠、Enter／Space可開選檔；新對話與送出圖示有可讀名稱。附件移除、等待／失敗、Enter／Shift+Enter及IME行為不變，窄螢幕輸入區不被說明撐開。 本機延遲驗收：先確認CLI與Gateway使用相同模型，VS HTTP逾時300秒；比較首次與已載入後問答，一般think=false、畫布不強制覆寫。區分載入、上下文配置與生成時間，不以增加逾時視為效能已改善。 統一模型回歸：重啟Parallel後，不指定model的一般HTTP測試回應model必須為qwen3.5:4b；畫布設定亦為同模型，檢查舊環境變數或User Secrets不得覆寫回舊模型。首次載入與暖機後耗時分開記錄，不將不同上下文的結果當成相同效能。 歷史回歸：完成Migration後送出兩段含圖文的對話；新對話保留上一段，歷史清單依最近活動排序且可分頁，重開／換頁／重新登入後選取可續問並讀到原圖文。檢查瀏覽器只保留站台／本人對話指標。測取消或確認刪除、刪除後附件URL不可讀；雙分頁舊版本、重複RequestId、模型失敗、回應中斷但DB已成功、生成中刪除及到期紀錄。對Session、建立、列表、恢復、附件下載、刪除及Chat逐一測未登入、無權限、助理停用、跨站與他人ID；寫入／刪除缺防偽不得執行。保留期限在問號內，不增加常駐說明；歷史操作不變更商品／文章／頁面。 左側與搜尋：760px以上展開260px歷史側欄，右側聊天維持440px；選取後列表不關閉並標示目前對話。760px以下使用左側抽屜／遮罩，選取後自動收合；切換尺寸、Tab／Shift+Tab／Escape／中文選字與關閉焦點正常。搜尋輸入300ms後查詢、Enter立即查詢、IME選字不提前查詢；清空還原，快速變更／慢回應／關閉期間舊查詢不可覆蓋新結果或重開側欄。無資料／無搜尋結果不顯示多餘分頁；刪除保留搜尋字詞，刪除最後一頁後回前頁。於實際SQL Server測標題／訊息／AI回覆、%_[]引號、大小寫、超長字詞、跨站／他人／到期，以及未授權／助理停用的搜尋拒絕。 引擎驗收：用Ollama及一個已設定的外部服務分別問純聊天、商品／文章名稱查詢、功能說明、前往功能、購物車看不到及未接入的寫入要求。檢查工具選擇JSON失敗不執行、附件／歷史不能偽造工具或站台；對話中撤銷助理使用權、停用獨立開關、撤銷功能檢視權或切換登入站台，後續工具與導頁立即拒絕。點擊導頁及重開歷史再次驗權，不讓模型指定URL。購物車以非購物版、缺少HeaderSettings／StoreSet權限、購物車頁面下架、販售設定noPay、條件符合但仍需前台檢查逐項驗收。搜尋僅回最多10筆本站名稱與狀態，不查他站、完整本文或價格。 新增商品引導回歸另見image-product-draft內部驗收；使用者明確要求開啟空白新增表單時保留既有安全交接，撤銷CanCreate後不可導頁。 等待提示回歸：用延遲回覆測0／15／45／90秒文案與經過時間，確認不宣稱正在執行未收到的後端階段，不產生新模型請求、不把等待文字存入歷史。關閉／重開小窗不重送；成功後立即顯示結果，失敗立即保留草稿並停止計時，連續送出只有一個計時器，計時不強制捲動正在閱讀的內容。再次測新增商品，若受限制，分別驗證版級不適用、本站功能關閉、無檢視、能力未登錄、定義改變、待複核、實驗／停用／下架／依賴阻擋各有明確原因。舊MVID資料更新並複核一次後，一般重新編譯不應再次阻擋同一契約。",
+          "expected": "新版聊天採左右泡泡、即時送出、等待與失敗狀態，Enter與IME操作符合一般聊天習慣。顯示使用既有OpenCC繁體轉換，不靠提示詞單獨保證；未載入元件須明示。支援PNG／JPEG／WebP及UTF-8 TXT／MD／CSV與DOCX本文，格式及完整性由後端驗證。PDF／DOC／掃描文件明確不支援，不抓外部連結。模型必須具備視覺能力，本機Gateway保留圖片且檢查能力與契約；無能力或串接過舊回錯誤、不靜默丟圖。附件與完整對話保存於獨立DB聊天表，不存網站媒體庫；執行metadata仍不記錄內容。本項為未執行的內部人工驗收，不列自動通過數。 新對話不刪上一段，歷史只可查看本站本人；開啟不延長90天期限，最後送出或回覆才更新期限，到期先隱藏再由每日排程分批刪除。刪除聊天與原始附件為同一DB操作，延遲回覆不重建已刪資料；失敗保留待重送草稿，已完成請求重送不再推論、不重複累積。歷史僅恢復聊天，不還原業務資料。 桌面左右並列，手機抽屜不擠壓聊天；搜尋狀態與錯誤顯示在歷史欄，聊天草稿不因搜尋而清除。舊回應不覆蓋新搜尋、關閉後不重開；只傳本站本人可用的對話中繼欄位。 本次工具僅唯讀、缺口登錄及安全導頁；對話成功不等於業務操作完成。所有資料依目前站台與操作者權限取得。一般回答可能包含工具選擇與回覆兩次模型呼叫，購物車／導頁／缺口採可信工具結果直接回覆。 新增商品需求會有可操作的下一步，不再單純回覆無依據；開啟表單、代填與保存三個狀態明確區分，無新增權或能力停用不能以舊對話或修改連結繞過。 等待提示只描述實際經過時間與未收到結果，不顯示假進度或百分比。已知阻擋不再列出一串可能原因；管理入口仍須資格且不繞過審核或權限。",
           "mode": "review",
           "requiredFeatures": [
             "AiAssistant"
@@ -4064,7 +4185,7 @@
             "steps": "先到「系統管理／AI 設定」，確認測試用供應商、模型及可用狀態，嘗試讀取模型清單。再由下方連結前往「頁面管理／自訂頁面」，選擇專用測試頁並進入內容編輯器，開啟 AI 協助，選取含圖片的區塊，輸入「改為每排四個」，核對回覆、畫布及還原。此項也包含模擬的供應商錯誤與非法提案，不需故意破壞實際設定來重現。",
             "expected": "模型清單可讀取，回覆與實際修改一致，原文字、圖片及連結保留；文字轉為連結時保留原文，目的網址尚未提供時待後續設定，不捏造網址。失敗時清楚提示並保留原內容，不誤顯示成功。請在專用測試頁操作；實際詢問會使用已設定的模型服務。"
           },
-          "steps": "追加結果驗證契約：驅動節點只允許RuntimeAppearanceProperties，display/flex/justify-self/aspect-ratio等假排版與無執行期class的catalog仍拒絕；一般Flex保留。RuntimeContext非空時缺assertions不採用，實際owner／數值範圍驗證、經複核與UI後核定assertions不變。Parallel生成能力升3且Schema必填；獨立GrapesJS runtime-verification runner檢查執行值與寬度，不計MVC通過數，均未執行。 追加Flex假成功回歸：動態frame／initializer／wrapper的flex-wrap與justify-content提案不得當Swiper欄數調整，三輪拒絕不套用；一般圖庫Flex仍2呼叫完成。Parallel runner補驅動節點Schema拒絕同組屬性，能力標頭升2，既有色彩／普通Grid保留；未執行。 追加元件生成能力回歸：當前DOM初始化owner與runtime-card selectors傳入context；Gateway v2缺X-Canvas-Generation-Constraints=1明示503部署不符。Parallel另有真實服務fake-provider斷言：實際生成Schema分runtime／普通目標，拒絕runtime Grid／display:grid／breakpoints，保留color、普通圖庫Grid與classChanges。Parallel獨立執行器不計MVC通過數，兩端未執行。 追加非空錯引用回歸：invented sourceEvidence不能略過自動補引用，複核只保留當前generated-source；已知class無片段仍拒絕並列來源／匹配數。真實檔案fixture搭配規劃服務模擬缺片段，當輪直接補查而非新增模型重試，3模型呼叫且無失敗診斷。沿Planner／Knowledge既有執行器，未執行。 追加真實擷取器引用回歸：初始／expanded片段End-Start不得超過共用100上限；900行實際expanded fixture支援未附sourceEvidence的classChanges，自動引用後可經內容複核／UI校正，3呼叫無失敗診斷且ReviewProposal保留真實來源key。補引用、驗證、記憶使用相同上限。沿既有Planner／Knowledge執行器，未執行。 追加初始化首輪回歸：模型輸入含目前DOM的初始化owner及class-only契約，來源支持的classChanges首輪有效即可在內容複核／UI校正後完成（3呼叫且無失敗診斷）；非class屬性、文字、未知部署class各有具體拒絕原因。1400行獨立來源擴充後Prepare(false)重查仍保留其他initializer證據。沿既有Planner／Knowledge執行器，未執行。 追加最後規劃輪複核回歸：前兩輪Swiper非法Grid，第3輪來源支持classChanges有效後，必須第4輪專用複核再UI校正，總5次且完整保留目錄資料；最後複核回非法Grid則4次停止不套用，不開新修正循環。既有三輪皆非法仍3次停止。沿AiCanvasPlannerChecks實作，未執行。 追加流程投影斷言：長system／HTML摘要小於20K、原文需求可讀；重試只列變更回饋與沿用欄位、不重複長內容，原始模型context不變。沿現有AiCanvasPlannerChecks，尚未執行。 追加request-scoped進度斷言（沿AiCanvasPlannerChecks）：真實provider呼叫前已送model-request，settings/resources/validation及兩輪request/response順序正確、時間單調、核定修改與模型呼叫數不變；雙formatter忽略TraceObserver、單事件64K裁切有提示。尚未執行，不代表HTTP串流或瀏覽器通過。 追加Gateway v2封套及版本斷言：預設plan；網站ja-JP與replyLocale zh-TW分離；ui-review明確階段；舊Gateway缺版本回503且不洩漏本文，既有422安全映射及呼叫數保留。Parallel真實服務的Schema／來源／class／設定／UI階段驗證另有獨立fake-provider執行器，尚未執行，不計MVC自動通過數。 追加來源順位回歸：CSS先載入且匹配更多裝飾class時，目前輪播owner的實際初始化JS仍須排在CSS之前，避免上下文裁切先丟失JS配置。內容複核不得把已來源驗證的JS class操作改回Grid。尚未執行。 追加本次Swiper重試回歸：外框／runtime卡片的Grid提案都必須回同一初始化owner，後續來源classChanges計畫安全套回原樹並經複核；未知class拒絕且原請求不變。來源檢索以1400行fixture驗證後段owner優先、擴大後包含其他initializer，不由前段通用swiper字詞占滿。 追加文字轉連結回歸：保留原片段巢狀原文及SelectedId；占位文字、改ID及空data-text拒絕，固定回覆於既有規劃預算內修正並審查。追加Swiper的#cards > .template Grid計畫拒絕，修正為來源引用class-only計畫。 新增AiMemoryStoreChecks，沿既有executor且只用獨立InMemory資料庫：新服務實例重讀、相同內容不加版本、正確版本更新、舊版本／重複新增／不存在資料的更新拒絕、站台／本人／功能／分類隔離、非法範圍拒絕；核對目前記憶與歷史的內容／記錄者／時間，以及模型的唯一索引與併發屬性。來源分析與語系記憶改走資料庫，不讀舊App_Data記憶檔。 追加大型class-only目錄審查／UI訊息去除重複完整HTML以控制預算、System.Text.Json與MVC Newtonsoft兩種formatter的身分／權限／知識偽造拒絕。 新增AiCanvasKnowledgeChecks（沿既有executor，臨時目錄與固定HTTP，不連外）：實際載入資源追蹤bundles輸入、SHA版本更新／刪除／尚未部署／部署後辨識、來源引用及字面事實重用、拒絕未引用需求資訊進共用記憶、外部／穿越／其他站台資源拒絕；來源class-only修改保留原文／節點／metadata，未知class與混改拒絕；同站CSS分析共用但跨站及個人語系隔離，身分／權限不能由請求指定。將Swiper舊固定欄數中介測試改為實際來源引用的class-only內容計畫及原有內容複核，保留舊中介屬性拒絕。 環境：獨立容器與純記憶體 HTTP handler，不連外。檢查關閉功能零 HTTP 呼叫、三家固定 HTTPS 目的地、驗證標頭、請求欄位與回覆格式轉換。Claude 有工作區 ID 時核對 anthropic-workspace-id 完全一致、空白時省略，其他供應商不得帶入；無效、超長及換行 ID 必須拒絕。模擬無權限、非 JSON 及超過大小上限回覆，並確認無外部金鑰的自架路由。模擬 DNS、安全連線、網路連線、Proxy 通道、回應中斷與未知 HttpRequestException，例外文字刻意放入假金鑰。透過實際模型清單服務驗證無模型查詢與保存必填的區別、三家 metadata GET 與驗證、Claude 分頁去重、Gemini generateContent 篩選與 token 編碼、OpenAI ID、空清單、錯誤碼、網路、非 JSON、超限與重複 cursor，不執行生成。另呼叫通用 AI 隔離斷言，核對純文字／多輪／圖片轉換、不強制 JSON、非法輸入零 HTTP、self 通用不支援、舊畫布 Gateway 契約／錯誤／呼叫數，以及共用服務保存加密本站設定後讀取與停用後即時拒絕；所有設定寫入只在獨立 InMemory fixture。 本輪實頁重現目錄為catalog_frame內six_swiper，新增外框與Swiper內Grid拒絕後依實際來源修正class-only計畫、普通圖庫不得套Swiper能力、待設定原生連結metadata與惡意metadata拒絕的服務斷言。 追加既有設定視窗交接的服務斷言：AvailableSettings傳遞、Span轉a後開link設定、既有link／directory純設定交接、語系校正不能更換設定目標、未宣告／任意動作／越界／不相容目標拒絕。 本輪沿既有executor增加語系策略傳遞：模型判定完整輸入語言、短句沿用ConversationLocale，HTML網站語系不變；目錄外框Grid計畫須修正到catalog，runtime直接template規則保留且非目錄／越界拒絕；單目標缺少目的網址可澄清。 追加選取Span送出「調整為連結」的隔離回歸：內容審查後建立無href的a，保留原ID及文字，不猜目的網址。人工另驗證未設定網址提示與後續設定網址、可點擊結果；上游已知安全錯誤原因在重試耗盡後不得被通用訊息蓋掉。 隔離執行 AiCanvasEdits 的輸入邊界、JSON 總預算與 selector 正規化，以及 AiCanvasPlannerChecks：繁中／簡中／日文／越文／英文／未知說法完整送到同一模型，SelectedId 與站台語系保留；以固定模型計畫確認純樣式保留自訂圖片清單。驗證區塊外目標修正一次、JSON／CSS 錯誤三次內修正、連續刪圖最多三次拒絕、澄清草稿先由 AI 審查一次，可推斷則改回操作計畫、仍必要才回問題、429 不重送、內容修改額外模型審查。 語系責任分離：BrowserLocale由navigator偏好送出，ReplyLocale由後端驗證並按Accept-Language品質權重補缺；網站內容語系仍從授權站台取得。隔離驗證台灣瀏覽器維護日文網站時回繁中區域用語、HTML保持日文；UI校正回覆故意帶中文HTML不得覆蓋已核定日文，無瀏覽器資訊才回退網站語系，無效語系不得注入提示。 補繁中網站回簡中摘要的實際回歸：計畫通過後獨立校正UI訊息，帶zh-tw並排除History，只採用summary／clarification，忽略校正回覆中所有操作；若校正格式失敗則不回可套用計畫。規劃最多3次＋固定1次訊息校正，呼叫數累計。 實頁四欄成功後「6個一排」上游回ClarificationNotQuestion，追加Gateway已知reason code保留、原始供應商訊息不洩漏、以協定修正指令要求clarification留空／說明放summary／回傳目前需求的可執行操作。 追加實際「換成四個一排」只設grid-template-columns卻仍Flex六欄的計畫回歸：缺display須補grid並釋放12個Bootstrap子項，明確display:flex卻設Grid軌道須三次內修正／拒絕，開發診斷保留安全具體Reason。 實頁四欄已定位成功但原col-lg-2讓Grid子項縮至約40px；補根容器Grid計畫時12個Bootstrap子項自動釋放繼承欄寬（width:auto／max-width:100%／min-width:0），不改class／HTML／明確指定的子項值，確認13條scoped規則。 實頁診斷觀察到模型使用不存在的 #container／#layout-container，新增 TargetAliases 明確綁定當前唯一根與selected，計畫套用前精確轉回真實ID；兩別名及直接子項需一次成功、HTML不變，實際同名ID或多根片段不得被別名覆寫。 診斷環境補Local啟動profile：IPv4／IPv6 loopback允許，Local遠端／無位址及Production本機皆拒絕；錯誤console需明確顯示診斷啟用狀態或實際計畫，避免安靜無資料。 追加三次失敗診斷保留實際安全selector與當前ID、JsonIgnore不回送；開發環境失敗回應可在console讀取，正式環境及成功回應不得暴露診斷，畫面不顯示技術資訊。 補頁面祖先前綴回歸：body #gallery > a、.page-wrapper .imageList > a、#page-outside #gallery > a 在只有gallery片段時重定位至唯一根／ID，只改兩個原有子項；不移除已命中局部節點之後的錯誤路徑。 追加目標診斷回歸：不存在 selector 與不支援動態 selector 在三次失敗後顯示不同具體原因；合法 :scope > a 只定位片段根容器兩個子項且一次成功。 補目前資料優先與舊助手問題干擾回歸：圖片／對齊的無依據問題連續兩次後須取得操作，三次仍無依據不得顯示澄清；真正兩組獨立目標需提供 clarificationTargets，點選其中一組的圖片後不可再詢問選哪組。 以12品牌 Bootstrap row／row-cols-lg-6／col-lg-2／g-3 回歸錯誤的寬度不足問題，確認 EditorStructure 明列框架、12子項與響應式 class，第二次計畫只對12子項覆寫25%寬度／flex-basis，HTML不變且不再問保留寬度或自動調整。 補驗證含乘法 calc((100% - 3 * 16px) / 4) 的等寬排列不被 CSS 值白名單拒絕；連續不同失敗需累積 ValidationFailures；空計畫三次後回傳明確未提供修改，不再要求補充需求。 回歸「變成4個一排」收到簡中寬度／間距問題時，第二次呼叫須帶網站語系、原問題與既有間距，固定回覆改為四欄計畫且不顯示草稿問題；真正兩組圖片選擇經審查後仍可詢問；另驗證模型未提供語言判讀時維持已驗證的ja-JP回覆預設，網站HTML語系獨立。 追加 OpenAI 多輪文字契約：assistant 歷史為 output_text，user 為 input_text，由既有 AiGenericContracts 假供應商斷言，不呼叫真實模型。",
+          "steps": "追加結果驗證契約：驅動節點只允許RuntimeAppearanceProperties，display/flex/justify-self/aspect-ratio等假排版與無執行期class的catalog仍拒絕；一般Flex保留。RuntimeContext非空時缺assertions不採用，實際owner／數值範圍驗證、經複核與UI後核定assertions不變。Parallel生成能力升3且Schema必填；獨立GrapesJS runtime-verification runner檢查執行值與寬度，不計MVC通過數，均未執行。 追加Flex假成功回歸：動態frame／initializer／wrapper的flex-wrap與justify-content提案不得當Swiper欄數調整，三輪拒絕不套用；一般圖庫Flex仍2呼叫完成。Parallel runner補驅動節點Schema拒絕同組屬性，能力標頭升2，既有色彩／普通Grid保留；未執行。 追加元件生成能力回歸：當前DOM初始化owner與runtime-card selectors傳入context；Gateway v2缺X-Canvas-Generation-Constraints=1明示503部署不符。Parallel另有真實服務fake-provider斷言：實際生成Schema分runtime／普通目標，拒絕runtime Grid／display:grid／breakpoints，保留color、普通圖庫Grid與classChanges。Parallel獨立執行器不計MVC通過數，兩端未執行。 追加非空錯引用回歸：invented sourceEvidence不能略過自動補引用，複核只保留當前generated-source；已知class無片段仍拒絕並列來源／匹配數。真實檔案fixture搭配規劃服務模擬缺片段，當輪直接補查而非新增模型重試，3模型呼叫且無失敗診斷。沿Planner／Knowledge既有執行器，未執行。 追加真實擷取器引用回歸：初始／expanded片段End-Start不得超過共用100上限；900行實際expanded fixture支援未附sourceEvidence的classChanges，自動引用後可經內容複核／UI校正，3呼叫無失敗診斷且ReviewProposal保留真實來源key。補引用、驗證、記憶使用相同上限。沿既有Planner／Knowledge執行器，未執行。 追加初始化首輪回歸：模型輸入含目前DOM的初始化owner及class-only契約，來源支持的classChanges首輪有效即可在內容複核／UI校正後完成（3呼叫且無失敗診斷）；非class屬性、文字、未知部署class各有具體拒絕原因。1400行獨立來源擴充後Prepare(false)重查仍保留其他initializer證據。沿既有Planner／Knowledge執行器，未執行。 追加最後規劃輪複核回歸：前兩輪Swiper非法Grid，第3輪來源支持classChanges有效後，必須第4輪專用複核再UI校正，總5次且完整保留目錄資料；最後複核回非法Grid則4次停止不套用，不開新修正循環。既有三輪皆非法仍3次停止。沿AiCanvasPlannerChecks實作，未執行。 追加流程投影斷言：長system／HTML摘要小於20K、原文需求可讀；重試只列變更回饋與沿用欄位、不重複長內容，原始模型context不變。沿現有AiCanvasPlannerChecks，尚未執行。 追加request-scoped進度斷言（沿AiCanvasPlannerChecks）：真實provider呼叫前已送model-request，settings/resources/validation及兩輪request/response順序正確、時間單調、核定修改與模型呼叫數不變；雙formatter忽略TraceObserver、單事件64K裁切有提示。尚未執行，不代表HTTP串流或瀏覽器通過。 追加Gateway v2封套及版本斷言：預設plan；網站ja-JP與replyLocale zh-TW分離；ui-review明確階段；舊Gateway缺版本回503且不洩漏本文，既有422安全映射及呼叫數保留。Parallel真實服務的Schema／來源／class／設定／UI階段驗證另有獨立fake-provider執行器，尚未執行，不計MVC自動通過數。 追加來源順位回歸：CSS先載入且匹配更多裝飾class時，目前輪播owner的實際初始化JS仍須排在CSS之前，避免上下文裁切先丟失JS配置。內容複核不得把已來源驗證的JS class操作改回Grid。尚未執行。 追加本次Swiper重試回歸：外框／runtime卡片的Grid提案都必須回同一初始化owner，後續來源classChanges計畫安全套回原樹並經複核；未知class拒絕且原請求不變。來源檢索以1400行fixture驗證後段owner優先、擴大後包含其他initializer，不由前段通用swiper字詞占滿。 追加文字轉連結回歸：保留原片段巢狀原文及SelectedId；占位文字、改ID及空data-text拒絕，固定回覆於既有規劃預算內修正並審查。追加Swiper的#cards > .template Grid計畫拒絕，修正為來源引用class-only計畫。 新增AiMemoryStoreChecks，沿既有executor且只用獨立InMemory資料庫：新服務實例重讀、相同內容不加版本、正確版本更新、舊版本／重複新增／不存在資料的更新拒絕、站台／本人／功能／分類隔離、非法範圍拒絕；核對目前記憶與歷史的內容／記錄者／時間，以及模型的唯一索引與併發屬性。來源分析與語系記憶改走資料庫，不讀舊App_Data記憶檔。 追加大型class-only目錄審查／UI訊息去除重複完整HTML以控制預算、System.Text.Json與MVC Newtonsoft兩種formatter的身分／權限／知識偽造拒絕。 新增AiCanvasKnowledgeChecks（沿既有executor，臨時目錄與固定HTTP，不連外）：實際載入資源追蹤bundles輸入、SHA版本更新／刪除／尚未部署／部署後辨識、來源引用及字面事實重用、拒絕未引用需求資訊進共用記憶、外部／穿越／其他站台資源拒絕；來源class-only修改保留原文／節點／metadata，未知class與混改拒絕；同站CSS分析共用但跨站及個人語系隔離，身分／權限不能由請求指定。將Swiper舊固定欄數中介測試改為實際來源引用的class-only內容計畫及原有內容複核，保留舊中介屬性拒絕。 環境：獨立容器與純記憶體 HTTP handler，不連外。檢查關閉功能零 HTTP 呼叫、三家固定 HTTPS 目的地、驗證標頭、請求欄位與回覆格式轉換。Claude 有工作區 ID 時核對 anthropic-workspace-id 完全一致、空白時省略，其他供應商不得帶入；無效、超長及換行 ID 必須拒絕。模擬無權限、非 JSON 及超過大小上限回覆，並確認無外部金鑰的自架路由。模擬 DNS、安全連線、網路連線、Proxy 通道、回應中斷與未知 HttpRequestException，例外文字刻意放入假金鑰。透過實際模型清單服務驗證無模型查詢與保存必填的區別、三家 metadata GET 與驗證、Claude 分頁去重、Gemini generateContent 篩選與 token 編碼、OpenAI ID、空清單、錯誤碼、網路、非 JSON、超限與重複 cursor，不執行生成。另呼叫通用 AI 隔離斷言，核對純文字／多輪／圖片轉換、不強制 JSON、非法輸入零 HTTP、self 通用不支援、舊畫布 Gateway 契約／錯誤／呼叫數，以及共用服務保存加密本站設定後讀取與停用後即時拒絕；所有設定寫入只在獨立 InMemory fixture。 本輪實頁重現目錄為catalog_frame內six_swiper，新增外框與Swiper內Grid拒絕後依實際來源修正class-only計畫、普通圖庫不得套Swiper能力、待設定原生連結metadata與惡意metadata拒絕的服務斷言。 追加既有設定視窗交接的服務斷言：AvailableSettings傳遞、Span轉a後開link設定、既有link／directory純設定交接、語系校正不能更換設定目標、未宣告／任意動作／越界／不相容目標拒絕。 本輪沿既有executor增加語系策略傳遞：模型判定完整輸入語言、短句沿用ConversationLocale，HTML網站語系不變；目錄外框Grid計畫須修正到catalog，runtime直接template規則保留且非目錄／越界拒絕；單目標缺少目的網址可澄清。 追加選取Span送出「調整為連結」的隔離回歸：內容審查後建立無href的a，保留原ID及文字，不猜目的網址。人工另驗證未設定網址提示與後續設定網址、可點擊結果；上游已知安全錯誤原因在重試耗盡後不得被通用訊息蓋掉。 隔離執行 AiCanvasEdits 的輸入邊界、JSON 總預算與 selector 正規化，以及 AiCanvasPlannerChecks：繁中／簡中／日文／越文／英文／未知說法完整送到同一模型，SelectedId 與站台語系保留；以固定模型計畫確認純樣式保留自訂圖片清單。驗證區塊外目標修正一次、JSON／CSS 錯誤三次內修正、連續刪圖最多三次拒絕、澄清草稿先由 AI 審查一次，可推斷則改回操作計畫、仍必要才回問題、429 不重送、內容修改額外模型審查。 語系責任分離：BrowserLocale由navigator偏好送出，ReplyLocale由後端驗證並按Accept-Language品質權重補缺；網站內容語系仍從授權站台取得。隔離驗證台灣瀏覽器維護日文網站時回繁中區域用語、HTML保持日文；UI校正回覆故意帶中文HTML不得覆蓋已核定日文，無瀏覽器資訊才回退網站語系，無效語系不得注入提示。 補繁中網站回簡中摘要的實際回歸：計畫通過後獨立校正UI訊息，帶zh-tw並排除History，只採用summary／clarification，忽略校正回覆中所有操作；若校正格式失敗則不回可套用計畫。規劃最多3次＋固定1次訊息校正，呼叫數累計。 實頁四欄成功後「6個一排」上游回ClarificationNotQuestion，追加Gateway已知reason code保留、原始供應商訊息不洩漏、以協定修正指令要求clarification留空／說明放summary／回傳目前需求的可執行操作。 追加實際「換成四個一排」只設grid-template-columns卻仍Flex六欄的計畫回歸：缺display須補grid並釋放12個Bootstrap子項，明確display:flex卻設Grid軌道須三次內修正／拒絕，開發診斷保留安全具體Reason。 實頁四欄已定位成功但原col-lg-2讓Grid子項縮至約40px；補根容器Grid計畫時12個Bootstrap子項自動釋放繼承欄寬（width:auto／max-width:100%／min-width:0），不改class／HTML／明確指定的子項值，確認13條scoped規則。 實頁診斷觀察到模型使用不存在的 #container／#layout-container，新增 TargetAliases 明確綁定當前唯一根與selected，計畫套用前精確轉回真實ID；兩別名及直接子項需一次成功、HTML不變，實際同名ID或多根片段不得被別名覆寫。 診斷環境補Local啟動profile：IPv4／IPv6 loopback允許，Local遠端／無位址及Production本機皆拒絕；錯誤console需明確顯示診斷啟用狀態或實際計畫，避免安靜無資料。 追加三次失敗診斷保留實際安全selector與當前ID、JsonIgnore不回送；開發環境失敗回應可在console讀取，正式環境及成功回應不得暴露診斷，畫面不顯示技術資訊。 補頁面祖先前綴回歸：body #gallery > a、.page-wrapper .imageList > a、#page-outside #gallery > a 在只有gallery片段時重定位至唯一根／ID，只改兩個原有子項；不移除已命中局部節點之後的錯誤路徑。 追加目標診斷回歸：不存在 selector 與不支援動態 selector 在三次失敗後顯示不同具體原因；合法 :scope > a 只定位片段根容器兩個子項且一次成功。 補目前資料優先與舊助手問題干擾回歸：圖片／對齊的無依據問題連續兩次後須取得操作，三次仍無依據不得顯示澄清；真正兩組獨立目標需提供 clarificationTargets，點選其中一組的圖片後不可再詢問選哪組。 以12品牌 Bootstrap row／row-cols-lg-6／col-lg-2／g-3 回歸錯誤的寬度不足問題，確認 EditorStructure 明列框架、12子項與響應式 class，第二次計畫只對12子項覆寫25%寬度／flex-basis，HTML不變且不再問保留寬度或自動調整。 補驗證含乘法 calc((100% - 3 * 16px) / 4) 的等寬排列不被 CSS 值白名單拒絕；連續不同失敗需累積 ValidationFailures；空計畫三次後回傳明確未提供修改，不再要求補充需求。 回歸「變成4個一排」收到簡中寬度／間距問題時，第二次呼叫須帶網站語系、原問題與既有間距，固定回覆改為四欄計畫且不顯示草稿問題；真正兩組圖片選擇經審查後仍可詢問；另驗證模型未提供語言判讀時維持已驗證的ja-JP回覆預設，網站HTML語系獨立。 追加 OpenAI 多輪文字契約：assistant 歷史為 output_text，user 為 input_text，由既有 AiGenericContracts 假供應商斷言，不呼叫真實模型。 階段契約回歸：擷取每次model system與context成對記錄，規劃／重新規劃必須含跨語言理解與ValidationFeedback契約；UiMessageReview獨立檢查FINAL UI LANGUAGE PASS與禁止操作，且不得帶Html、歷史、ResourceKnowledge、重試回饋或可套用的ApprovedPlan操作。不能要求語言審查帶規劃契約，也不能移除原規劃斷言以掩蓋失敗。 補需求分類階段回歸：InitializerTargets／SelectedAncestors的intent呼叫須依獨立多語分類契約檢查，不得要求編輯規劃契約；禁止帶HTML、ApprovedPlan與重試回饋。所有捕捉呼叫必須恰屬intent／plan／ui-review之一，三階段均須有案例覆蓋，LastPlanContext／LastPlanSystem只取實際Scope規劃輸入；未執行。",
           "expected": "普通目錄與JS輪播指引不得互相矛盾；class變更只來自當前已部署來源。這些斷言尚未執行。 新連結不丟原文，輪播卡片複合selector不能繞過JS驅動保護；斷言未執行，未代表瀏覽器通過。 資料庫記憶與歷史版本一致，拒絕舊憑證覆寫；記憶體斷言不代表SQL唯一鍵／外鍵／交易或多程序競爭已通過。 關閉不呼叫，金鑰不出現在 URL，三家結果統一為文字與單次模型呼叫資訊。中文、全形、遮罩與零寬字元金鑰在 Prepare 被拒絕；已存此類金鑰呼叫前拋出安全設定錯誤且 HTTP 次數為零，不洩漏原值。Gemini 思考內容不作為結果；錯誤不洩漏供應商本文，不重試或回退，非 JSON 與過大回覆拒絕。連線例外回傳 502 與對應分類提示，不含假金鑰或原始例外文字，HTTP 呼叫僅一次。模型查詢可不填模型，保存仍必填；清單正確轉換／去重／翻頁並保留 Claude 工作區，Gemini 僅取 generateContent，不支援的 ID 不列出；HTTP／網路／格式／大小與 cursor 異常不回部分清單，不洩漏金鑰、不重試回退，系統預設不連外。這是本地轉換與錯誤處理斷言，不代表真實供應商契約、網路、憑證、額度或模型能力已驗證。 所有自然語言需求均交 AI 規劃，不以中文正則直接執行；驗證失敗只在三次總預算內規劃修正，失敗不回可套用 HTML；呼叫數累計，原 HTML／圖片與自訂資料保留。固定回覆僅驗證資料傳遞與執行契約，不代表真實模型多語理解已通過。 本輪新增來源分析／記憶斷言尚未執行；來源引用不代表瀏覽器執行驗證通過。 補充輪播獨立需求判定、欄數目標禁止字體CSS冒充、來源class與斷言數值綁定及分類呼叫數回歸；中／日／越南語使用固定模型替身，不代表實際模型或瀏覽器通過。 2026-11-26追加空欄數提案拒絕與明確來源分析分支；獨立Parallel fixture未執行，MVC空提案須帶具體修正協定，不能只回傳中文錯誤。",
           "mode": "isolated",
           "executor": "sandbox/ai-provider-contracts"
@@ -4110,6 +4231,18 @@
           "steps": "環境：隔離測試站台、無檢視／只有檢視／有編輯帳號，以及使用者明確允許的外部測試金鑰。檢查 Settings、Token、Save、Test 直接 API 與防偽缺失；開頁後撤權或切站、兩分頁互相保存、舊防偽 Cookie 更新。修改開關、供應商、模型或金鑰操作，確認未保存時無法測試；保存後檢查 Test POST 無 Body、無設定欄位且保留防偽 header。以舊格式 Body 傳入不同供應商／模型／金鑰，確認不能覆寫後端已存設定。取消費用確認，再測已儲存的無效金鑰、模型不存在、額度不足、逾時與不相容回覆。自架停機時用已保存外部設定重試，並在測試前後比對已保存開關與內容。",
           "expected": "讀寫與測試權限皆於後端檢查；跨站與無防偽拒絕，保存仍拒絕舊設定版本；取得最新 Token 失敗不得 POST，不自動重送業務或模型呼叫。Test 僅依目前授權站台已儲存設定呼叫，不採用 Body 草稿，測試內容由後端建立；未保存變更時停用測試並提示先儲存。系統預設及外部服務成功彈窗與狀態文字統一只顯示「連線成功」，失敗不得顯示成功。取消測試零模型請求；測試不保存或開放功能；自架僅健康檢查，外部只傳固定測試內容，檢查範圍保留在內部規格。外部不受自架可用性阻擋，失敗明示且不默默回退。回應與瀏覽器持久儲存沒有金鑰原文或密文。頁面 no-store。此為未執行的人工與外部驗收，不列自動通過數。",
           "mode": "review"
+        },
+        {
+          "id": "SystemManagement.AiSettings.image-product-new-spec",
+          "title": "對話建立新商品規格的權限與站台隔離",
+          "mode": "review",
+          "requiredFeatures": [
+            "AiAssistant",
+            "ProductList",
+            "SpecSetting"
+          ],
+          "steps": "獨立測試SQL與媒體目錄。提供本站不存在的兩維規格，具SpecSetting.CanCreate時經預覽確認後建立本站類型及選項；只有商品新增權時需明確追問既有可用規格，不可暗自新增規格。預覽後撤銷規格權亦拒絕新選項，商品與規格同一交易回滾。相同名稱在別站存在不得拿別站ID；本站同名多筆不得任意選第一筆。未確認及純整理不寫入。內部人工驗收，無executor。",
+          "expected": "使用者在對話補齊資料、核對預覽並確認後，沿標準商品／規格／圖片／畫布服務實際建立；未確認不寫入，失敗不誤報全部成功，重試不重複新增。SQL／檔案與模型端驗收須實際執行，來源登錄不是執行通過。"
         }
       ]
     },

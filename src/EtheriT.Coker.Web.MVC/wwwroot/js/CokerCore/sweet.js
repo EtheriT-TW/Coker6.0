@@ -3,6 +3,13 @@
         config: {
             timeout: 1500
         },
+        toast: function (text, icon) {
+            return Swal.fire({
+                toast: true, position: "top-end", icon: icon || "success", text: text,
+                showConfirmButton: false, timer: 2200, timerProgressBar: true,
+                returnFocus: false
+            });
+        },
         loading: function (title, text) {
             Swal.fire({
                 title: title || "資料處理中，請稍後。",

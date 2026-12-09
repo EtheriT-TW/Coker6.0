@@ -62,7 +62,7 @@ public sealed record BackofficeTestListModel(
     public string ScopeStamp => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
         System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(Pages.Select(page => new
         {
-            page.Id, page.Sources,
+            page.Id, page.Sources, SourceVersion = BackofficeWorkflowCatalog.For(page.Id)?.Fingerprint,
             Cases = page.Cases.Select(test => new { test.Id, test.Executor, test.Steps, test.Expected, test.RequiredFeatures, test.Verification })
         })))));
 }

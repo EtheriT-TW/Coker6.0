@@ -26,6 +26,7 @@
         "wwwroot/js/CokerCore/Address.js",
         "wwwroot/js/CokerCore/Advertise.js",
         "wwwroot/js/CokerCore/Articles.js",
+        "wwwroot/js/CokerCore/AiManagement.js",
         "wwwroot/js/CokerCore/Company.js",
         "wwwroot/js/CokerCore/Contact.js",
         "wwwroot/js/CokerCore/Directory.js",

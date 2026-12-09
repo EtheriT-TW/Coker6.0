@@ -45,6 +45,15 @@ namespace EtheriT.Coker.Application.Tag
         {
             ResponseMessageDto output = new ResponseMessageDto() { Success = false };
             var data = JsonConvert.DeserializeObject<TagGetAllListDto>(dto.Values);
+            // DevExtreme 更新時只送出有改的欄位，用 JObject 判斷哪些欄位真的有帶，避免把沒改的欄位洗成預設值。
+            var values = Newtonsoft.Json.Linq.JObject.Parse(string.IsNullOrWhiteSpace(dto.Values) ? "{}" : dto.Values);
+            bool HasValue(string name) => values.Property(name, StringComparison.OrdinalIgnoreCase) != null;
+            static string? NormalizeBrandName(string? value)
+            {
+                var text = value?.Trim();
+                if (string.IsNullOrEmpty(text)) return null;
+                return text.Length > 100 ? text.Substring(0, 100) : text;
+            }
 
             try
             {
@@ -54,13 +63,18 @@ namespace EtheriT.Coker.Application.Tag
 
                 if (data != null)
                 {
-                    db_t = db.Tags.Where(e => e.FK_WebsiteId == webid && e.Title == data.Title).FirstOrDefault();
+                    var titleChanged = HasValue(nameof(TagGetAllListDto.Title));
+                    db_t = titleChanged
+                        ? db.Tags.Where(e => e.FK_WebsiteId == webid && e.Title == data.Title && e.Id != (dto.Key ?? 0)).FirstOrDefault()
+                        : null;
                     if (dto.Key == null && db_t == null)
                     {
                         Core.Models.Tag t = new Core.Models.Tag
                         {
                             FK_WebsiteId = webid,
                             Title = data.Title,
+                            IsBrand = data.IsBrand,
+                            BrandName = NormalizeBrandName(data.BrandName),
                             CreatorUserId = usetId,
                         };
                         db.Tags.Add(t);
@@ -77,7 +91,9 @@ namespace EtheriT.Coker.Application.Tag
 
                         if (db_t != null)
                         {
-                            db_t.Title = data.Title;
+                            if (titleChanged) db_t.Title = data.Title;
+                            if (HasValue(nameof(TagGetAllListDto.IsBrand))) db_t.IsBrand = data.IsBrand;
+                            if (HasValue(nameof(TagGetAllListDto.BrandName))) db_t.BrandName = NormalizeBrandName(data.BrandName);
                             db_t.LastModifierUserId = usetId;
                             db_t.LastModificationTime = DateTime.Now;
                             db.SaveChanges();
@@ -216,7 +232,9 @@ namespace EtheriT.Coker.Application.Tag
                                                                 .Where(tgg => tgg != null && !tgg.IsDeleted)
                                                                 .Select(tgg => tgg!.Title)
                                                             ) : null,
-                                           SiteNameTitle = s.Title
+                                           SiteNameTitle = s.Title,
+                                           IsBrand = t.IsBrand,
+                                           BrandName = t.BrandName
                                        }).ToListAsync();
 
                 var output = DataSourceLoader.Load(dataQuery, loadOptions);

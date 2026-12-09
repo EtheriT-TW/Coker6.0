@@ -5,6 +5,13 @@
 <div class="px-4 pb-4">
     <h1 class="title fw-bold fs-3 mb-3">AI 執行紀錄</h1>
     <div class="alert alert-info">僅記錄本功能上線後，你在本站使用後台聊天小窗的處理結果。既有畫布、匯入與其他操作者的對話不包含在內；未記錄不代表未執行。</div>
+    @if (ViewData["KnowledgeGaps"] is IReadOnlyList<AssistantGapDetail> gaps && gaps.Count > 0) {
+        <section class="card mb-3"><div class="card-body"><h2 class="h5">我的待補需求</h2><p class="text-secondary">只列本站本人最近25筆主題，不是已完成的業務操作，也不會直接成為系統共用知識。</p>
+            <table class="table"><thead><tr><th>功能</th><th>需求主題</th><th>狀態</th></tr></thead><tbody>
+            @foreach (var gap in gaps) { <tr><td>@gap.Feature</td><td>@gap.Topic</td><td>@gap.State</td></tr> }
+            </tbody></table>
+        </div></section>
+    }
     <section class="card"><div class="card-body">
         <p class="text-secondary">紀錄包含採用的聊天偏好版本、模型及處理結果，不保存對話原文、圖片或金鑰。這些紀錄不會作為 AI 記憶使用。</p>
         @if (Model.Items.Count == 0)
@@ -20,7 +27,7 @@
                     <tr><td>@(DateTime.SpecifyKind(item.UpdatedAtUtc, DateTimeKind.Utc).AddHours(8).ToString("yyyy/MM/dd HH:mm:ss"))</td>
                         <td>@provider<br /><small>@(string.IsNullOrEmpty(item.Model) ? "未取得模型名稱" : item.Model)</small></td>
                         <td>@outcome</td><td>@((item.DurationMs / 1000.0).ToString("0.0")) 秒</td>
-                        <td>@item.Tone · @item.Detail<br /><small>站台偏好版本 @item.StyleVersion<br />系統知識：@item.KnowledgeVersion<br />操作背景：@item.CurrentFeature</small></td></tr>
+                        <td>@item.Tone · @item.Detail<br /><small>站台偏好版本 @item.StyleVersion<br />系統知識：@item.KnowledgeVersion<br />操作背景：@item.CurrentFeature<br />處理功能：@item.EngineTool<br />工具結果：@item.EngineResult<br />能力版本：@item.EngineVersion</small></td></tr>
                 }</tbody>
             </table></div>
         }

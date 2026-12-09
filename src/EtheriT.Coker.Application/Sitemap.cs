@@ -78,6 +78,8 @@ namespace EtheriT.Coker.Application
             await setTechnicalCertificateUrl(urlset.Urls);
             return NormalizeUrlset(urlset);
         }
+        // 網址規則集中於 PublicUrlRules；此處只負責接上站台主網址。
+        private string BuildUrl(string relativePath) => $"{siteUrl.TrimEnd('/')}/{relativePath}";
         private string BuildHomeUrl(WebSiteOrgNameDto site)
         {
             var normalizedSiteUrl = siteUrl.TrimEnd('/');
@@ -100,7 +102,7 @@ namespace EtheriT.Coker.Application
                         orgName = webSites.Find(e => e.Id == map.FK_WebsiteId)?.OrgName??"";
                         Urls.Add(new UrlDto
                         {
-                            loc = $"{siteUrl}/{orgName}/{map.RouterName}".Replace("//", "/").Replace(":/", "://"),
+                            loc = BuildUrl(PublicUrlRules.MenuPath(orgName, map.RouterName)),
                             lastmod = FormatLastModified(map.LastModificationTime ?? map.CreationTime)
                         });
                     }
@@ -116,7 +118,7 @@ namespace EtheriT.Coker.Application
                 Arti.ForEach(a => {
                     Urls.Add(new UrlDto
                     {
-                        loc = $"{siteUrl}/{site.OrgName}/search/article/{a.Id}".Replace("//", "/").Replace(":/", "://"),
+                        loc = BuildUrl(PublicUrlRules.ArticlePath(site.OrgName, a.Id)),
                         lastmod = FormatLastModified(a.LastModificationTime ?? a.CreationTime)
                     });
                 });
@@ -130,7 +132,7 @@ namespace EtheriT.Coker.Application
                 prods.ForEach(p => {
                     Urls.Add(new UrlDto
                     {
-                        loc = $"{siteUrl}/{site.OrgName}/search/product/{p.Id}".Replace("//", "/").Replace(":/", "://"),
+                        loc = BuildUrl(PublicUrlRules.ProductPath(site.OrgName, p.Id)),
                         lastmod = FormatLastModified(p.LastModificationTime ?? p.CreationTime)
                     });
                 });
@@ -154,9 +156,7 @@ namespace EtheriT.Coker.Application
                 {
                     Urls.Add(new UrlDto
                     {
-                        loc = $"{siteUrl}/{site.OrgName}/search/techcert/{certificate.Id}"
-                            .Replace("//", "/")
-                            .Replace(":/", "://"),
+                        loc = BuildUrl(PublicUrlRules.TechnicalCertificatePath(site.OrgName, certificate.Id)),
                         lastmod = FormatLastModified(
                             certificate.LastModificationTime ?? certificate.CreationTime)
                     });

@@ -21,6 +21,12 @@
                             <div id="ProdModalTagFilter"></div>
                         </div>
 
+                        @* 品牌過濾：網站有品牌標籤時才由 ProdListModal.js 顯示。 *@
+                        <div class="prod-modal-brand-filter d-none">
+                            <label class="form-label fw-bold mb-1" for="ProdModalBrandFilter">品牌</label>
+                            <div id="ProdModalBrandFilter"></div>
+                        </div>
+
                         <div class="form-check form-switch prod-modal-availability-filter">
                             <input id="ProdModalExcludeUnavailable" class="form-check-input" type="checkbox" role="switch" checked>
                             <label class="form-check-label" for="ProdModalExcludeUnavailable">隱藏售完、下架及庫存為 0 的商品</label>
@@ -39,6 +45,7 @@
                             {
                                 pids = new JS("ProdListModalApi.loadParams.pids"),
                                 tagIds = new JS("ProdListModalApi.loadParams.tagIds"),
+                                brand = new JS("ProdListModalApi.loadParams.brand"),
                                 excludeUnavailable = new JS("ProdListModalApi.loadParams.excludeUnavailable")
                             })
                         )

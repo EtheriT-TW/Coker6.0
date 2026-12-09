@@ -1,3 +1,7 @@
+@using EtheriT.Coker.Web.MVC.Common
+@using EtheriT.Coker.Web.MVC.Extensions
+@if (Context.HasPermission(CokerContextKeys.AiAssistant))
+{
 <div id="AssistantChat" data-api-base="@Url.Content("~/api/AssistantChat")" data-page-controller="@ViewContext.RouteData.Values["controller"]" data-page-action="@ViewContext.RouteData.Values["action"]" hidden>
     <button id="AssistantChatToggle" type="button" class="btn btn-primary shadow" aria-controls="AssistantChatPanel" aria-expanded="false">AI 助理</button>
     <section id="AssistantChatPanel" class="card shadow" aria-label="後台 AI 助理" hidden>
@@ -12,8 +16,8 @@
         </div>
         <section id="AssistantChatHelp" class="assistant-chat-help" aria-label="使用說明" hidden>
             <div class="d-flex align-items-center justify-content-between"><strong>使用說明</strong><button id="AssistantChatHelpClose" class="assistant-icon-button" type="button" aria-label="關閉使用說明"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button></div>
-            <p>可詢問功能、釐清需求或整理文案；目前不會直接修改商品、文章或頁面。</p>
-            <p>Enter 送出，Shift＋Enter 換行。</p>
+            <p>可詢問功能、查詢商品／文章名稱、診斷購物車顯示條件及前往有權限的功能或商品新增表單；目前不會代填、儲存或直接修改商品、文章或頁面。</p>
+            <p>Enter 送出，Shift＋Enter 換行。等待時間只表示已經過多久，不代表處理進度；等待中可收起小窗，請先不要重新整理頁面。</p>
             <p>歷史搜尋可尋找標題、你輸入的訊息與 AI 回覆，不包含附件內容。</p>
             <p>圖片：PNG、JPEG、WebP，每段對話最多四張，每張 4 MiB、合計 8 MiB。</p>
             <p>文件：每次最多兩份。TXT／MD／CSV 須為 UTF-8，每份最多 256 KiB；DOCX 每份最多 2 MiB，只讀本文。文件文字合計最多 12000 字。尚不支援 PDF、DOC 或掃描文件。</p>
@@ -51,3 +55,5 @@
 <link rel="stylesheet" href="~/css/assistant-chat.min.css" asp-append-version="true" />
 <script src="~/js/assistant-opencc.min.js" asp-append-version="true"></script>
 <script src="~/js/AssistantChat.min.js" asp-append-version="true"></script>
+
+}

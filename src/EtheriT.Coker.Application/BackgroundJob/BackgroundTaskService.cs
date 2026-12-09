@@ -380,6 +380,8 @@ namespace EtheriT.Coker.Application.BackgroundJob
             await using var db = CreateDb();
             var now = DateTime.Now;
             var staleBefore = now.AddHours(-6);
+            var logsBefore = now.AddDays(-90);
+            await db.ImportLogs.Where(x => x.CreationTime < logsBefore).ExecuteDeleteAsync();
             var staleTasks = await db.BackgroundTasks
                 .Where(x => x.ActiveKey != null)
                 .Where(x => x.Status == BackgroundTaskStatusEnum.Queued
@@ -389,6 +391,21 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 .ToListAsync();
             foreach (var staleTask in staleTasks)
             {
+                // 站台重啟等原因讓任務中斷時，程式來不及寫紀錄，在這裡補一筆。
+                if (staleTask.Status != BackgroundTaskStatusEnum.CancelRequested
+                    && staleTask.Type is BackgroundTaskTypeEnum.SiteCrawl or BackgroundTaskTypeEnum.ArticleImport)
+                    db.ImportLogs.Add(new ImportLog
+                    {
+                        FK_WebsiteId = staleTask.FK_WebsiteId,
+                        FK_UserId = staleTask.FK_UserId,
+                        FK_BackgroundTaskId = staleTask.Id,
+                        Type = staleTask.Type,
+                        Level = ImportLogLevelEnum.Fatal,
+                        Stage = "逾時",
+                        Message = "匯入超過六小時沒有進度，系統已自動結束（可能是站台重新啟動造成中斷）。",
+                        CreationTime = now,
+                        CreatorUserId = staleTask.FK_UserId
+                    });
                 if (staleTask.Type == BackgroundTaskTypeEnum.SiteCrawl)
                 {
                     await CloseStaleSiteCrawlAsync(db, staleTask, staleBefore, now);

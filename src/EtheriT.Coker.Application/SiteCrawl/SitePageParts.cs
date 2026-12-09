@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Web;
 using HtmlAgilityPack;
 
 namespace EtheriT.Coker.Application.SiteCrawl;
@@ -32,6 +33,13 @@ internal static partial class SitePageParts
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();
 
+    // 左欄的展開按鈕沒有網址，href 是折疊區塊 id「#collapseSub{sub_id}-{層}」。
+    [GeneratedRegex(@"^#collapseSub(?<id>\d+)-")]
+    private static partial Regex CollapseToggle();
+
+    [GeneratedRegex(@"^\d+$")]
+    private static partial Regex Digits();
+
     internal static IReadOnlyList<SiteMarqueeItem> ReadMarquee(HtmlDocument document, Uri pageUrl)
     {
         var items = new List<SiteMarqueeItem>();
@@ -50,6 +58,7 @@ internal static partial class SitePageParts
 
     internal static IReadOnlyList<SiteMenuLink> ReadSectionMenu(HtmlDocument document, Uri pageUrl, string host)
     {
+        if (ReadOwnGroup(document, pageUrl, host) is { Count: > 0 } own) return own;
         var links = new List<SiteMenuLink>();
         foreach (var anchor in document.DocumentNode.SelectNodes(SectionLinks) ?? Enumerable.Empty<HtmlNode>())
         {
@@ -64,6 +73,51 @@ internal static partial class SitePageParts
                 anchor.GetAttributeValue("target", "") == "_blank", []));
         }
         return links;
+    }
+
+    // 左欄用折疊群組分開各頁的子頁（例 社團活動 #collapseSub8-1、社團參訪 #collapseSub9-1）時，只取這頁自己那一組的第一層，
+    // 否則兩組子頁會全部算到第一個選單。群組裡的下一層群組（例 日常剪影 → 108年度）本身就是一頁，網址用 sub_id 組回來。
+    private static List<SiteMenuLink> ReadOwnGroup(HtmlDocument document, Uri pageUrl, string host)
+    {
+        var links = new List<SiteMenuLink>();
+        var subId = HttpUtility.ParseQueryString(pageUrl.Query)["sub_id"]?.Trim() ?? "";
+        if (!Digits().IsMatch(subId)) return links;
+        var group = document.DocumentNode.SelectSingleNode(
+            $"//*[@id='left_main_menu']//*[starts-with(@id,'collapseSub{subId}-')]");
+        foreach (var anchor in group?.SelectNodes(".//a[@href]") ?? Enumerable.Empty<HtmlNode>())
+        {
+            if (anchor.Ancestors().FirstOrDefault(node =>
+                    node.GetAttributeValue("id", "").StartsWith("collapseSub", StringComparison.Ordinal)) != group) continue;
+            var title = Text(anchor);
+            if (title == null || GroupLinkUrl(anchor, pageUrl) is not { } target || !SiteCrawlHttp.IsAllowed(target, host)) continue;
+            var key = SiteLayoutScanner.PageKey(target);
+            if (links.Any(link => SiteLayoutScanner.PageKey(link.Url!) == key)) continue;
+            links.Add(new SiteMenuLink(Truncate(title, MaxMenuTitleLength), target,
+                anchor.GetAttributeValue("target", "") == "_blank", []));
+        }
+        return links;
+    }
+
+    private static Uri? GroupLinkUrl(HtmlNode anchor, Uri pageUrl)
+    {
+        var href = HtmlEntity.DeEntitize(anchor.GetAttributeValue("href", "")).Trim();
+        var toggle = CollapseToggle().Match(href);
+        if (toggle.Success)
+        {
+            var auId = HttpUtility.ParseQueryString(pageUrl.Query)["au_id"]?.Trim() ?? "";
+            return Digits().IsMatch(auId)
+                ? new UriBuilder(pageUrl) { Query = $"au_id={auId}&sub_id={toggle.Groups["id"].Value}", Fragment = "" }.Uri
+                : null;
+        }
+        return !href.StartsWith('#') && Uri.TryCreate(pageUrl, href, out var target) ? target : null;
+    }
+
+    // 內文區 #cont 上方的標題圖（例 一心育幼院 行事公告的文章、徵信各年度），不在內文裡。
+    internal static Uri? ReadTitleImage(HtmlDocument document, Uri pageUrl)
+    {
+        var image = document.DocumentNode.SelectSingleNode("//*[@id='titleImg']//img");
+        var src = image == null ? "" : HtmlEntity.DeEntitize(SiteCrawlHtml.ImageSource(image)).Trim();
+        return src.Length > 0 && Uri.TryCreate(pageUrl, src, out var url) && url.Scheme is "http" or "https" ? url : null;
     }
 
     internal static Uri? ReadLogo(HtmlDocument document, Uri pageUrl)

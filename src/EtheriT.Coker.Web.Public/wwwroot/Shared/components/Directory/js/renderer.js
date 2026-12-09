@@ -172,6 +172,9 @@
             target = "_self";
         }
 
+        // 文章設有外部連結時開新分頁，實際轉址由伺服器處理。
+        if (data.isExternalLink) target = "_blank";
+
         if (!/^http/.test(path)) {
             path = path.replace("//", "/");
         }
@@ -193,6 +196,7 @@
         return {
             path: path,
             allContent: isAllContent,
+            external: data.isExternalLink === true,
             label: data.title || "查看內容",
             target: target,
             title: target === "_blank"
@@ -221,17 +225,21 @@
                 }
             }
             if ($content.attr("data-directory-clickable-card") === "true") {
+                const openCard = () => {
+                    if (linkData.external) w.open(linkData.path, "_blank", "noopener,noreferrer");
+                    else w.location.href = linkData.path;
+                };
                 $content.attr({ role: "link", tabindex: "0", "data-directory-href": linkData.path });
                 $content.off("click.directoryCard keydown.directoryCard")
                     .on("click.directoryCard", function (event) {
                         if ($(event.target).closest("button, .btn_addToCar, .btn_fav, .shareBlock, .tags, a").length) return;
-                        w.location.href = linkData.path;
+                        openCard();
                     })
                     .on("keydown.directoryCard", function (event) {
                         if (event.key !== "Enter" && event.key !== " ") return;
                         if ($(event.target).closest("button, .btn_addToCar, .btn_fav, .shareBlock, .tags, a").length) return;
                         event.preventDefault();
-                        w.location.href = linkData.path;
+                        openCard();
                     });
                 return;
             }

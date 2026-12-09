@@ -16,7 +16,8 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
         SiteArticleInfo? Article = null, SiteArticleList? List = null, string? Title = null,
         IReadOnlySet<string>? ContentLinks = null, IReadOnlyList<string>? Breadcrumb = null,
         IReadOnlyList<SiteMarqueeItem>? Marquee = null, IReadOnlyList<SiteMenuLink>? SectionLinks = null,
-        string? SubTitle = null, IReadOnlyList<Uri>? SubCategories = null, Uri? Logo = null);
+        string? SubTitle = null, IReadOnlyList<Uri>? SubCategories = null, Uri? Logo = null,
+        Uri? ExternalUrl = null, Uri? TitleImage = null);
     private const string Banner = "contains(@class,'banner') or contains(@class,'swiper') or contains(@class,'carousel') or contains(@class,'slider') or contains(@class,'hero') or contains(@id,'banner')";
     private const string Footer = "//*[@role='contentinfo' or @id='footer' or contains(concat(' ',normalize-space(@class),' '),' footer ')]";
     private const string LegacyFooter = "//*[ @id='foorerContent' or contains(concat(' ',normalize-space(@class),' '),' foorerContent ') or @id='footerContent' or contains(concat(' ',normalize-space(@class),' '),' footerContent ')]";
@@ -44,6 +45,8 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
         var listedArticles = new HashSet<string>(StringComparer.Ordinal);
         var referrers = new Dictionary<string, string>(StringComparer.Ordinal);
         var brokenLinks = new List<string>();
+        var brokenByPage = new List<(string? From, string Link)>();
+        var externalRedirects = new List<(Uri Url, string Message)>();
         var entryRedirects = 0;
         await using var renderer = new SiteCrawlRenderSession(browsers, root.IdnHost, result, logger);
         Enqueue(root, root, pending, seen, variants, result);
@@ -52,6 +55,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
             await checkpoint();
             token.ThrowIfCancellationRequested();
             if (fetched.Contains(uri.AbsoluteUri)) continue;
+            result.Logs.EnterPage(uri);
             try
             {
                 var reply = await http.GetAsync(uri, root.IdnHost, false, 2 * 1024 * 1024, token);
@@ -83,9 +87,11 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
                     layout = layout with { Article = article, List = list };
                 // 內文全部留著：選單、文章，以及事後才知道要建隱藏選單的獨立頁面都會用到。
                 var contentNode = ReadContent(rendered ?? page);
+                await AppendDownloadPagesAsync(contentNode, reply.Url, root.IdnHost, result, token);
                 layout = layout with
                 {
                     Content = contentNode,
+                    TitleImage = SitePageParts.ReadTitleImage(rendered ?? page, reply.Url),
                     Title = SiteArticleDetector.PageName(rendered ?? page),
                     SubTitle = SiteArticleDetector.ReadSubTitle(rendered ?? page),
                     Breadcrumb = SiteArticleDetector.ReadBreadcrumb(rendered ?? page, reply.Url, root.IdnHost),
@@ -118,7 +124,13 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
             catch (HttpRequestException ex) when (!token.IsCancellationRequested && ex.StatusCode == HttpStatusCode.NotFound)
             {
                 var from = referrers.GetValueOrDefault(PageKey(uri));
+                brokenByPage.Add((from, uri.PathAndQuery));
                 brokenLinks.Add(from == null ? uri.PathAndQuery : $"{uri.PathAndQuery}（來自 {from}）");
+            }
+            // 轉到外站的可能是列表裡的文章，掃完才知道；是的話由文章匯入建成外部連結，不算錯誤。
+            catch (SiteCrawlExternalRedirectException ex)
+            {
+                externalRedirects.Add((uri, ex.Message));
             }
             catch (Exception ex) when (!token.IsCancellationRequested &&
                 ex is HttpRequestException or InvalidOperationException or OperationCanceledException)
@@ -129,8 +141,22 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
             if (pending.Count > 0) await Task.Delay(500, token);
         }
         if (brokenLinks.Count > 0)
-            result.AddError($"舊站有 {brokenLinks.Count} 個連結找不到頁面（404），已略過：" +
+            result.AddMessage($"舊站有 {brokenLinks.Count} 個連結找不到頁面（404），已略過：" +
                 string.Join("、", brokenLinks.Take(MaxBrokenLinksShown)) + (brokenLinks.Count > MaxBrokenLinksShown ? " 等" : "") + "。");
+        // 匯入紀錄依「放這些失效連結的頁面」各記一筆；匯入結果畫面仍是上面合併的一句。
+        foreach (var group in brokenByPage.GroupBy(item => item.From))
+        {
+            result.Logs.EnterPage(group.Key == null ? root : new Uri(root, group.Key));
+            result.Logs.Warning($"這一頁有 {group.Count()} 個連結找不到頁面（404），已略過：{string.Join("、", group.Select(item => item.Link))}。");
+        }
+        var listedKeys = pages.SelectMany(page => page.List?.Items ?? []).Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
+        foreach (var (url, message) in externalRedirects)
+        {
+            if (SiteArticleDetector.ArticleKey(url) is { } key && listedKeys.Contains(key)) continue;
+            result.Logs.EnterPage(url);
+            result.AddError($"無法抓取 {url.PathAndQuery}。{message}");
+        }
+        result.Logs.LeavePage();
         ResolveSubPages(pages);
         return pages;
     }
@@ -141,7 +167,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
     private static void ResolveSubPages(List<LayoutPage> pages)
     {
         var lists = pages.Where(page => page.List != null).Select(page => PageKey(page.Url)).ToHashSet(StringComparer.Ordinal);
-        var articles = new Dictionary<string, string>(StringComparer.Ordinal);
+        var articles = new Dictionary<string, SiteArticleItem>(StringComparer.Ordinal);
         for (var i = 0; i < pages.Count; i++)
         {
             if (pages[i].List is not { } list) continue;
@@ -150,7 +176,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
                 .ToList();
             var items = list.Items.Except(subCategories).ToList();
             foreach (var item in items.Where(item => SiteArticleDetector.IsSubPageKey(item.Key)))
-                articles.TryAdd(PageKey(item.Url), item.Key);
+                articles.TryAdd(PageKey(item.Url), item);
             if (subCategories.Count > 0)
                 pages[i] = pages[i] with
                 {
@@ -162,8 +188,11 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
         {
             var page = pages[i];
             if (page.Article == null && page.List == null && page.Content != null
-                && articles.TryGetValue(PageKey(page.Url), out var key))
-                pages[i] = page with { Article = new SiteArticleInfo(key, page.Title ?? key) };
+                && articles.TryGetValue(PageKey(page.Url), out var item))
+                pages[i] = page with
+                {
+                    Article = SiteArticleDetector.PreferListTitle(new SiteArticleInfo(item.Key, page.Title ?? item.Key), item.Title)
+                };
         }
     }
 
@@ -173,7 +202,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
     // 再用瀏覽器重抓，判斷方式和掃描一致。瀏覽器失敗時用 HTTP 版本，少的只是 JS 載入的內容。
     // key 是列表給的文章識別碼；sub: 開頭（只有 sub_id 的頁面）要渲染後確認目標頁不是列表才算文章。
     internal async Task<LayoutPage?> FetchArticleAsync(Uri url, string key, string host, SiteCrawlRenderSession renderer,
-        CancellationToken token)
+        SiteLayoutResult result, CancellationToken token)
     {
         var reply = await http.GetAsync(url, host, false, 2 * 1024 * 1024, token);
         await using var content = reply.Content;
@@ -188,8 +217,12 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
             article = SiteArticleDetector.ReadArticle(rendered) ?? article;
         }
         article ??= SiteArticleDetector.ReadSubPageArticle(page, reply.Url, host, key);
-        return article == null ? null : new LayoutPage(Normalize(reply.Url), null, null, ReadContent(page), article,
-            Title: SiteArticleDetector.PageName(page), SubTitle: SiteArticleDetector.ReadSubTitle(page));
+        if (article == null) return null;
+        var contentNode = ReadContent(page);
+        await AppendDownloadPagesAsync(contentNode, reply.Url, host, result, token);
+        return new LayoutPage(Normalize(reply.Url), null, null, contentNode, article,
+            Title: SiteArticleDetector.PageName(page), SubTitle: SiteArticleDetector.ReadSubTitle(page),
+            TitleImage: SitePageParts.ReadTitleImage(page, reply.Url));
     }
 
     private void Enqueue(Uri uri, Uri root, Queue<Uri> pending, HashSet<string> seen,
@@ -311,6 +344,40 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
             ?? root.SelectSingleNode(Footer) ?? root.SelectSingleNode(LegacyFooter);
         return new LayoutPage(url, ReadScriptedBanner(root) ?? Detach(banner), DetachWithSiblingStyles(footer),
             Logo: SitePageParts.ReadLogo(document, url));
+    }
+
+    private const string DownloadRows = ".//*[contains(concat(' ',normalize-space(@class),' '),' myDonwload ')]";
+    private const int MaxDownloadPages = 50;
+
+    // 舊站下載頁一頁列 10 個檔案，其餘要用「前往」下拉切換（例 一心育幼院 徵信）；把後面各頁的檔案接在第 1 頁後面。
+    private async Task AppendDownloadPagesAsync(HtmlNode? content, Uri url, string host, SiteLayoutResult result,
+        CancellationToken token)
+    {
+        var last = content?.SelectNodes(DownloadRows)?.LastOrDefault();
+        if (last == null) return;
+        var pageCount = content!.SelectNodes(".//select[@id='pageJump']//option")?.Count ?? 0;
+        for (var number = 2; number <= Math.Min(pageCount, MaxDownloadPages); number++)
+        {
+            await Task.Delay(500, token);
+            try
+            {
+                var pageUrl = new UriBuilder(url) { Query = url.Query.TrimStart('?') + "&Page=" + number }.Uri;
+                var reply = await http.GetAsync(pageUrl, host, false, 2 * 1024 * 1024, token);
+                await using var stream = reply.Content;
+                var rows = ReadContent(ReadDocument(stream, reply.Charset))?.SelectNodes(DownloadRows);
+                foreach (var row in rows ?? Enumerable.Empty<HtmlNode>())
+                {
+                    var copy = row.CloneNode(true);
+                    last.ParentNode.InsertAfter(copy, last);
+                    last = copy;
+                }
+            }
+            catch (Exception ex) when (!token.IsCancellationRequested &&
+                ex is HttpRequestException or InvalidOperationException or OperationCanceledException)
+            {
+                result.AddErrorAt(url, null, $"第 {number} 頁的檔案無法抓取。", ex);
+            }
+        }
     }
 
     private static HtmlNode? ReadContent(HtmlDocument document)

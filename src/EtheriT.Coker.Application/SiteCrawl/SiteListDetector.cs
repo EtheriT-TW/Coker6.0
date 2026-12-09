@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Web;
+using EtheriT.Coker.Application.ImportLogs;
 using HtmlAgilityPack;
 using Microsoft.Extensions.Options;
 
@@ -21,10 +22,21 @@ public sealed class SiteDetectResult
     public List<SiteMenuCandidate> Menus { get; } = [];
     // 網站上既有選單的路徑名稱（含這次沒有參與匯入的），確認畫面用來標黃撞名（使用者 2026-12-01 要求）。
     public List<string> SiteRoutes { get; } = [];
+    // 先前匯入放錯的選單，勾選後這次匯入才會調整。
+    public List<SiteMenuAdjustment> Adjustments { get; } = [];
     public List<string> Errors { get; } = [];
     public int ErrorCount { get; private set; }
 
+    internal ImportLogBuffer Logs { get; } = new();
+
     public void AddError(string message)
+    {
+        AddMessage(message);
+        Logs.Error(message);
+    }
+
+    // 只顯示在確認畫面，不重複寫匯入紀錄。
+    internal void AddMessage(string message)
     {
         ErrorCount++;
         if (Errors.Count < 20) Errors.Add(message.Length > 350 ? message[..350] : message);

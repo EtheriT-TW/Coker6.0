@@ -1,4 +1,5 @@
 using EtheriT.Coker.Application;
+using EtheriT.Coker.Application.ImportLogs;
 using EtheriT.Coker.Web.MVC.Startup;
 using Hangfire;
 using EtheriT.Coker.Web.MVC.Extensions;
@@ -9,10 +10,22 @@ using Microsoft.AspNetCore.Mvc;
 namespace EtheriT.Coker.Web.MVC.Controllers;
 
 [Authorize, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class AiManagementController(LoginUserData user, AiObservationService observations, AssistantKnowledgeRegistry registry,
-    NavigationProvider navigation, IBackgroundJobClient jobs,
+public sealed class AiManagementController(LoginUserData user, AiObservationService observations, ImportLogService importLogs,
+    AssistantKnowledgeRegistry registry, NavigationProvider navigation, IBackgroundJobClient jobs,
     EtheriT.Coker.Web.MVC.Services.Ai.Assistant.AssistantCoverageService coverage) : Controller
 {
+    // 沒帶 taskId＝每次匯入的清單；有帶＝那一次的明細。共用同一個 Action 才吃得到選單權限。
+    [HttpGet]
+    public async Task<IActionResult> ImportLogs(ImportLogFilter filter, long? taskId, int page = 1, CancellationToken token = default)
+    {
+        if (!HttpContext.GetPermission().CanVisble) return Forbid();
+        ViewData["Title"] = "AiImportLog";
+        var websiteId = await user.GetWebsiteId();
+        return View(taskId is { } id
+            ? await importLogs.DetailAsync(websiteId, id, await user.isSystemUser(), token)
+            : await importLogs.ListAsync(websiteId, filter, page, token));
+    }
+
     [HttpGet]
     public async Task<IActionResult> Memory(int page = 1, CancellationToken token = default, string kind = "preferences")
     {

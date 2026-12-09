@@ -468,6 +468,42 @@ namespace EtheriT.Coker.Application
             await db.SaveChangesAsync();
         }
 
+        // 除了指定來源（舊站預設圖）以外，這個對象還有沒有別的圖片。
+        internal async Task<bool> HasOtherImageAsync(Uri source, long sid, FileBindTypeEnum type, CancellationToken token)
+        {
+            var bindType = (int)type;
+            var ids = await CrawlUploadIdsAsync(source, token);
+            return await db.FileBinds.AnyAsync(b => !b.IsDeleted && b.Sid == sid && b.type == bindType
+                && b.FK_FileUploadId != null && !ids.Contains(b.FK_FileUploadId.Value), token);
+        }
+
+        internal async Task<bool> UnbindCrawlImageAsync(Uri source, long sid, FileBindTypeEnum type, CancellationToken token)
+        {
+            var bindType = (int)type;
+            var ids = await CrawlUploadIdsAsync(source, token);
+            var binds = await db.FileBinds.Where(b => !b.IsDeleted && b.Sid == sid && b.type == bindType
+                && b.FK_FileUploadId != null && ids.Contains(b.FK_FileUploadId.Value)).ToListAsync(token);
+            if (binds.Count == 0) return false;
+            var userId = await loginUserData.GetUserId();
+            foreach (var bind in binds)
+            {
+                db.FileBinds.Remove(bind);
+                loginUserData.setOptionParameter(bind, userId); // 轉成軟刪除
+            }
+            await db.SaveChangesAsync(token);
+            return true;
+        }
+
+        // 從舊站這個網址搬過來的檔案（同一張圖可能存過不只一次，檔名也要比對）。
+        private async Task<List<long>> CrawlUploadIdsAsync(Uri source, CancellationToken token)
+        {
+            var websiteId = await loginUserData.GetWebsiteId();
+            var key = CreateCanvasImageSourceKey(websiteId, source.AbsoluteUri);
+            var name = GetCanvasImageName(source.AbsoluteUri);
+            return await db.FileUploads.Where(f => f.FK_WebsiteId == websiteId && (f.GuidKey == key || f.OriginalFileName == name))
+                .Select(f => f.Id).ToListAsync(token);
+        }
+
         // 網站爬蟲匯入的網站Logo：比照後台網站資料上傳（FileBind 網站Logo＋Website.Logo）。
         // Website.Logo 存不含 orgName 的 DownloadFileName（例 /upload/htmlConten/x.png）：前台 upload 虛擬目錄指向該站目錄，
         // file.Path 是後台網址（/upload/{orgName}/...），存它前台會找不到圖（2026-11-18 站台 110 實測）。
@@ -503,6 +539,8 @@ namespace EtheriT.Coker.Application
             Uri uri, string sourceHost, SiteCrawl.SiteCrawlHttp http, CancellationToken token)
         {
             await EnsureCanvasImageImportPermissionAsync();
+            // 舊站影片頁用的 YouTube 縮圖不在舊站網域，但可以搬。
+            if (SiteCrawl.SiteCrawlHttp.IsVideoThumbnail(uri)) sourceHost = uri.IdnHost;
             if (!SiteCrawl.SiteCrawlHttp.IsAllowed(uri, sourceHost))
                 throw new InvalidOperationException("圖片網址超出來源網域範圍。");
             var websiteId = await loginUserData.GetWebsiteId();

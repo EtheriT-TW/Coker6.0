@@ -11,17 +11,70 @@ public sealed class SiteCrawlStateStore(IUploadPathResolver paths)
 
     public async Task<SiteCrawlImportState> LoadAsync(string orgName, Uri source, CancellationToken token)
     {
-        var path = Path.Combine(paths.GetRootPath(orgName), "_crawl", "import-state.json");
-        var state = await ReadAsync(path, token);
-        var recovered = false;
-        if (state == null)
-        {
-            state = await ReadAsync(path + ".bak", token);
-            recovered = state != null;
-        }
+        var path = StatePath(orgName);
+        var (state, recovered) = await ReadSavedAsync(path, token);
         if (state != null && NormalizeHost(state.SourceHost) != NormalizeHost(source.IdnHost))
             throw new SiteCrawlSourceMismatchException(state.SourceHost, source.IdnHost);
-        return new SiteCrawlImportState(path, state ?? new SiteCrawlState(Version, source.IdnHost, null, new()), recovered, state != null);
+        return new SiteCrawlImportState(path, state ?? new SiteCrawlState(Version, source.IdnHost, null, new()), recovered, state != null)
+        {
+            KeepsExisting = File.Exists(KeepPath(orgName))
+        };
+    }
+
+    // 這個網站已匯入的來源網址，還沒匯入過時為 null。舊的對照沒有記完整網址，用來源網域的首頁代替。
+    public async Task<string?> FindSourceUrlAsync(string orgName, CancellationToken token)
+    {
+        var (state, _) = await ReadSavedAsync(StatePath(orgName), token);
+        if (state == null) return null;
+        if (state.SourceUrl != null) return state.SourceUrl;
+        var isHttp = state.Items.Values.Any(item => item.SourceUrl?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true);
+        return new UriBuilder(isHttp ? "http" : "https", state.SourceHost).Uri.AbsoluteUri;
+    }
+
+    private string KeepPath(string orgName) => Path.Combine(paths.GetRootPath(orgName), "_crawl", "keep-existing");
+
+    // 目前有效的對照原文；沒有匯入過時為 null。
+    internal async Task<string?> ReadTextAsync(string orgName, CancellationToken token)
+    {
+        try
+        {
+            var (state, _) = await ReadSavedAsync(StatePath(orgName), token);
+            return state == null ? null : JsonSerializer.Serialize(state, JsonOptions);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    internal static SiteCrawlState? Parse(string? json) =>
+        json == null ? null : JsonSerializer.Deserialize<SiteCrawlState>(json, JsonOptions);
+
+    // 清除或還原後換成指定版本的對照；json 為 null 表示回到沒有匯入過。
+    internal async Task ReplaceAsync(string orgName, string? json, bool keepExisting)
+    {
+        var path = StatePath(orgName);
+        if (Parse(json) is { } state)
+            await WriteAsync(path, state, recovered: false);
+        else
+        {
+            // 資料夾不存在時沒有檔案可刪，File.Delete 會丟例外。
+            if (!System.IO.Directory.Exists(Path.GetDirectoryName(path))) return;
+            // 先刪備份：中途失敗時正式檔還在，可以再執行一次。
+            File.Delete(path + ".bak");
+            File.Delete(path);
+        }
+        if (keepExisting) await File.WriteAllTextAsync(KeepPath(orgName), "");
+        else File.Delete(KeepPath(orgName));
+    }
+
+    private string StatePath(string orgName) => Path.Combine(paths.GetRootPath(orgName), "_crawl", "import-state.json");
+
+    private static async Task<(SiteCrawlState? State, bool Recovered)> ReadSavedAsync(string path, CancellationToken token)
+    {
+        if (await ReadAsync(path, token) is { } state) return (state, false);
+        var backup = await ReadAsync(path + ".bak", token);
+        return (backup, backup != null);
     }
 
     internal static string NormalizeHost(string host)
@@ -78,6 +131,9 @@ public sealed class SiteCrawlImportState
 
     internal bool HasSavedState { get; }
 
+    // 清除匯入資料時有保留的項目：下次匯入不當成第一次匯入，遇到既有內容列為衝突，不直接覆蓋。
+    internal bool KeepsExisting { get; init; }
+
     internal SiteCrawlImportState(string path, SiteCrawlState state, bool recovered, bool hasSavedState)
     {
         this.path = path;
@@ -88,6 +144,12 @@ public sealed class SiteCrawlImportState
 
     internal SiteCrawlStateItem? Find(string key) => state.Items.GetValueOrDefault(key);
     internal IReadOnlyDictionary<string, SiteCrawlStateItem> Items => state.Items;
+
+    // 記下第一次匯入的網址。不標記 dirty：有實際匯入資料時才跟著存檔，匯入前就失敗的網址不會被綁定。
+    internal void RememberSource(Uri source)
+    {
+        if (state.SourceUrl == null) state = state with { SourceUrl = source.AbsoluteUri };
+    }
 
     internal void RememberList(string key, long id, Uri list)
     {
@@ -132,10 +194,49 @@ public sealed class SiteCrawlImportState
     {
         var previous = Find(key);
         if (sourceListUrl == null && previous?.NewId == id) sourceListUrl = previous.SourceListUrl;
+        var kept = previous?.NewId == id ? previous : null;
         state.Items[key] = new SiteCrawlStateItem(id, sourceHash, written.Hash, written.Title, DateTimeOffset.UtcNow,
-            source?.AbsoluteUri, title, written.Fields, sourceFields, desktopImage, written.DraftHash, sourceListUrl, true);
+            source?.AbsoluteUri, title, written.Fields, sourceFields, desktopImage, written.DraftHash, sourceListUrl, true,
+            kept?.WrittenParentId, kept?.WrittenSerNo);
         dirty = true;
     }
+
+    // 匯入寫入的選單上層（0＝第一層）與文章排序值，之後比對現在的值就知道有沒有人調過。
+    internal void RecordParent(string key, long id, long? parentId)
+    {
+        if (Find(key) is not { } item || item.NewId != id) return;
+        state.Items[key] = item with { WrittenParentId = parentId ?? 0 };
+        dirty = true;
+    }
+
+    internal void RecordSerNo(string key, long id, int serNo)
+    {
+        if (Find(key) is not { } item || item.NewId != id || item.WrittenSerNo == serNo) return;
+        state.Items[key] = item with { WrittenSerNo = serNo };
+        dirty = true;
+    }
+
+    // 要改成文章的選單（SiteMenuAdjuster）：改放在另一個 key，匯入就不再當成選單；文章建好後移除，沒建成就還原。
+    private const string RetiredPrefix = "Retired";
+
+    internal void RetireMenu(string key)
+    {
+        if (!state.Items.Remove(key, out var item)) return;
+        state.Items[RetiredPrefix + key] = item;
+        dirty = true;
+    }
+
+    internal IEnumerable<(string Key, SiteCrawlStateItem Item)> RetiredMenus() =>
+        state.Items.Where(x => x.Key.StartsWith(RetiredPrefix, StringComparison.Ordinal)).Select(x => (x.Key, x.Value));
+
+    internal void RestoreMenu(string retiredKey)
+    {
+        if (!state.Items.Remove(retiredKey, out var item)) return;
+        state.Items.TryAdd(retiredKey[RetiredPrefix.Length..], item);
+        dirty = true;
+    }
+
+    internal void ForgetRetired(string retiredKey) => dirty |= state.Items.Remove(retiredKey);
 
     // SiteRouteRenamer 改寫內容裡的連結後：寫入指紋原本和匯入時一致（沒被手動改過）的項目改用新指紋，
     // 下次重新匯入才不會被誤判成人工修改。被手動改過的項目維持原本的指紋（仍判成衝突）。
@@ -192,11 +293,13 @@ internal sealed record SiteCrawlState(
     [property: JsonRequired] int Version,
     [property: JsonRequired] string SourceHost,
     DateTimeOffset? LastImportedAt,
-    [property: JsonRequired] Dictionary<string, SiteCrawlStateItem> Items);
+    [property: JsonRequired] Dictionary<string, SiteCrawlStateItem> Items,
+    string? SourceUrl = null);
 
 internal sealed record SiteCrawlStateItem(long NewId, string? SourceHash, string? WrittenHash, string? WrittenTitle,
     DateTimeOffset ImportedAt, string? SourceUrl, string? SourceTitle, SiteCrawlFields? WrittenFields = null,
     SiteCrawlFields? SourceFields = null, string? DesktopImage = null, string? WrittenDraftHash = null, string? SourceListUrl = null,
-    bool HasVerifiedContentBaseline = false);
+    bool HasVerifiedContentBaseline = false, long? WrittenParentId = null, int? WrittenSerNo = null);
 
-internal sealed record SiteCrawlFields(DateTime? NodeDate = null, string? Description = null, string? Introduction = null);
+internal sealed record SiteCrawlFields(DateTime? NodeDate = null, string? Description = null, string? Introduction = null,
+    string? LinkUrl = null);

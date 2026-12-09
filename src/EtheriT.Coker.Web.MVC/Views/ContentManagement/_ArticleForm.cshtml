@@ -74,6 +74,12 @@
             <div class="position-absolute ps-2 top-50 d-flex translate-middle-y z-index-up">子標題</div>
             <input name="subtitle" class="form-control rounded" type="text" aria-label="Input Subtitle">
         </div>
+        <div class="link-url input-group mb-3">
+            <label for="ArticleLinkUrl" class="position-absolute ps-2 top-50 d-flex translate-middle-y z-index-up">
+                <span class="material-symbols-outlined me-1">link</span>外部連結
+            </label>
+            <input id="ArticleLinkUrl" name="linkUrl" class="form-control rounded" type="url" maxlength="2048" pattern="https?://.+" placeholder="填寫後，點選文章會開新分頁前往此網址，不顯示文章內容" autocomplete="off">
+        </div>
         <div class="date input-group mb-3">
             <div class="position-absolute ps-2 top-50 d-flex translate-middle-y z-index-up">
                 <span class="material-symbols-outlined me-1">calendar_today</span>發布日期

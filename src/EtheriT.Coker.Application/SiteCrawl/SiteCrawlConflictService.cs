@@ -19,7 +19,7 @@ namespace EtheriT.Coker.Application.SiteCrawl;
 
 public sealed class SiteCrawlConflictService(CokerDbContext db, LoginUserData user, BackgroundTaskService tasks,
     SiteCrawlPendingStore pending, SiteCrawlStateStore states, IWebMenuApplication menus, IArticleAppService articles,
-    IProductAppService products, ITemplatesApplicationService templates, IWebsiteCacheStateAppService cache,
+    IProductAppService products, ITemplatesApplicationService templates, IWebsiteCacheStateAppService cache, SiteImportHistory history,
     ILogger<SiteCrawlConflictService> logger)
 {
     public async Task<IReadOnlyList<SiteCrawlPendingSummary>> ListAsync(long taskId, CancellationToken token)
@@ -75,6 +75,7 @@ public sealed class SiteCrawlConflictService(CokerDbContext db, LoginUserData us
         var items = await pending.ReadAsync(org, taskId, token);
         if (items.Count == 0 || !overwrite.IsSubsetOf(items.Select(x => x.Id)))
             throw new BackgroundTaskConflictException("這批衝突已變更，請重新載入匯入結果。");
+        using var recording = await history.ResumeAsync(websiteId, taskId, token);
         var state = await states.LoadAsync(org, new Uri(items[0].SourceUrl), token);
         var outcomes = new List<SiteCrawlConflictOutcome>();
         foreach (var item in items)

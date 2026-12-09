@@ -210,6 +210,11 @@ builder.Services.AddScoped<SiteCrawlStateStore>();
 builder.Services.AddScoped<SiteCrawlPendingStore>();
 builder.Services.AddScoped<SiteCrawlConflictService>();
 builder.Services.AddScoped<SiteCrawlRemovalService>();
+builder.Services.AddScoped<SiteMenuAdjuster>();
+builder.Services.AddScoped<SiteImportRecorder>();
+builder.Services.AddScoped<SiteImportHistory>();
+builder.Services.AddScoped<SiteImportLegacyCleaner>();
+builder.Services.AddScoped<SiteImportRestoreService>();
 builder.Services.AddScoped<SiteCrawlMenuContent>();
 builder.Services.AddScoped<SiteGlobalCssImporter>();
 builder.Services.AddScoped<SiteMarqueeImporter>();
@@ -225,6 +230,7 @@ builder.Services.AddOptions<SiteCrawlOptions>().BindConfiguration("SiteCrawl")
 builder.Services.AddHttpClient(SiteCrawlHttp.ClientName)
     .ConfigurePrimaryHttpMessageHandler(SiteCrawlHttp.CreateHandler);
 builder.Services.AddScoped<BackgroundTaskService>();
+builder.Services.AddScoped<EtheriT.Coker.Application.ImportLogs.ImportLogService>();
 builder.Services.AddScoped<PageTextBackfillJob>();
 builder.Services.AddScoped<HtmlLegacyAttributeNormalizationJob>();
 builder.Services.AddScoped<CdnProviderIpRangeDownloader>();
@@ -323,10 +329,11 @@ builder.Services.AddControllersWithViews();
 
 //item.UseSqlServer(configuration.GetConnectionString("Default"))
 
-builder.Services.AddDbContext<CokerDbContext>(options =>
+builder.Services.AddDbContext<CokerDbContext>((services, options) =>
     {
         options.AddInterceptors(new EtheriT.Coker.Web.MVC.Diagnostics.DiagnosticsSaveGuard(),
-            new EtheriT.Coker.Web.MVC.Diagnostics.DiagnosticsCommandGuard());
+            new EtheriT.Coker.Web.MVC.Diagnostics.DiagnosticsCommandGuard(),
+            services.GetRequiredService<SiteImportRecorder>());
         options.UseSqlServer(configuration.GetConnectionString("Default"),
             sqlServerOptionsAction: sqlOptions =>
             {

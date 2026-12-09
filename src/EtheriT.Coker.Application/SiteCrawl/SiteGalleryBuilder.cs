@@ -32,21 +32,28 @@ public sealed class SiteGalleryBuilder(SiteCrawlHtml html, IHtmlSanitizer saniti
     // isArticle：文章標題已存成文章標題欄位，內文不再保留舊站標題。
     // 樣板文字位置（使用者 2026-11-16 指定）：.article_title 填舊站 sub_title（例 泡湯游泳、花鹿三追一），
     // .introduction_title 填舊站 .menu_title（例 露天溫泉池、兩大床有泡湯池客廳VIP房），兩者相同時照舊站一樣都顯示。
+    // photoArticleTitle：文章才給；沒有相簿但照片直排在內文時也套相簿版面，並在沒有其他標題時當標題（使用者 2026-12-08 同意）。商品不給。
     // subTitle 沒有時才用 .menu_title 當 .article_title。
     internal async Task<SiteGalleryContent?> BuildAsync(HtmlNode content, Uri pageUrl, long websiteId, bool isArticle,
-        string? subTitle, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
+        string? subTitle, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token, string? photoArticleTitle = null)
     {
-        var galleryTemplate = SiteImportTemplates.HasGallery(content) ? BuiltInTemplate : null;
-        var gallery = galleryTemplate == null ? [] : SiteImportTemplates.TakeGalleryImages(content);
+        var hasGallery = SiteImportTemplates.HasGallery(content);
+        var gallery = hasGallery ? SiteImportTemplates.TakeGalleryImages(content)
+            : photoArticleTitle != null ? SiteImportTemplates.TakeStackedPhotos(content) : [];
+        var isPhotoArticle = !hasGallery && gallery.Count > 0;
+        var galleryTemplate = hasGallery || isPhotoArticle ? BuiltInTemplate : null;
         var slides = await ImportSlidesAsync(gallery, pageUrl, result, checkpoint, token);
         var applied = slides.Count > 0 ? galleryTemplate : null;
         var heading = SiteImportTemplates.ReadHeading(content);
         var title = string.IsNullOrWhiteSpace(subTitle) ? heading : subTitle.Trim();
+        if (isPhotoArticle) title ??= photoArticleTitle;
         var introTitle = string.IsNullOrWhiteSpace(subTitle) ? null : heading;
         var headingSlot = introTitle == null ? applied?.Slots.Title : applied?.Slots.IntroductionTitle;
         var intro = SiteImportTemplates.TakeIntroduction(content,
             takeTitle: isArticle || headingSlot == true,
             takeText: applied?.Slots.Introduction == true);
+        if (isPhotoArticle && applied?.Slots.Introduction == true && intro.Introduction == null)
+            intro = intro with { Introduction = SiteImportTemplates.TakePageText(content) };
 
         var wrapper = HtmlNode.CreateNode("<div></div>");
         foreach (var child in content.ChildNodes.ToArray()) wrapper.AppendChild(child.CloneNode(true));

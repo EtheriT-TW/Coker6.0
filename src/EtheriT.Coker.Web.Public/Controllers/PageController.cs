@@ -374,7 +374,9 @@ namespace EtheriT.Coker.Web.Public.Controllers
                             articleId = id
                         });
 
-                        if (model.PageData.Id == 0 || string.IsNullOrEmpty(model.PageData.Html))
+                        // 只有外部連結的文章沒有內文，要先判斷轉址，不能直接當成 404。
+                        var hasArticleRedirect = TryGetMenuRedirectUrl(model.PageData.LinkUrl, out var articleRedirectUrl);
+                        if (model.PageData.Id == 0 || string.IsNullOrEmpty(model.PageData.Html) && !hasArticleRedirect)
                         {
                             Response.StatusCode = 404;
                             view = "../Error/NotFound";
@@ -387,6 +389,8 @@ namespace EtheriT.Coker.Web.Public.Controllers
                             view = "../Error/Denied";
                             break;
                         }
+
+                        if (hasArticleRedirect) return Redirect(articleRedirectUrl);
 
                         remoteInputDto.FK_ArticleId = model.PageData.Id;
                         model.ParentData = PageData;

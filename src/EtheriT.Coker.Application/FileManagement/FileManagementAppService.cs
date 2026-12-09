@@ -363,6 +363,51 @@ namespace EtheriT.Coker.Application.FileManagement
             if (familyIds.Any(referencedIds.Contains))
                 throw new InvalidOperationException("檔案目前已有引用，已取消移至資源回收桶。");
 
+            await RecycleFamilyAsync(websiteId, orgName, userId, familyIds, "由查無引用清單移入");
+        }
+
+        // 指定的檔案（連同同一組的縮圖、壓縮檔）移到資源回收桶；同一組有任何一個還在使用就整組略過。
+        // 回傳移入的檔案數。網站匯入的清除與還原使用，呼叫前要先更新引用索引。
+        public async Task<int> MoveFilesToRecycleBinAsync(IReadOnlyCollection<long> fileUploadIds, string reason)
+        {
+            var websiteId = await _loginUserData.GetWebsiteId();
+            var orgName = await _loginUserData.GetWebsiteOrgName();
+            var userId = await _loginUserData.GetUserId();
+            var ids = fileUploadIds.ToHashSet();
+            var activeIds = new List<long>();
+            foreach (var chunk in ids.Chunk(500))
+                activeIds.AddRange(await _dbContext.FileUploads.AsNoTracking()
+                    .Where(item => item.FK_WebsiteId == websiteId && chunk.Contains(item.Id))
+                    .Select(item => item.Id)
+                    .ToListAsync());
+            if (activeIds.Count == 0)
+                return 0;
+
+            var referencedIds = await _fileReferenceScanner.GetReferencedFileIdsAsync(websiteId);
+            var familyGraph = await GetFileFamilyGraphAsync(websiteId);
+            var processedIds = new HashSet<long>();
+            var movedCount = 0;
+            foreach (var rootId in activeIds.Order())
+            {
+                if (processedIds.Contains(rootId))
+                    continue;
+                var familyIds = ExpandFileFamily(rootId, familyGraph);
+                processedIds.UnionWith(familyIds);
+                if (familyIds.Any(referencedIds.Contains))
+                    continue;
+                movedCount += await RecycleFamilyAsync(websiteId, orgName, userId, familyIds, reason);
+            }
+            return movedCount;
+        }
+
+        // 搬實體檔到資源回收桶並標記刪除；存檔失敗時把檔案搬回原位。回傳移入的檔案數。
+        private async Task<int> RecycleFamilyAsync(
+            long websiteId,
+            string orgName,
+            long userId,
+            HashSet<long> familyIds,
+            string reason)
+        {
             var now = DateTime.Now;
             var files = await _dbContext.FileUploads
                 .Where(item => familyIds.Contains(item.Id))
@@ -391,7 +436,7 @@ namespace EtheriT.Coker.Application.FileManagement
                 websiteId,
                 now,
                 userId,
-                "由查無引用清單移入");
+                reason);
             await RemoveMissingFileRecordsAsync(missingFiles, websiteId, now, userId);
             await HideCleanupCandidatesAsync(familyIds, now, userId);
             try
@@ -403,6 +448,7 @@ namespace EtheriT.Coker.Application.FileManagement
                 FileRecycleStorage.RestoreMovedFiles(movedFiles);
                 throw;
             }
+            return existingFiles.Count;
         }
 
         public async Task<FileCleanupBatchResultDto> MoveAllUnreferencedToRecycleBinAsync()

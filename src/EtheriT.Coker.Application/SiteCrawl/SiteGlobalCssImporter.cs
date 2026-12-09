@@ -30,6 +30,7 @@ public sealed class SiteGlobalCssImporter(SiteCrawlHttp http, SiteCrawlHtml html
     {
         try
         {
+            result.Logs.EnterPage(entry);
             var css = await CollectAsync(entry, layout, result, checkpoint, token);
             if (string.IsNullOrWhiteSpace(css)) return;
             await SaveAsync(css, token);
@@ -37,7 +38,7 @@ public sealed class SiteGlobalCssImporter(SiteCrawlHttp http, SiteCrawlHtml html
         catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
         {
             logger.LogError(ex, "Site crawl global CSS import failed for {Entry}", entry);
-            result.AddError("全站樣式匯入失敗，請查看 MVC 日誌。");
+            result.AddError("全站樣式匯入失敗，請查看匯入紀錄。", ex);
         }
     }
 
@@ -80,7 +81,7 @@ public sealed class SiteGlobalCssImporter(SiteCrawlHttp http, SiteCrawlHtml html
             return null;
         if (!SiteCrawlHttp.IsAllowed(url, pageUrl.IdnHost))
         {
-            result.AddError($"外部樣式檔 {url.Host}{url.AbsolutePath} 沒有匯入。");
+            result.AddWarning($"外部樣式檔 {url.Host}{url.AbsolutePath} 沒有匯入。");
             return null;
         }
         try
@@ -91,7 +92,7 @@ public sealed class SiteGlobalCssImporter(SiteCrawlHttp http, SiteCrawlHtml html
         catch (Exception ex) when (!token.IsCancellationRequested &&
             ex is HttpRequestException or InvalidOperationException or OperationCanceledException)
         {
-            result.AddError($"樣式檔 {url.AbsolutePath} 匯入失敗。{ex.Message}");
+            result.AddWarning($"樣式檔 {url.AbsolutePath} 匯入失敗。{ex.Message}");
             return null;
         }
     }
@@ -108,6 +109,14 @@ public sealed class SiteGlobalCssImporter(SiteCrawlHttp http, SiteCrawlHtml html
         if (website.Css == merged) return;
         website.Css = merged;
         await user.SaveChanges(website);
+    }
+
+    // 移除匯入的舊站樣式區塊，其他樣式不動。
+    internal static string? RemoveBlock(string? css)
+    {
+        var start = css?.IndexOf(BeginMarker, StringComparison.Ordinal) ?? -1;
+        var end = start < 0 ? -1 : css!.IndexOf(EndMarker, start, StringComparison.Ordinal);
+        return end < 0 ? css : (css![..start].TrimEnd() + css[(end + EndMarker.Length)..]).Trim();
     }
 
     private static string MergeBlock(string existing, string block)

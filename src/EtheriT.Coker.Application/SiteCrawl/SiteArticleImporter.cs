@@ -32,6 +32,9 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         "//*[@data-import-role='menu-directory' or contains(concat(' ',normalize-space(@class),' '),' menu_directory ')]";
     private const int MaxTagLength = 50;
     private const int MaxDirectoryTitleLength = 60;
+    private const int MaxLinkUrlLength = 2048;
+    // 舊站列表的順序接在後台預設排序值後面：前台依排序值由小到大，日後新增的文章（500）會排在最前面。
+    private const int DefaultArticleSerNo = 500;
     private static readonly TimeSpan FetchDelay = TimeSpan.FromMilliseconds(300);
 
     // 文章與商品的差別：目錄類型、列表頁用的元件用途與目錄區塊標記。
@@ -43,7 +46,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
 
     private sealed record ListPage(SiteLayoutScanner.LayoutPage Page, ImportedSiteMenu? Menu, string TagName, bool IsProduct);
     private sealed record Membership(HashSet<long> TagIds, DateTime? Date, string? ImageUrl, string? Description, Uri ListUrl,
-        Uri ArticleUrl);
+        Uri ArticleUrl, string? Title = null, int Order = 0);
 
     // 回傳已改用目錄元件的選單，內容匯入就不再把這些列表頁存成快照。
     internal async Task<HashSet<long>> ImportAsync(SiteLayoutSelection layout, SiteLayoutResult result,
@@ -56,10 +59,14 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         var websiteId = await user.GetWebsiteId();
         // 分類頁（列的是子分類，子分類都建成選單）沒有文章或商品可放，改用選單目錄列出子分類。
         // 分類介紹裡可能連到文章／商品，所以等文章、商品都建好（記下新站網址）後才寫，見下方兩個出口。
-        var categoryPages = layout.Pages.Where(SiteCategoryLists.IsCategoryPage).ToList();
+        var articleKeys = layout.Pages
+            .Where(page => page.Article != null && page.Content != null && !menus.ContainsKey(SiteLayoutScanner.PageKey(page.Url)))
+            .Select(page => SiteLayoutScanner.PageKey(page.Url)).ToHashSet(StringComparer.Ordinal);
+        var categoryPages = layout.Pages.Where(page => SiteCategoryLists.IsCategoryPage(page, articleKeys)).ToList();
         // 使用者取消勾選的頁面上的列表不匯入（同一列表的分頁用 ListKey 對回）。
         var lists = layout.Pages.Where(page => (page.List != null || IsEmptyList(page, menus, result))
-                && !SiteCategoryLists.IsCategoryPage(page)
+                && !SiteCategoryLists.IsCategoryPage(page, articleKeys)
+                && !ListsOnlyMenus(page, menus)
                 && !result.ExcludedPageKeys.Contains(SiteListDetector.ListKey(page.Url)))
             .Select(page =>
             {
@@ -124,11 +131,19 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         return handledMenus;
     }
 
+    // 舊站麵包屑的大類網址（例 index.asp?au_id=1）會列出該類所有頁面；這些頁面都已是選單，不必再建空目錄。
+    private static bool ListsOnlyMenus(SiteLayoutScanner.LayoutPage page, Dictionary<string, ImportedSiteMenu> menus) =>
+        page.List != null && !menus.ContainsKey(SiteLayoutScanner.PageKey(page.Url))
+        && page.List.Items.All(item => SiteArticleDetector.IsSubPageKey(item.Key)
+            && menus.ContainsKey(SiteLayoutScanner.PageKey(item.Url)));
+
     private static bool IsProductList(SiteLayoutScanner.LayoutPage page, SiteLayoutResult result) =>
         result.ProductListKeys.Contains(SiteListDetector.ListKey(page.Url));
 
     // 舊站空列表輸出的「目前無資料！」區塊。
     private const string EmptyListMarker = ".//*[contains(concat(' ',normalize-space(@class),' '),' nulldata ')]";
+
+    internal static bool HasEmptyList(HtmlNode? content) => content?.SelectSingleNode(EmptyListMarker) != null;
 
     // 舊站當下一筆資料都沒有的列表（例 dingyu9989 嚴選養生產品顯示「目前無資料！」）：
     // 讀不到項目連結所以掃描時 List 是空的，原本會存成「目前無資料」的快照；改成照樣建目錄並套目錄版面，
@@ -140,7 +155,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         SiteLayoutResult result) =>
         page.List == null
         && (page.Article == null || SiteArticleDetector.IsSubPageKey(page.Article.Key))
-        && (IsProductList(page, result) || page.Content?.SelectSingleNode(EmptyListMarker) != null)
+        && (IsProductList(page, result) || HasEmptyList(page.Content))
         && menus.ContainsKey(SiteLayoutScanner.PageKey(page.Url));
 
     private sealed record PreparedLists(Dictionary<string, Membership> Members,
@@ -218,18 +233,23 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
     private static Dictionary<string, Membership> BuildMembership(IEnumerable<ListPage> lists, Dictionary<string, Core.Models.Tag> tags)
     {
         var membership = new Dictionary<string, Membership>(StringComparer.Ordinal);
+        // 同一個列表的分頁共用標籤，順序接著往下編。
+        var orders = new Dictionary<long, int>();
         foreach (var list in lists)
         {
             var tagId = tags[list.TagName].Id;
             foreach (var item in list.Page.List?.Items ?? [])
             {
-                var current = membership.GetValueOrDefault(item.Key) ?? new Membership([], null, null, null, list.Page.Url, item.Url);
+                var current = membership.GetValueOrDefault(item.Key) ?? new Membership([], null, null, null, list.Page.Url, item.Url,
+                    Order: orders.GetValueOrDefault(tagId));
+                orders[tagId] = orders.GetValueOrDefault(tagId) + 1;
                 current.TagIds.Add(tagId);
                 membership[item.Key] = current with
                 {
                     Date = current.Date ?? item.Date,
                     ImageUrl = current.ImageUrl ?? item.ImageUrl,
-                    Description = current.Description ?? item.Description
+                    Description = current.Description ?? item.Description,
+                    Title = current.Title ?? item.Title
                 };
             }
         }
@@ -254,7 +274,8 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             await checkpoint();
             try
             {
-                var page = await scanner.FetchArticleAsync(member.ArticleUrl, key, host, renderer, token);
+                result.Logs.EnterPage(member.ArticleUrl);
+                var page = await scanner.FetchArticleAsync(member.ArticleUrl, key, host, renderer, result, token);
                 if (page == null)
                 {
                     // 只有 sub_id 的項目是子分類列表時本來就不當文章，不算錯誤。
@@ -262,7 +283,15 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
                         result.AddError($"{member.ArticleUrl.PathAndQuery} 不是{kind.Name}詳細頁，沒有匯入。");
                     continue;
                 }
-                pages[key] = page;
+                pages[key] = page with { Article = SiteArticleDetector.PreferListTitle(page.Article!, member.Title) };
+                result.ArticlesFetched++;
+            }
+            // 文章轉到外站（例 Google Drive、新聞網站）：沒有內文可抓，用列表上的標題建成外部連結文章。
+            catch (SiteCrawlExternalRedirectException ex) when (kind == ArticleKind && member.Title != null
+                && ex.Target.AbsoluteUri.Length <= MaxLinkUrlLength)
+            {
+                pages[key] = new SiteLayoutScanner.LayoutPage(SiteLayoutScanner.Normalize(member.ArticleUrl), null, null,
+                    Article: new SiteArticleInfo(key, member.Title), Title: member.Title, ExternalUrl: ex.Target);
                 result.ArticlesFetched++;
             }
             catch (Exception ex) when (!token.IsCancellationRequested &&
@@ -295,17 +324,37 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             try
             {
                 var member = membership.GetValueOrDefault(key);
+                result.Logs.EnterPage(page.Url, page.Article!.Title);
                 var target = await ResolveArticleAsync(page, member, byTitle, existingIds, claimed, websiteId, result);
                 ids[key] = target;
+                if (member != null) await UpdateOrderAsync(target, member, websiteId, result, token);
                 SiteCrawlHtml.RegisterDetail(result, page.Url, member?.ListUrl, isProduct: false, target.Id);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
             {
                 logger.LogError(ex, "Site crawl article save failed for {Url}", page.Url);
-                result.AddError($"文章「{page.Article!.Title}」匯入失敗，請查看 MVC 日誌。");
+                result.AddError($"文章「{page.Article!.Title}」匯入失敗，請查看匯入紀錄。", ex);
             }
         }
         return ids;
+    }
+
+    // 文章順序依舊站。有人調過的不動：有記當初寫入的排序值就比對它；較早匯入的沒有記，當時一律是預設的 500。
+    private async Task UpdateOrderAsync(DetailTarget target, Membership member, long websiteId, SiteLayoutResult result,
+        CancellationToken token)
+    {
+        if (target.StateKey is not { } key || !target.Created && target.Previous == null) return;
+        var order = DefaultArticleSerNo + member.Order;
+        var article = await db.Article.SingleOrDefaultAsync(x => x.Id == target.Id && x.FK_WebsiteId == websiteId && !x.IsDeleted, token);
+        if (article == null) return;
+        if (article.SerNO != order)
+        {
+            if (article.SerNO != (target.Previous?.WrittenSerNo ?? DefaultArticleSerNo)) return;
+            article.SerNO = order;
+            await user.SaveChanges(article);
+            result.DirectoryBindingsChanged = true;
+        }
+        result.ImportState?.RecordSerNo(key, target.Id, order);
     }
 
     private async Task FillArticlesAsync(Dictionary<string, SiteLayoutScanner.LayoutPage> pages, Dictionary<string, DetailTarget> ids,
@@ -325,12 +374,34 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             try
             {
                 var member = membership.GetValueOrDefault(key);
+                result.Logs.EnterPage(page.Url, page.Article!.Title);
                 var query = db.Article.Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted && x.Id == id);
                 var content = query.AsNoTracking().Select(x => new SiteCrawlContentSnapshot(x.Html, x.Css, x.SaveHtml, x.SaveCss));
                 var current = await content.SingleOrDefaultAsync(token);
                 if (current == null) continue;
-                var decision = result.DecideImport(target.Previous, target.SourceHash, current, $"文章「{page.Article!.Title}」");
+                var decision = SiteCrawlImportDecision.Write;
+                if (page.ExternalUrl != null)
+                {
+                    // 外部連結文章沒有內文要寫，不走內文衝突；新站已有自己編輯的內文時不轉走。
+                    if (target.Previous?.SourceHash == target.SourceHash)
+                    {
+                        result.CountUnchanged();
+                        continue;
+                    }
+                    if (!current.IsEmpty && target.Previous?.WrittenHash != SiteCrawlFingerprint.ComputeWritten(current.Html, current.Css))
+                    {
+                        result.AddError($"文章「{page.Article!.Title}」在新站已有內容，沒有填入外部連結 {page.ExternalUrl.AbsoluteUri}。");
+                        continue;
+                    }
+                }
+                else decision = result.DecideImport(target.Previous, target.SourceHash, current, $"文章「{page.Article!.Title}」");
                 if (decision == SiteCrawlImportDecision.Unchanged) continue;
+                // 封面不是內文，內文有衝突（有人改過）時一樣要換掉 NO IMAGE。
+                var cover = member?.ImageUrl == null ? null : CoverImage(page, member.ImageUrl);
+                var replaceCover = cover != null && cover != member!.ImageUrl;
+                if (replaceCover && await html.ReplaceDefaultCoverAsync(member!.ImageUrl!, cover!, member.ListUrl, id,
+                        FileBindTypeEnum.文章管理, result, checkpoint, token))
+                    result.DirectoryBindingsChanged = true;
                 if (decision == SiteCrawlImportDecision.Conflict)
                 {
                     await ImportArticleContentAsync(target, page, member, websiteId, query, content, current, decision, result, checkpoint, token, false);
@@ -344,17 +415,18 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
                         await user.SaveChanges(binding);
                         result.DirectoryBindingsChanged = true;
                     }
-                if (member?.ImageUrl != null)
-                    await html.BindImageAsync(member.ImageUrl, member.ListUrl, id, FileBindTypeEnum.文章管理, result, checkpoint, token);
+                if (cover != null && !replaceCover)
+                    await html.BindImageAsync(cover, member!.ListUrl, id, FileBindTypeEnum.文章管理, result, checkpoint, token);
                 var useEmpty = target.Previous != null || current.IsEmpty;
-                if (!await ImportArticleContentAsync(target, page, member, websiteId, query, content, current, decision, result, checkpoint, token, useEmpty))
+                if (page.ExternalUrl == null
+                    && !await ImportArticleContentAsync(target, page, member, websiteId, query, content, current, decision, result, checkpoint, token, useEmpty))
                     continue;
                 await CompleteArticleAsync(page, member, target, query, result);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
             {
                 logger.LogError(ex, "Site crawl article import failed for {Url}", page.Url);
-                result.AddError($"文章「{page.Article!.Title}」匯入失敗，請查看 MVC 日誌。");
+                result.AddError($"文章「{page.Article!.Title}」匯入失敗，請查看匯入紀錄。", ex);
             }
         }
     }
@@ -370,7 +442,9 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             FK_WebsiteId = websiteId,
             Title = info.Title,
             NodeDate = member?.Date,
+            SerNO = DefaultArticleSerNo + (member?.Order ?? 0),
             Description = member?.Description,
+            LinkUrl = page.ExternalUrl?.AbsoluteUri,
             Visible = true,
             permanent = true,
             RemovedFromShelves = false
@@ -379,7 +453,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         await user.SaveChanges(article);
         if (target.StateKey is { } key)
             await result.RecordImportTargetAsync(key, article.Id, page.Url, info.Title, true, article.Title,
-                new SiteCrawlFields(article.NodeDate, article.Description));
+                new SiteCrawlFields(article.NodeDate, article.Description, LinkUrl: article.LinkUrl));
         result.ArticlesCreated++;
         return target with { Id = article.Id, Created = true };
     }
@@ -390,8 +464,20 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         Func<Task> checkpoint, CancellationToken token, bool useEmpty)
     {
         var content = SiteContentImporter.PrepareContent(page.Content!);
+        // 只有 sub_id 的文章才放標題圖；一般詳細頁的標題圖是整個分類共用的，放進去每篇都會重複。
+        if (page.TitleImage != null && SiteArticleDetector.IsSubPageKey(page.Article!.Key))
+            content.PrependChild(HtmlNode.CreateNode(
+                $"<div class=\"text-center mb-3\"><img class=\"img-fluid\" src=\"{HttpUtility.HtmlAttributeEncode(page.TitleImage.AbsoluteUri)}\" alt=\"{HttpUtility.HtmlAttributeEncode(page.Article.Title)}\"></div>"));
         result.ContentSource = SiteLayoutResult.SourceName(page.Article?.Title ?? page.Title, page.Url, "文章");
-        var built = await gallery.BuildAsync(content, page.Url, websiteId, isArticle: true, page.SubTitle, result, checkpoint, token);
+        var built = await gallery.BuildAsync(content, page.Url, websiteId, isArticle: true, page.SubTitle, result, checkpoint, token,
+            photoArticleTitle: page.Article!.Title);
+        // 沒套相簿樣板的文章補上同樣式的標題列（使用者 2026-12-09 同意）：舊站標題在內文區外面，前台文章頁也不顯示標題。
+        if (built is { UsedTemplate: false })
+            built = built with
+            {
+                Html = $"<div class=\"import-article-title mb-3\"><span class=\"d-inline-block fw-bold p-2\">{HttpUtility.HtmlEncode(page.Article.Title)}</span></div>{built.Html}",
+                Css = SiteBuiltInTemplates.ArticleTitleCss + "\n" + built.Css
+            };
         var latest = await contentQuery.SingleOrDefaultAsync(token);
         var title = page.Article!.Title;
         if (decision == SiteCrawlImportDecision.Conflict || !result.CheckContentUnchanged(current, latest, $"文章「{title}」"))
@@ -416,7 +502,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         if (!response.Success)
         {
             logger.LogWarning("Site crawl article content save failed for {ArticleId}: {Reason}", target.Id, response.Error);
-            result.AddError($"文章「{page.Article!.Title}」的內容儲存失敗，請查看 MVC 日誌。");
+            result.AddError($"文章「{page.Article!.Title}」的內容儲存失敗，請查看匯入紀錄。", response.Error);
         }
         return response.Success;
     }
@@ -426,7 +512,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
     {
         if (!contentWritten && (target.Previous == null || member == null)) return;
         var saved = await query.AsNoTracking()
-            .Select(x => new { x.Html, x.Css, x.SaveHtml, x.SaveCss, x.Title, x.NodeDate, x.Description }).SingleOrDefaultAsync();
+            .Select(x => new { x.Html, x.Css, x.SaveHtml, x.SaveCss, x.Title, x.NodeDate, x.Description, x.LinkUrl }).SingleOrDefaultAsync();
         if (saved == null) return;
         var previous = target.Previous;
         var sourceTitle = page.Article!.Title;
@@ -436,12 +522,16 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         var newDescription = member?.Description;
         var updateDate = member != null && ShouldWriteField(newDate, saved.NodeDate, previous, x => x.NodeDate);
         var updateDescription = member != null && ShouldWriteField(newDescription, saved.Description, previous, x => x.Description);
-        if (title != saved.Title || updateDate || updateDescription)
+        // 內文這次沒寫入（衝突）時連結也不動，等內文處理完再一起更新。
+        var newLink = page.ExternalUrl?.AbsoluteUri;
+        var updateLink = contentWritten && member != null && ShouldWriteField(newLink, saved.LinkUrl, previous, x => x.LinkUrl);
+        if (title != saved.Title || updateDate || updateDescription || updateLink)
         {
             var entity = await query.SingleAsync();
             if (title != saved.Title) entity.Title = title;
             if (updateDate) entity.NodeDate = newDate;
             if (updateDescription) entity.Description = newDescription;
+            if (updateLink) entity.LinkUrl = newLink;
             await user.SaveChanges(entity);
         }
         if (!target.Created && (contentWritten || updateDate || updateDescription)) result.ArticlesUpdated++;
@@ -449,8 +539,10 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         var writtenTitle = previous == null || title != saved.Title ? title : previous.WrittenTitle;
         var written = new SiteCrawlFields(
             updateDate ? newDate : previous == null ? saved.NodeDate : previous.WrittenFields?.NodeDate,
-            updateDescription ? newDescription : previous == null ? saved.Description : previous.WrittenFields?.Description);
-        var sourceFields = member == null ? previous?.SourceFields : new SiteCrawlFields(newDate, newDescription);
+            updateDescription ? newDescription : previous == null ? saved.Description : previous.WrittenFields?.Description,
+            LinkUrl: updateLink ? newLink : previous == null ? saved.LinkUrl : previous.WrittenFields?.LinkUrl);
+        var sourceFields = member == null ? previous?.SourceFields
+            : new SiteCrawlFields(newDate, newDescription, LinkUrl: contentWritten ? newLink : previous?.SourceFields?.LinkUrl);
         if (!contentWritten)
         {
             if (previous?.WrittenFields != null)
@@ -495,7 +587,9 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         var imageUrl = member?.ImageUrl;
         if (member != null && imageUrl != null && Uri.TryCreate(member.ListUrl, imageUrl, out var image))
             imageUrl = image.AbsoluteUri;
-        return SiteCrawlFingerprint.ComputeSource(page.Content, page.Article!.Title, member?.Date, member?.Description, imageUrl);
+        var hash = SiteCrawlFingerprint.ComputeSource(page.Content, page.Article!.Title, member?.Date, member?.Description, imageUrl);
+        // 只有外部連結文章才加上連結，一般文章的指紋維持原樣，不會因改版全部重新比對。
+        return page.ExternalUrl == null ? hash : SiteCrawlFingerprint.ComputeWritten(hash, page.ExternalUrl.AbsoluteUri);
     }
 
     private async Task BindListPagesAsync(ImportKind kind, List<ListPage> lists, Dictionary<string, Core.Models.Directory> directories,
@@ -503,6 +597,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
     {
         var menuLists = lists.Where(list => list.Menu != null && !result.HandledMenuIds.Contains(list.Menu.Id)).GroupBy(list => list.Menu!.Id).Select(group => group.First()).ToList();
         if (menuLists.Count == 0) return;
+        result.Logs.LeavePage();
         var directoryTemplate = await FindDirectoryTemplateAsync(kind, websiteId, result, token);
         if (directoryTemplate is not { } found) return;
         var (templateHtml, templateCss) = found;
@@ -511,13 +606,24 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         {
             await checkpoint();
             var menu = list.Menu!;
+            result.Logs.EnterPage(list.Page.Url, menu.Title);
             handledMenus.Add(menu.Id);
-            var sourceHash = SiteCrawlFingerprint.ComputeListSource(list.Page.Content, menu.SourceTitle, kind.PurposeCode, out var intro);
+            // 同一頁同時列出子分類和文章（例 社團參訪：112年度…＋單篇文章）：目錄元件不能混排，子分類用選單目錄放在文章目錄上方。
+            var hasCategories = kind == ArticleKind && list.Page.SubCategories is { Count: > 0 }
+                && result.ImportedMenus.Any(x => x.ParentId == menu.Id);
+            var sourceHash = SiteCrawlFingerprint.ComputeListSource(list.Page.Content, menu.SourceTitle,
+                hasCategories ? kind.PurposeCode + "+menu-directory" : kind.PurposeCode, out var intro);
             if (await menuContent.PrepareAsync(websiteId, menu, list.Page, result, token, sourceHash) is not { } write) continue;
             var (introHtml, introCss) = await BuildListIntroAsync(list.Page, intro, result, checkpoint, token);
             var menuDirectory = HasMenuDirectory(templateHtml)
                 ? await EnsureRootMenuDirectoryAsync(menu, websiteId, result, token) : null;
-            var markup = introHtml + BuildListPageHtml(kind, templateHtml, directories[list.TagName], menuDirectory, menu.Title);
+            var categoryHtml = "";
+            if (hasCategories)
+            {
+                var categories = await SiteCategoryLists.EnsureMenuDirectoryAsync(db, user, websiteId, menu.Id, menu.Title, result, token);
+                categoryHtml = SiteImportTemplates.BuildMenuDirectory(categories.Id, categories.Title ?? menu.Title);
+            }
+            var markup = introHtml + categoryHtml + BuildListPageHtml(kind, templateHtml, directories[list.TagName], menuDirectory, menu.Title);
             var css = introCss + templateCss;
             if (!await menuContent.CanWriteAsync(websiteId, menu, write, markup, css, result, token)) continue;
             var response = await webMenu.importConten(new MenuSaveContenDto
@@ -529,7 +635,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             if (!response.Success)
             {
                 logger.LogWarning("Site crawl list page bind failed for menu {MenuId}: {Reason}", menu.Id, response.Error);
-                result.AddError($"選單「{menu.Title}」改用目錄元件失敗，請查看 MVC 日誌。");
+                result.AddError($"選單「{menu.Title}」改用目錄元件失敗，請查看匯入紀錄。", response.Error);
                 handledMenus.Remove(menu.Id);
                 continue;
             }
@@ -550,6 +656,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         {
             await checkpoint();
             var menu = found!;
+            result.Logs.EnterPage(page.Url, menu.Title);
             handledMenus.Add(menu.Id);
             var sourceHash = SiteCrawlFingerprint.ComputeListSource(page.Content, menu.SourceTitle, "menu-directory", out var intro);
             if (await menuContent.PrepareAsync(websiteId, menu, page, result, token, sourceHash) is not { } write) continue;
@@ -566,7 +673,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             if (!response.Success)
             {
                 logger.LogWarning("Site crawl category page bind failed for menu {MenuId}: {Reason}", menu.Id, response.Error);
-                result.AddError($"選單「{menu.Title}」改用選單目錄失敗，請查看 MVC 日誌。");
+                result.AddError($"選單「{menu.Title}」改用選單目錄失敗，請查看匯入紀錄。", response.Error);
                 handledMenus.Remove(menu.Id);
                 continue;
             }
@@ -586,7 +693,8 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         var css = await html.CleanAsync(wrapper, page.Url, result, allowIframes: true, checkpoint, token);
         if (!SiteContentImporter.HasContent(wrapper)) return ("", "");
         var cleanCss = sanitizer.SanitizePublicCss(css);
-        return (sanitizer.SanitizePublicHtml(wrapper.InnerHtml), cleanCss.Length == 0 ? "" : cleanCss + "\n");
+        // 目錄樣板自己有 container，介紹也要包，左右才會對齊。
+        return ($"<div class=\"container\">{sanitizer.SanitizePublicHtml(wrapper.InnerHtml)}</div>", cleanCss.Length == 0 ? "" : cleanCss + "\n");
     }
 
     // 文章列表用程式內建的目錄版面（使用者 2026-12-01 決定，不再找「文章匯入目錄」元件）；
@@ -656,6 +764,24 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
     {
         node.SetAttributeValue("data-dirid", directory.Id.ToString());
         node.SetAttributeValue("data-diridname", directory.Title ?? "");
+    }
+
+    // 舊站沒設封面的文章會用預設圖（/upload/default/defaultImg.png，畫面是 NO IMAGE），改用標題圖或內文第一張照片；
+    // 照片都在 /upload/ 底下，/images/ 的檔案圖示不算。都沒有時維持預設圖。
+    private static string CoverImage(SiteLayoutScanner.LayoutPage page, string listImage)
+    {
+        const string defaultFolder = "/upload/default/";
+        if (!listImage.Contains(defaultFolder, StringComparison.OrdinalIgnoreCase)) return listImage;
+        if (page.TitleImage != null && SiteArticleDetector.IsSubPageKey(page.Article!.Key)) return page.TitleImage.AbsoluteUri;
+        foreach (var image in page.Content?.SelectNodes(".//img") ?? Enumerable.Empty<HtmlNode>())
+        {
+            var src = HttpUtility.HtmlDecode(SiteCrawlHtml.ImageSource(image)).Trim();
+            if (src.Length > 0 && Uri.TryCreate(page.Url, src, out var url) && SiteCrawlHttp.IsAllowed(url, page.Url.IdnHost)
+                && url.AbsolutePath.StartsWith("/upload/", StringComparison.OrdinalIgnoreCase)
+                && !url.AbsolutePath.StartsWith(defaultFolder, StringComparison.OrdinalIgnoreCase))
+                return url.AbsoluteUri;
+        }
+        return listImage;
     }
 
     private static string Truncate(string value, int length) => value.Length <= length ? value : value[..length];

@@ -22,7 +22,11 @@ internal sealed record SiteRouteSuggestions(IReadOnlyDictionary<string, SiteMenu
 // 偵測時從主選單各頁讀到的子頁：Sections＝左欄子頁、Categories＝子分類樹，都以所屬頁面的 PageKey 為索引。
 internal sealed record SitePageExtras(
     IReadOnlyDictionary<string, IReadOnlyList<SiteMenuLink>> Sections,
-    IReadOnlyDictionary<string, IReadOnlyList<SiteMenuLink>> Categories);
+    IReadOnlyDictionary<string, IReadOnlyList<SiteMenuLink>> Categories,
+    IReadOnlyDictionary<string, SiteListedArticle> ListedArticles);
+
+// 列表上的單篇內容（會建成文章）與列出它的列表頁。
+internal sealed record SiteListedArticle(Uri Url, Uri ListUrl);
 
 // Include＝是否匯入，不匯入時整支略過；RouterName＝路徑名稱，空白＝沿用既有選單或自動產生。
 public sealed record SiteMenuChoice(string Key, bool Include, string? RouterName);

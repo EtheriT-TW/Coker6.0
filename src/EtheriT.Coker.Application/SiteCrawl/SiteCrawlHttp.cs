@@ -20,6 +20,12 @@ public sealed class SiteCrawlHttp(IHttpClientFactory factory)
     public static bool IsAllowed(Uri uri, string host) =>
         IsWebUrl(uri) && SiteCrawlStateStore.NormalizeHost(uri.IdnHost) == SiteCrawlStateStore.NormalizeHost(host);
 
+    internal static bool IsVideoThumbnail(Uri uri) =>
+        IsWebUrl(uri) && uri.IdnHost.ToLowerInvariant() is "img.youtube.com" or "i.ytimg.com";
+
+    private static bool IsExternalPage(Uri uri, string host) =>
+        IsWebUrl(uri) && SiteCrawlStateStore.NormalizeHost(uri.IdnHost) != SiteCrawlStateStore.NormalizeHost(host);
+
     private static bool IsWebUrl(Uri uri) =>
         uri.IsAbsoluteUri && uri.Scheme is "https" or "http" &&
         uri.Port is 80 or 443 && uri.UserInfo.Length == 0;
@@ -121,7 +127,10 @@ public sealed class SiteCrawlHttp(IHttpClientFactory factory)
         using var client = factory.CreateClient(ClientName);
         for (var redirects = 0; redirects <= 5; redirects++)
         {
-            if (!IsAllowed(uri, host)) throw new InvalidOperationException("網址或轉址超出來源網域範圍。");
+            if (!IsAllowed(uri, host))
+                throw redirects > 0 && IsExternalPage(uri, host)
+                    ? new SiteCrawlExternalRedirectException(uri)
+                    : new InvalidOperationException("網址或轉址超出來源網域範圍。");
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(kind switch
             {
@@ -212,6 +221,13 @@ public sealed class SiteCrawlHttp(IHttpClientFactory factory)
         return !(bytes[0] == 100 && bytes[1] is >= 64 and <= 127)
             && !(bytes[0] == 198 && bytes[1] is 18 or 19);
     }
+}
+
+// 來源站的網址轉到外站：只帶出目標網址，不會連過去抓內容。
+internal sealed class SiteCrawlExternalRedirectException(Uri target)
+    : InvalidOperationException($"網址轉到外部網站 {target.GetLeftPart(UriPartial.Path)}，超出來源網域範圍。")
+{
+    internal Uri Target { get; } = target;
 }
 
 // 抓取的內容種類：決定 Accept 標頭與回應類型檢查。

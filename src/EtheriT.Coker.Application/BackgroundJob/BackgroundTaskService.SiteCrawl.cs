@@ -1,6 +1,7 @@
 using EtheriT.Coker.Application.Shared.Dto.enumType;
 using EtheriT.Coker.Core.Models;
 using EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore;
+using Hangfire;
 using Microsoft.EntityFrameworkCore;
 
 namespace EtheriT.Coker.Application.BackgroundJob;
@@ -59,6 +60,50 @@ public sealed partial class BackgroundTaskService
                 && x.ExpireTime > DateTime.Now)
             .OrderByDescending(x => x.Id)
             .FirstOrDefaultAsync();
+    }
+
+    // 站台重啟、Hangfire 任務被刪除等中斷，匯入程式來不及寫入結果，紀錄會停在執行中並擋住新的匯入。
+    // 這裡對照 Hangfire 的實際狀態，確定已停止才結束紀錄；正常執行中的任務不受影響。
+    public async Task CloseInterruptedSiteCrawlAsync(long websiteId)
+    {
+        await using var db = CreateDb();
+        var key = SiteCrawlKey(websiteId);
+        var task = await db.BackgroundTasks.AsNoTracking().FirstOrDefaultAsync(x => x.FK_WebsiteId == websiteId
+            && !x.IsDeleted && x.Type == BackgroundTaskTypeEnum.SiteCrawl && x.ActiveKey == key);
+        if (task == null || !IsSiteCrawlInterrupted(task)) return;
+
+        var canceled = task.Status == BackgroundTaskStatusEnum.CancelRequested;
+        var now = DateTime.Now;
+        await SiteCrawlQuery(db, task).Where(x => x.Status == task.Status)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.Status, canceled ? BackgroundTaskStatusEnum.Canceled : BackgroundTaskStatusEnum.Failed)
+                .SetProperty(x => x.Message, canceled ? "網站匯入已取消" : "網站匯入已中斷")
+                .SetProperty(x => x.Error, canceled ? null : "背景任務意外中斷，請重新偵測後再匯入。")
+                .SetProperty(x => x.ResultJson, x => x.ResultJson ?? SiteCrawlBackgroundJob.EmptyResult)
+                .SetProperty(x => x.ActiveKey, (string?)null)
+                .SetProperty(x => x.CompletionTime, now)
+                .SetProperty(x => x.LastModificationTime, now));
+    }
+
+    private static readonly TimeSpan ServerHeartbeatTimeout = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan MissingJobTimeout = TimeSpan.FromMinutes(10);
+
+    private static bool IsSiteCrawlInterrupted(BackgroundTaskRecord task)
+    {
+        // 剛排程時 JobId 可能還沒存好；很久都沒有才算中斷。
+        if (string.IsNullOrEmpty(task.HangfireJobId))
+            return (task.LastModificationTime ?? task.CreationTime) < DateTime.Now - MissingJobTimeout;
+
+        using var connection = JobStorage.Current.GetConnection();
+        var state = connection.GetStateData(task.HangfireJobId);
+        if (state == null || state.Name is "Failed" or "Deleted" or "Succeeded") return true;
+        if (state.Name != "Processing") return false;
+
+        // 站台被強制關閉時 Hangfire 仍顯示執行中，要看執行它的伺服器還有沒有心跳。
+        if (state.Data == null || !state.Data.TryGetValue("ServerId", out var serverId)) return false;
+        var aliveAfter = DateTime.UtcNow - ServerHeartbeatTimeout;
+        return !JobStorage.Current.GetMonitoringApi().Servers()
+            .Any(server => server.Name == serverId && server.Heartbeat >= aliveAfter);
     }
 
     internal async Task<bool> StartSiteCrawlAsync(BackgroundTaskRecord task)

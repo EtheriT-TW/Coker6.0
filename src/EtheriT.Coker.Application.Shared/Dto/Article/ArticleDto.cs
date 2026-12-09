@@ -15,6 +15,8 @@ namespace EtheriT.Coker.Application.Shared.Dto.Article
         public string? Title { get; set; }
         public string? Subtitle { get; set; }
         public string? Description { get; set; }
+        // null 表示呼叫端沒有這個欄位（例如電子報），保留原值；空字串才是清除。
+        public string? LinkUrl { get; set; }
         public double? Longitude { get; set; }
         public double? Latitude { get; set; }
         public bool Visible { get; set; }

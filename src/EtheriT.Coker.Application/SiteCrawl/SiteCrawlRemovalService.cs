@@ -19,7 +19,7 @@ public sealed record SiteCrawlRemovalBatch(long TaskId, SiteCrawlRemovalItem[] R
 public sealed record SiteCrawlRemovalSummary(string Id, string Kind, string Title, string? SourceUrl);
 
 public sealed class SiteCrawlRemovalService(CokerDbContext db, LoginUserData user, SiteCrawlHttp http,
-    SiteCrawlPendingStore pending, BackgroundTaskService tasks, IWebsiteCacheStateAppService cache,
+    SiteCrawlPendingStore pending, BackgroundTaskService tasks, IWebsiteCacheStateAppService cache, SiteImportHistory history,
     ILogger<SiteCrawlRemovalService> logger)
 {
     internal async Task DetectAsync(Uri sourceRoot, SiteLayoutSelection layout, SiteLayoutResult result, Func<Task> checkpoint,
@@ -164,6 +164,7 @@ public sealed class SiteCrawlRemovalService(CokerDbContext db, LoginUserData use
         if (!selected.IsSubsetOf(batch.Removed.Select(x => x.Id)))
             throw new BackgroundTaskConflictException("這批下架項目已變更，請重新載入匯入結果。");
 
+        using var recording = await history.ResumeAsync(site, taskId, token);
         var outcomes = new List<SiteCrawlConflictOutcome>();
         var done = new HashSet<string>(StringComparer.Ordinal);
         try

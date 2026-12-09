@@ -221,7 +221,7 @@ public static partial class BackofficeSandboxChecks
         var definitions = await navigation.getMenus();
         var aiGroup = definitions.Jobs.Single(j => j.PageName == "AiManagement");
         Require(aiGroup.Enable && aiGroup.jobItemModels!.Where(j => j.PageName != "AiSystemKnowledge").Select(j => j.PageName).SequenceEqual(new[] {
-            "AiSettings", "AiMemory", "AiPersonal", "AiActivity", "AiAssistant" }) &&
+            "AiSettings", "AiMemory", "AiPersonal", "AiActivity", "AiImportLog", "AiAssistant" }) &&
             aiGroup.jobItemModels.Single(j => j.PageName == "AiAssistant") is { IsView: false, PermissionMode: EtheriT.Coker.Web.MVC.Views.Shared.Components.Sidebar.PermissionMode.Execute } &&
             !definitions.Jobs.Single(j => j.PageName == "SystemManagement").jobItemModels!.Any(j => j.PageName == "AiSettings"),
             "AI features must share an independent parent; assistant remains an execute-only permission without a business page.");

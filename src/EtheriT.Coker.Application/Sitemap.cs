@@ -113,7 +113,8 @@ namespace EtheriT.Coker.Application
         }
         private async Task setArticleUrl(List<UrlDto> Urls) {
             foreach (var site in webSites) {
-                var Arti = await db.Article.Where(e => e.FK_WebsiteId == site.Id && !e.IsDeleted && e.Visible && !e.RemovedFromShelves).ToListAsync();
+                var Arti = await db.Article.Where(e => e.FK_WebsiteId == site.Id && !e.IsDeleted && e.Visible && !e.RemovedFromShelves
+                    && string.IsNullOrEmpty(e.LinkUrl)).ToListAsync();
                 Arti.ForEach(a => {
                     Urls.Add(new UrlDto
                     {

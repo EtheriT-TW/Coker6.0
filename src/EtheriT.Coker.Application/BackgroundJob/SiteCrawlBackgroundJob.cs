@@ -1,4 +1,5 @@
 using EtheriT.Coker.Application.Common;
+using EtheriT.Coker.Application.ImportLogs;
 using EtheriT.Coker.Application.Shared.Dto.enumType;
 using EtheriT.Coker.Application.SiteCrawl;
 using EtheriT.Coker.Core.Models;
@@ -25,6 +26,9 @@ public sealed class SiteCrawlBackgroundJob(
     SiteCrawlStateStore stateStore,
     SiteCrawlPendingStore pendingStore,
     SiteCrawlRemovalService removals,
+    SiteMenuAdjuster adjuster,
+    SiteImportHistory history,
+    ImportLogService importLogs,
     IOptions<SiteCrawlOptions> options,
     ILogger<SiteCrawlBackgroundJob> logger)
 {
@@ -35,14 +39,20 @@ public sealed class SiteCrawlBackgroundJob(
     public Task Run(long taskId, string sourceUrl, string[] productLists, CancellationToken cancellationToken)
         => Run(taskId, sourceUrl, productLists, [], cancellationToken);
 
-    // productLists：使用者確認要當商品的列表（SiteListDetector.ListKey）；menus：確認畫面的主選單勾選與路徑名稱。
+    // 同上：沒有「建議調整」的舊排程。
+    [AutomaticRetry(Attempts = 0)]
+    public Task Run(long taskId, string sourceUrl, string[] productLists, SiteMenuChoice[] menus, CancellationToken cancellationToken)
+        => Run(taskId, sourceUrl, productLists, menus, [], cancellationToken);
+
+    // productLists：使用者確認要當商品的列表（SiteListDetector.ListKey）；menus：確認畫面的主選單勾選與路徑名稱；
+    // adjustments：勾選的「建議調整」（SiteMenuAdjustment.Id）。
     [AutomaticRetry(Attempts = 0)]
     public async Task Run(long taskId, string sourceUrl, string[] productLists, SiteMenuChoice[] menus,
-        CancellationToken cancellationToken)
+        string[] adjustments, CancellationToken cancellationToken)
     {
         if (await BeginAsync(taskId) is not { } started) return;
         using (started.Lock)
-            await ImportMenusAsync(started.Task, sourceUrl, productLists, menus, cancellationToken);
+            await ImportMenusAsync(started.Task, sourceUrl, productLists, menus, adjustments, cancellationToken);
     }
 
     // 匯入前的列表偵測：只用 HTTP 掃描，找出列表並預猜文章／商品，結果放在 ResultJson 給確認畫面用。
@@ -83,6 +93,7 @@ public sealed class SiteCrawlBackgroundJob(
     private async Task DetectListsAsync(BackgroundTaskRecord task, string sourceUrl, CancellationToken cancellationToken)
     {
         var result = new SiteDetectResult();
+        result.Logs.Stage = "偵測";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (options.Value.MaxSeconds > 0)
             timeout.CancelAfter(TimeSpan.FromSeconds(options.Value.MaxSeconds));
@@ -125,7 +136,10 @@ public sealed class SiteCrawlBackgroundJob(
                 var routes = await NameRoutesAsync(task, suggestions, result, timeout.Token);
                 result.SiteRoutes.AddRange(suggestions.SiteRoutes);
                 result.Menus.AddRange(SiteMenuSelection.Describe(tree, nav.Entry,
-                    result.Lists.Select(item => item.Key).ToHashSet(StringComparer.Ordinal), routes));            }
+                    result.Lists.Select(item => item.Key).ToHashSet(StringComparer.Ordinal), routes));
+                if (imports != null)
+                    result.Adjustments.AddRange(await adjuster.SuggestAsync(task.FK_WebsiteId, tree, extras, nav.Entry, imports, timeout.Token));
+            }
             const string message = "偵測完成，請確認選單和列表後開始匯入。";
             if (!await tasks.FinishSiteCrawlAsync(task, BackgroundTaskStatusEnum.Running,
                 BackgroundTaskStatusEnum.Succeeded, message, result.Serialize()))
@@ -142,11 +156,16 @@ public sealed class SiteCrawlBackgroundJob(
                 IOException => "無法讀取網站匯入對照，請確認站台 Upload 目錄與權限。",
                 OperationCanceledException when timeout.IsCancellationRequested => "列表偵測超過時間上限。",
                 UnauthorizedAccessException => "網站匯入權限已撤銷。",
-                _ => $"無法完成列表偵測，請查看 MVC 日誌中的任務 {task.Id}。"
+                _ => $"無法完成列表偵測，請查看匯入紀錄中的任務 {task.Id}。"
             };
+            result.Logs.Fatal(error, ex);
             if (!await tasks.FinishSiteCrawlAsync(task, BackgroundTaskStatusEnum.Running,
                 BackgroundTaskStatusEnum.Failed, "列表偵測失敗", summary, error))
                 throw;
+        }
+        finally
+        {
+            await importLogs.WriteAsync(task, sourceUrl, result.Logs);
         }
     }
 
@@ -177,7 +196,8 @@ public sealed class SiteCrawlBackgroundJob(
     private async Task<(Uri Entry, IReadOnlyList<SiteMenuLink> Links)?> ReadMenusAsync(string sourceUrl,
         SiteDetectResult result, Func<Task> checkpoint, CancellationToken token)
     {
-        var scratch = new SiteLayoutResult();
+        var scratch = new SiteLayoutResult { Logs = result.Logs };
+        result.Logs.EnterPage(new Uri(sourceUrl));
         try
         {
             var navigation = await importer.ReadNavigationAsync(new Uri(sourceUrl), scratch, checkpoint, token);
@@ -193,26 +213,30 @@ public sealed class SiteCrawlBackgroundJob(
         }
         finally
         {
-            foreach (var error in scratch.Errors) result.AddError(error);
+            foreach (var error in scratch.Errors) result.AddMessage(error);
+            result.Logs.LeavePage();
         }
     }
 
     private async Task ImportMenusAsync(BackgroundTaskRecord task, string sourceUrl, string[] productLists,
-        SiteMenuChoice[] menus, CancellationToken cancellationToken)
+        SiteMenuChoice[] menus, string[] adjustments, CancellationToken cancellationToken)
     {
         var result = new SiteLayoutResult();
+        result.Logs.Stage = "選單";
         result.ProductListKeys.UnionWith(productLists);
         foreach (var choice in menus) result.MenuChoices.TryAdd(choice.Key, choice);
         var scanningLayout = false;
         var importingContent = false;
         var importingArticles = false;
         var checkingRemovals = false;
+        long? versionId = null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (options.Value.MaxSeconds > 0)
             timeout.CancelAfter(TimeSpan.FromSeconds(options.Value.MaxSeconds));
 
         async Task Checkpoint()
         {
+            await importLogs.WriteAsync(task, sourceUrl, result.Logs);
             var processed = result.ImportedMenus.Count(menu => !menu.IsAlias);
             var progress = result.ScanComplete ? Math.Min(95, 30 + processed) : 10;
             var message = result.ScanComplete ? $"正在匯入選單，已處理 {processed} 個" : "正在抓取入口頁的導覽選單";
@@ -244,6 +268,8 @@ public sealed class SiteCrawlBackgroundJob(
 
         try
         {
+            result.Logs.Info(ImportLogBuffer.StartStage, "開始網站匯入。");
+            await importLogs.WriteAsync(task, sourceUrl, result.Logs);
             cancellationToken.ThrowIfCancellationRequested();
             if (!await user.isSystemUser() || !await user.CheckedWebSiteId(task.FK_UserId, task.FK_WebsiteId))
                 throw new UnauthorizedAccessException("網站匯入權限已撤銷。");
@@ -253,6 +279,7 @@ public sealed class SiteCrawlBackgroundJob(
             try
             {
                 result.ImportState = await stateStore.LoadAsync(result.OrgName, source, timeout.Token);
+                result.ImportState.RememberSource(source);
                 pendingStore.Clear(result.OrgName);
                 result.PendingStore = pendingStore;
                 result.ImportTaskId = task.Id;
@@ -270,11 +297,15 @@ public sealed class SiteCrawlBackgroundJob(
                 throw;
             }
 
+            // 從這裡開始寫入新站，改過的資料都記到這個版本，之後才能還原。
+            versionId = (await history.BeginAsync(SiteImportVersionKind.Import, task.FK_WebsiteId, result.OrgName, task.Id, sourceUrl)).Id;
+            await adjuster.ApplyAsync(task.FK_WebsiteId, adjustments, result, timeout.Token);
             var entry = await importer.ImportAsync(source, task.FK_WebsiteId, result, Checkpoint, timeout.Token);
             await Checkpoint();
             if (result.ImportedMenus.Count == 0)
                 throw new InvalidOperationException("沒有儲存任何選單。");
             scanningLayout = true;
+            result.Logs.Stage = "掃描頁面";
             result.PagesScanned = 0;
             result.PagesRendered = 0;
             var layout = await layoutImporter.ImportAsync(entry, result, Checkpoint, timeout.Token);
@@ -283,13 +314,16 @@ public sealed class SiteCrawlBackgroundJob(
             await importer.ImportHiddenPagesAsync(layout, task.FK_WebsiteId, result, Checkpoint, timeout.Token);
             await Checkpoint();
             importingArticles = true;
+            result.Logs.Stage = "文章與商品";
             var listMenuIds = await articleImporter.ImportAsync(layout, result, Checkpoint, timeout.Token);
             await Checkpoint();
             importingArticles = false;
             importingContent = true;
+            result.Logs.Stage = "頁面內容";
             listMenuIds.UnionWith(result.HandledMenuIds);
             await contentImporter.ImportAsync(layout, listMenuIds, result, Checkpoint, timeout.Token);
             await Checkpoint();
+            result.Logs.Stage = "版頭頁尾與樣式";
             // 所有選單、文章、商品都建好了，版頭輪播與頁尾的連結才改寫得到新站網址。
             await layoutImporter.ImportBannerAndFooterAsync(layout, result, Checkpoint, timeout.Token);
             await Checkpoint();
@@ -297,9 +331,12 @@ public sealed class SiteCrawlBackgroundJob(
             await Checkpoint();
             await marqueeImporter.ImportAsync(layout, result, Checkpoint, timeout.Token);
             await Checkpoint();
+            await adjuster.FinishAsync(task.FK_WebsiteId, result, timeout.Token);
             // 內容都寫完後，再把全站連到改名選單舊網址的連結換成新名稱（這次匯入寫的內容已經是新名稱）。
+            result.Logs.Stage = "連結改寫";
             await routeRenamer.RewriteAsync(task.FK_WebsiteId, result, timeout.Token);
             checkingRemovals = true;
+            result.Logs.Stage = "刪除檢查";
             await Checkpoint();
             await removals.DetectAsync(entry, layout, result, Checkpoint, timeout.Token);
             await Checkpoint();
@@ -329,8 +366,9 @@ public sealed class SiteCrawlBackgroundJob(
                 OperationCanceledException when timeout.IsCancellationRequested => "網站匯入超過時間上限。",
                 UnauthorizedAccessException => "網站匯入權限已撤銷。",
                 _ when result.ImportedMenus.Count == 0 && result.Errors.Count > 0 => result.Errors[0],
-                _ => $"無法完成網站匯入任務，請查看 MVC 日誌中的任務 {task.Id}。"
+                _ => $"無法完成網站匯入任務，請查看匯入紀錄中的任務 {task.Id}。"
             };
+            result.Logs.Fatal(error, ex);
             if (!await tasks.FinishSiteCrawlAsync(task, BackgroundTaskStatusEnum.Running,
                 BackgroundTaskStatusEnum.Failed, "網站匯入任務失敗", summary, error)
                 && await FinishCancellationAsync(task, summary))
@@ -341,6 +379,19 @@ public sealed class SiteCrawlBackgroundJob(
         {
             // 停止或逾時也要保存已提交的資料，不使用已取消的 token 寫檔。
             await result.SaveImportStateAsync();
+            if (versionId is { } importVersion) await history.EndAsync(importVersion);
+            await importLogs.WriteAsync(task, sourceUrl, result.Logs);
+
+            // 成功、失敗、取消都記一筆結果；任務還沒結束（例如站台重啟後會重跑）就不記。
+            if (await tasks.GetAsync(task.Id) is { ActiveKey: null } finished)
+            {
+                result.Logs.Info(ImportLogBuffer.ResultStage,
+                    $"{finished.Message.TrimEnd('。')}：選單新增 {result.MenusCreated} 個、更新 {result.MenusUpdated} 個；"
+                    + $"文章新增 {result.ArticlesCreated} 篇、更新 {result.ArticlesUpdated} 篇；"
+                    + $"商品新增 {result.ProductsCreated} 個、更新 {result.ProductsUpdated} 個；"
+                    + $"頁面內容匯入 {result.PagesImported} 頁。");
+                await importLogs.WriteAsync(task, sourceUrl, result.Logs);
+            }
         }
     }
 

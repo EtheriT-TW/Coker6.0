@@ -21,12 +21,13 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
     private const int MaxListKeyLength = 2100;
     private const int MaxMenus = 2000;
     private const int MaxMenuKeyLength = 2000;
+    private const int MaxAdjustmentLength = 5000;
     // WebMenu.RouterName 的資料庫欄位長度。
     private const int MaxRouterNameLength = 50;
     // 偵測任務一建立就標上 mode，畫面在排隊中就知道是第 2 步（偵測）而不是第 4 步（匯入）。
     private const string DetectTaskTag = """{"mode":"detect"}""";
 
-    // productLists：確認畫面標成商品的列表（偵測結果的 key）；menus：舊站主選單的勾選與路徑名稱。
+    // productLists：確認畫面標成商品的列表（偵測結果的 key）；menus：舊站主選單的勾選與路徑名稱；adjustments：勾選的建議調整。
     [HttpPost]
     public async Task<IActionResult> Start(long websiteId, StartRequest input)
     {
@@ -40,8 +41,11 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
             return BadRequest(new { message = "商品列表資料不正確，請重新偵測。" });
         if (ParseMenus(input.Menus, out var menus) is { } menuError)
             return BadRequest(new { message = menuError });
+        var adjustments = input.Adjustments ?? [];
+        if (adjustments.Length > MaxMenus || adjustments.Any(id => id is not { Length: > 0 and <= MaxAdjustmentLength }))
+            return BadRequest(new { message = "建議調整的資料不正確，請重新偵測。" });
         return await CreateAndScheduleAsync(websiteId,
-            task => jobs.Enqueue<SiteCrawlBackgroundJob>(job => job.Run(task, url, productLists, menus, CancellationToken.None)));
+            task => jobs.Enqueue<SiteCrawlBackgroundJob>(job => job.Run(task, url, productLists, menus, adjustments, CancellationToken.None)));
     }
 
     private static string? ParseMenus(SiteMenuChoice[]? input, out SiteMenuChoice[] menus)
@@ -127,6 +131,7 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
         BackgroundTaskRecord task;
         try
         {
+            await tasks.CloseInterruptedSiteCrawlAsync(websiteId);
             task = await tasks.CreateSiteCrawlTaskAsync(websiteId, await user.GetUserId(), initialResult);
         }
         catch (BackgroundTaskConflictException ex)
@@ -166,14 +171,37 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
     public async Task<IActionResult> Latest(long websiteId)
     {
         if (!await CanAccessAsync(websiteId)) return Forbid();
+        await tasks.CloseInterruptedSiteCrawlAsync(websiteId);
         var task = await tasks.GetLatestSiteCrawlAsync(websiteId, await user.GetUserId());
         return task is null ? NoContent() : Ok(ToStatus(task));
+    }
+
+    // 已匯入過的來源網址；url 為 null 表示還沒匯入，可以自由輸入。
+    [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> Source(long websiteId)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        try
+        {
+            var url = await stateStore.FindSourceUrlAsync(await user.GetWebsiteOrgName(websiteId), HttpContext.RequestAborted);
+            return Ok(new { url });
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return Ok(new { url = (string?)null });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not read site crawl source for site {WebsiteId}", websiteId);
+            return StatusCode(503, new { message = "無法讀取網站匯入對照，請確認站台 Upload 目錄與權限。" });
+        }
     }
 
     [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> GetStatus(long taskId, long websiteId)
     {
         if (!await CanAccessAsync(websiteId)) return Forbid();
+        await tasks.CloseInterruptedSiteCrawlAsync(websiteId);
         var task = await GetOwnTaskAsync(taskId, websiteId);
         return task is null ? NotFound() : Ok(ToStatus(task));
     }
@@ -263,6 +291,7 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
         var task = await GetOwnTaskAsync(taskId, websiteId);
         if (task is null) return NotFound();
         await tasks.RequestSiteCrawlCancellationAsync(task);
+        await tasks.CloseInterruptedSiteCrawlAsync(websiteId);
         var current = await GetOwnTaskAsync(taskId, websiteId);
         return current is null ? NotFound() : Ok(ToStatus(current));
     }
@@ -300,7 +329,7 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
         progress = task.Progress, message = task.Message, error = task.Error, resultJson = task.ResultJson
     };
 
-    public sealed record StartRequest(string? Url, string[]? ProductLists, SiteMenuChoice[]? Menus);
+    public sealed record StartRequest(string? Url, string[]? ProductLists, SiteMenuChoice[]? Menus, string[]? Adjustments = null);
     public sealed record DetectRequest(string? Url);
     public sealed record SuggestRouterNameRequest(string? Title, string? Path, string? Url, string[]? Taken);
     public sealed record ApplyConflictsRequest(string[]? Overwrite);

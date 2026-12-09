@@ -46,6 +46,7 @@ public sealed partial class SiteArticleImporter
             try
             {
                 var member = membership.GetValueOrDefault(key);
+                result.Logs.EnterPage(page.Url, page.Article!.Title);
                 var target = await ResolveProductAsync(page, member, byTitle, existingIds, claimed, websiteId, result);
                 ids[key] = target;
                 SiteCrawlHtml.RegisterDetail(result, page.Url, member?.ListUrl, isProduct: true, target.Id);
@@ -53,7 +54,7 @@ public sealed partial class SiteArticleImporter
             catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
             {
                 logger.LogError(ex, "Site crawl product save failed for {Url}", page.Url);
-                result.AddError($"商品「{page.Article!.Title}」匯入失敗，請查看 MVC 日誌。");
+                result.AddError($"商品「{page.Article!.Title}」匯入失敗，請查看匯入紀錄。", ex);
             }
         }
         return ids;
@@ -76,6 +77,7 @@ public sealed partial class SiteArticleImporter
             try
             {
                 var member = membership.GetValueOrDefault(key);
+                result.Logs.EnterPage(page.Url, page.Article!.Title);
                 var query = db.Prods.Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted && x.Id == id);
                 var contentQuery = query.AsNoTracking().Select(x => new SiteCrawlContentSnapshot(x.Html, x.Css, x.SaveHtml, x.SaveCss));
                 var current = await contentQuery.SingleOrDefaultAsync(token);
@@ -134,7 +136,7 @@ public sealed partial class SiteArticleImporter
             catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
             {
                 logger.LogError(ex, "Site crawl product import failed for {Url}", page.Url);
-                result.AddError($"商品「{page.Article!.Title}」匯入失敗，請查看 MVC 日誌。");
+                result.AddError($"商品「{page.Article!.Title}」匯入失敗，請查看匯入紀錄。", ex);
             }
         }
     }
@@ -175,7 +177,7 @@ public sealed partial class SiteArticleImporter
             Title = title,
             Introduction = "",
             Description = "",
-            Ser_No = DefaultProductSerNo,
+            Ser_No = DefaultProductSerNo + (member?.Order ?? 0),
             permanent = true,
             Visible = true,
             RemovedFromShelves = false,
@@ -278,7 +280,7 @@ public sealed partial class SiteArticleImporter
         if (!response.Success)
         {
             logger.LogWarning("Site crawl product content save failed for {ProductId}: {Reason}", id, response.Error);
-            result.AddError($"商品「{page.Article!.Title}」的內容儲存失敗，請查看 MVC 日誌。");
+            result.AddError($"商品「{page.Article!.Title}」的內容儲存失敗，請查看匯入紀錄。", response.Error);
         }
         return response.Success;
     }

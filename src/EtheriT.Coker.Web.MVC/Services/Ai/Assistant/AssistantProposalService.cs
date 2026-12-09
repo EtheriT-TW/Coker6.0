@@ -115,6 +115,8 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
         {
             "pending" => outcome is "applied" or "rejected" or "failed",
             "applied" => outcome == "undone",
+            // 復原後可以再套用（在不同版型之間比較）；再套用失敗也要記錄。
+            "undone" => outcome is "applied" or "failed",
             _ => false
         };
         if (!allowed) throw new AssistantHistoryException(409, "這份提案目前的狀態是「" + StateText(row) + "」，不能再" + outcome switch

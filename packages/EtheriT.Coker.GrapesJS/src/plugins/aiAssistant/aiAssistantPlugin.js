@@ -145,7 +145,7 @@ export function aiAssistantPlugin(editor, options = {}) {
                 return url.origin === location.origin ? url.pathname : null;
             } catch { return null; }
         }).filter(Boolean))].slice(0, 32);
-        captures.set(captureId, { selected, whole, html, runtimeContext, project: projectSignature(), applied: null });
+        captures.set(captureId, { selected, whole, html, runtimeContext, project: projectSignature(), text: textSignature(), applied: null });
         while (captures.size > MAX_CAPTURES) captures.delete(captures.keys().next().value);
         return {
             captureId, contentId: contentId(), scope: whole ? 'canvas' : 'selected', selectedId: selected.getId(), selectedName: name, html, css,
@@ -162,7 +162,9 @@ export function aiAssistantPlugin(editor, options = {}) {
         if (entry.applied) throw new Error('這份修改已經套用過。');
         const selected = entry.selected, html = entry.html, runtimeContext = entry.runtimeContext;
         const originalProject = projectSignature();
-        if (originalProject !== entry.project || (!entry.whole && !selected.parent()))
+        // 以文字比對「產生修改後畫面有沒有被改過」：復原後可以再套用、或改套另一張卡片比較版型；
+        // 編輯器自動補上的 id／樣式不算使用者修改。
+        if (textSignature() !== entry.text || (!entry.whole && !selected.parent()))
             throw new Error('產生修改之後畫面又有變動，為避免覆蓋你的編輯，未套用。請重新選取區塊並再問一次助理。');
         if (proposal.operation === 'insert') return applyInsert(entry, proposal, originalProject);
         const result = proposal;
@@ -342,7 +344,7 @@ export function aiAssistantPlugin(editor, options = {}) {
             }
             throw error;
         } finally { applying = false; }
-        entry.applied = { kind: 'insert', before: beforeApply, inserted, text: text(inserted.map(component => component.toHTML()).join('')) };
+        entry.applied = { kind: 'insert', before: beforeApply, inserted, text: plainText(inserted.map(component => component.toHTML()).join('')) };
         return { message: '已插入到畫面，尚未儲存。請檢查桌面／手機預覽後，使用頁面原本的儲存功能。' };
     }
 

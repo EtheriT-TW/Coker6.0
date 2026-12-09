@@ -1,3 +1,7 @@
+## 2026-12-09 LINE Pay 稽核型別編譯衝突修正
+
+LinePayDiagnostics 位於 Application.ThirdParty，未限定的 AuditLog 被解析為同層 Application.AuditLog 命名空間，造成 CS0118。改用 AuditLogEntity = EtheriT.Coker.Core.Models.AuditLog 明確指定既有 Entity，不改資料表或金流流程。MVC 已引用 Application 且檢測檔已有正確 ThirdParty using；畫面其餘新增型別找不到的錯誤可能為 Application 編譯失敗後的連帶結果，不在 MVC 複製型別。原 linepay-v4-contracts ID／executor 保留並補編譯回歸說明。僅靜態引用及 diff／JSON 檢查，未 build、test 或金流呼叫；請使用者於 VS 重新編譯 Application、MVC、Public，再執行既有隔離檢測。編譯可能還原套件並寫入 bin／obj，耗時依環境，不能宣稱八筆錯誤已經編譯驗證排除。無 Migration／bundle。
+
 ## 2026-12-09 LINE Pay V4 與全流程觀測
 
 LinePayAppService 全部七處呼叫切換 V4（付款請求、前台與後台確認、取消授權、狀態查詢、退款、明細），前台 Request／Confirm／Cancel、後台操作及取消訂單接續 Check／Refund 均經共用 LinePayApiClient 與追蹤邊界。使用每個 HttpRequestMessage 獨立標頭、UUID 與實際 JSON／query 計算 HMAC，不再改共用 DefaultRequestHeaders；維持現有 Sandbox／正式主機設定。未新增未使用的 capture／regKey 扣款業務。

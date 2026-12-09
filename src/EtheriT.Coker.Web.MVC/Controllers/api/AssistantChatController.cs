@@ -10,6 +10,7 @@ using EtheriT.Coker.Web.MVC.Startup;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace EtheriT.Coker.Web.MVC.Controllers.api;
 
@@ -18,8 +19,19 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
     WebsiteAiSettingsService settings, IAiMemoryStore memory,
     IAntiforgery antiforgery,
     ILogger<AssistantChatController> logger, AiObservationService observations, AssistantConversationStore history, AssistantEngine engine, AssistantModelTransport models, AssistantProductWorkflow productWorkflow,
-    CokerAssistantToolbox toolbox, AssistantRuntime runtime, AssistantRequestContext requestContext) : ControllerBase
+    CokerAssistantToolbox toolbox, AssistantRuntime runtime, AssistantRequestContext requestContext,
+    IMemoryCache progressCache) : ControllerBase
 {
+    // 回覆進度（只存在記憶體幾分鐘）：前端等待時輪詢，顯示目前在做什麼。
+    private static string ProgressKey(long site, long person, Guid requestId) => "assistant-progress:" + site + ":" + person + ":" + requestId;
+
+    [HttpGet("Progress")]
+    public async Task<IActionResult> Progress(Guid requestId)
+    {
+        var key = ProgressKey(await user.GetWebsiteId(), await user.GetUserId(), requestId);
+        return Ok(new { text = progressCache.TryGetValue<string>(key, out var text) ? text : null });
+    }
+
     private async Task<bool> CanConfigure(bool edit)
     {
         var site = await navigation.BuildAuthorizedSiteAsync(false, "SystemManagement", "AiSettings");
@@ -254,11 +266,50 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
             {
                 var tools = await toolbox.ForCurrentUser(timeout.Token);
                 var caller = new AssistantCaller(input.WebsiteId, person, "backoffice", lease.ConversationId, lease.RequestId, input.Messages![0].Text);
-                var run = await runtime.RunAsync(new CokerAssistantModel(models, current), CokerAssistantInstructions.Build(style, systemContext, input.Canvas),
+                var assistantInstructions = CokerAssistantInstructions.Build(style, systemContext, input.Canvas);
+                // 在商品頁編輯時先取好商品資料放進指示，省下模型自己查詢的步數（也避免它改用搜尋）。
+                if (input.Canvas?.ContentId is { } contentId && long.TryParse(contentId, out var productId) &&
+                    (input.PageController ?? "").Contains("Product", StringComparison.OrdinalIgnoreCase) &&
+                    tools.FirstOrDefault(t => t.Definition.Name == "products.get") is { } productTool)
+                {
+                    try
+                    {
+                        using var productArgs = System.Text.Json.JsonDocument.Parse("{\"id\":" + productId + "}");
+                        var facts = await productTool.InvokeAsync(productArgs.RootElement, new(caller, current.EffectiveProvider, "", []), timeout.Token);
+                        if (facts.Status == "read")
+                        {
+                            var factsJson = System.Text.Json.JsonSerializer.Serialize(new { facts.Summary, facts.Data }, CokerAssistantInstructions.Json);
+                            assistantInstructions += "目前編輯的商品資料（已取得，不需要再呼叫 products.get 或搜尋）：" + (factsJson.Length <= 6000 ? factsJson : factsJson[..6000]) + "\n";
+                        }
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException) { logger.LogWarning(ex, "Assistant product prefetch failed. Product={Product}", productId); }
+                }
+                var assistantModel = new CokerAssistantModel(models, current);
+                var progressKey = ProgressKey(input.WebsiteId, person, input.RequestId!.Value);
+                void Report(string text) => progressCache.Set(progressKey, text, TimeSpan.FromMinutes(3));
+                var titles = tools.OfType<ICokerAssistantTool>().GroupBy(t => t.Definition.Name).ToDictionary(g => g.Key, g => g.First().Title);
+                void Stage(string stage) => Report(stage switch
+                {
+                    "thinking" => "正在理解你的需求…",
+                    "composing" => "正在整理結果…",
+                    "verifying" => "正在確認結果是否正確…",
+                    "retrying" => "結果不完整，正在重新調整…",
+                    _ when stage.StartsWith("tool:") => "正在" + (titles.GetValueOrDefault(stage[5..]) ?? "處理") + "…",
+                    _ => "正在處理你的訊息…"
+                });
+                var run = await runtime.RunAsync(assistantModel, assistantInstructions,
                     chatMessages.Select(m => new AssistantModelMessage(m.Role, m.Text, m)).ToArray(), tools, caller,
                     // 頁面編輯器的工作通常要「讀資料 → 插入／修改」多步，步數放寬。
-                    input.Canvas != null ? (current.EffectiveProvider == "self" ? 5 : 8) : (current.EffectiveProvider == "self" ? 3 : 5), timeout.Token,
-                    CokerAssistantInstructions.ActionReminder(input.Canvas, input.Messages![0].Text));
+                    input.Canvas != null ? (current.EffectiveProvider == "self" ? 6 : 8) : (current.EffectiveProvider == "self" ? 3 : 5), timeout.Token, Stage);
+                // 驗證層判定在編輯器裡「說要做卻沒做到」時，不叫使用者換說法：直接再要一次版型與文案，由後端建立卡片。
+                if (run.UnfulfilledClaim && input.Canvas != null && !run.Actions.Any(a => a.Operation == "canvas") &&
+                    tools.FirstOrDefault(t => t.Definition.Name == "canvas.insert") is { } insertTool &&
+                    Reported("正在幫你排一版…", Report) &&
+                    await CanvasFallback(assistantModel, assistantInstructions, chatMessages, insertTool, caller, current.EffectiveProvider, timeout.Token) is { } fallback)
+                {
+                    run = run with { Status = 200, Reply = fallback.Summary, Actions = fallback.Actions ?? [],
+                        Steps = run.Steps.Append(new AssistantStep(run.Steps.Count + 1, "canvas.insert(fallback)", "", fallback.Status, fallback.Summary, 0)).ToArray() };
+                }
                 if (run.Model.Length > 0) observedModel = run.Model;
                 engineTool = CokerAssistantToolbox.Trace(run.Steps);
                 engineStatus = run.Steps.Count == 0 ? "no-tool" : run.Steps[^1].Status;
@@ -316,6 +367,33 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
                 catch (Exception) { logger.LogWarning("AI assistant execution metadata was not recorded."); }
             }
         }
+    }
+
+    private static bool Reported(string text, Action<string> report) { report(text); return true; }
+
+    private static async Task<AssistantToolOutcome?> CanvasFallback(IAssistantModel model, string instructions, IReadOnlyList<AiMessage> history,
+        IAssistantTool insert, AssistantCaller caller, string provider, CancellationToken token)
+    {
+        var prompt = instructions + "\n這一步只做一件事：依使用者最後一則需求，填好 canvas.insert 的參數，直接回傳一個 JSON 物件，不要包 action、不要回覆文字：" +
+            "{\"layout\":\"版型 id\",\"anchorId\":\"區塊 id（不確定就省略）\",\"position\":\"before 或 after\",\"placement\":\"放在哪裡與原因\",\"content\":{…完整文案…}}。版型自己挑最適合的。";
+        var messages = history.Select(m => new AssistantModelMessage(m.Role, m.Text, m)).ToArray();
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var completion = await model.CompleteJsonAsync(prompt, messages, token);
+            if (!completion.Success) continue;
+            try
+            {
+                using var document = JsonDocument.Parse(completion.Content!);
+                var args = document.RootElement;
+                if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("arguments", out var inner) && inner.ValueKind == JsonValueKind.Object) args = inner;
+                if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("content", out _)) continue;
+                var outcome = await insert.InvokeAsync(args.Clone(), new(caller, provider, "", []), token);
+                if (outcome.Status == "proposed") return outcome;
+            }
+            catch (JsonException) { }
+            catch (AssistantToolException) { }
+        }
+        return null;
     }
 
     internal static bool ValidMessages(IReadOnlyList<AiMessage>? messages)

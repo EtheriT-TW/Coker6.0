@@ -38,6 +38,7 @@ public static partial class BackofficeSandboxChecks
         ["sandbox/assistant-attachments"] = "SystemManagement.AiSettings",
         ["sandbox/assistant-history"] = "SystemManagement.AiSettings",
         ["sandbox/assistant-engine"] = "AiManagement.Knowledge",
+        ["sandbox/linepay-v4"] = "OrderManagement.Index",
         ["sandbox/company-address"] = "SystemManagement.Index",
         ["sandbox/ai-provider-contracts"] = "SystemManagement.AiSettings",
         ["sandbox/diagnostics-guards"] = "SystemDiagnostics.Backoffice",
@@ -117,6 +118,7 @@ public static partial class BackofficeSandboxChecks
         token.ThrowIfCancellationRequested();
         switch (executor)
         {
+            case "sandbox/linepay-v4": await LinePayV4Contracts(sandbox); break;
             case "sandbox/company-address": CompanyAddressContracts(mapper); break;
             case "sandbox/search-indexing": await SearchIndexing(sandbox); break;
             case "sandbox/article-indexing": await ArticleIndexing(sandbox); break;

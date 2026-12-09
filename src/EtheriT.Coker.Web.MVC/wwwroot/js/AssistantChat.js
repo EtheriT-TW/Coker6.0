@@ -237,7 +237,21 @@
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
+    // 伺服器回報的目前進度（理解需求、執行工具、確認結果、重新調整…）。
+    var progressText = null, progressTimer = null;
+    function pollProgress(id) {
+        clearInterval(progressTimer); progressText = null;
+        progressTimer = setInterval(async function () {
+            if (!busy) { clearInterval(progressTimer); return; }
+            try {
+                var url = new URL(api("/Progress")); url.searchParams.set("requestId", id);
+                var response = await fetch(url.href, { credentials: "same-origin", cache: "no-store" });
+                if (response.ok) { var data = await response.json(); if (data && data.text) { progressText = data.text; updateWaiting(); } }
+            } catch (_) { /* 進度只是提示，失敗不影響回覆。 */ }
+        }, 1200);
+    }
     function waitingMessage(seconds) {
+        if (progressText && seconds < 90) return progressText;
         if (seconds < 15) return "正在處理你的訊息…";
         if (seconds < 45) return "還在等待服務回覆，這次需要多一點時間。";
         if (seconds < 90) return "等待比平常久一些。你可以先收起小窗；請先不要重新整理頁面。";
@@ -257,6 +271,7 @@
     }
     function stopWaiting() {
         clearInterval(waitingTimer); waitingTimer = null; waitingStartedAt = 0; waitingNode = null;
+        clearInterval(progressTimer); progressTimer = null; progressText = null;
     }
     // AI 回覆的 Markdown 顯示：只用 DOM 建立元素（不使用 innerHTML），連結限 http(s) 與站內路徑。
     function renderInline(parent, text) {
@@ -479,20 +494,22 @@
         var reachable = !!(bridge && canvas.captureId && bridge.canApply(canvas.captureId));
         function button(text, cls, handler) { var b = document.createElement("button"); b.type = "button"; b.className = "btn btn-sm " + cls; b.textContent = text; b.addEventListener("click", handler); bar.appendChild(b); return b; }
         async function run(buttons, work) {
-            buttons.forEach(function (b) { b.disabled = true; }); note.textContent = "處理中…";
+            buttons = buttons.filter(Boolean); buttons.forEach(function (b) { b.disabled = true; }); note.textContent = "處理中…";
             // 無法再執行的情況（permanent）保持按鈕停用，避免看起來像按了沒反應。
             try { await work(); } catch (error) { note.textContent = error.message; if (!error.permanent) buttons.forEach(function (b) { b.disabled = false; }); }
         }
         // 畫面已經套用、但狀態沒來得及回報（例如連線中斷）：補回報並提供復原。
-        if (proposal.state === "pending" && reachable && bridge.canUndo(canvas.captureId)) {
+        if ((proposal.state === "pending" || proposal.state === "undone") && reachable && bridge.canUndo(canvas.captureId)) {
             note.textContent = "已套用到畫面，正在同步狀態…";
             reportCanvas(proposal, "applied", "補回報").then(function (next) { drawCanvasProposal(card, next); }).catch(function (error) { note.textContent = error.message; });
             card.appendChild(note); return;
         }
-        if (proposal.state === "pending" && !expired) {
+        // 復原後可以再套用一次，方便在幾張卡片（不同版型）之間切換比較。
+        var again = proposal.state === "undone";
+        if ((proposal.state === "pending" || again) && !expired) {
             if (!reachable) { note.textContent = "這份修改只能在產生它的編輯畫面套用（頁面重新整理後就無法套用），請在編輯器重新選取區塊再問一次。"; }
             else {
-                var apply = button("預覽並套用到畫面", "btn-success", function () {
+                var apply = button(again ? "再套用一次" : "預覽並套用到畫面", "btn-success", function () {
                     run([apply, skip], async function () {
                         var outcome;
                         try { outcome = await bridge.apply(canvas); }
@@ -500,10 +517,10 @@
                         drawCanvasProposal(card, await reportCanvas(proposal, "applied", outcome && outcome.message));
                     });
                 });
-                var skip = button("不套用", "btn-outline-secondary", function () {
+                var skip = again ? null : button("不套用", "btn-outline-secondary", function () {
                     run([apply, skip], async function () { drawCanvasProposal(card, await reportCanvas(proposal, "rejected")); });
                 });
-                note.textContent = "畫面尚未改變。按下後會直接放進編輯器並捲動到該位置，可以復原；存檔請用頁面原本的儲存。";
+                note.textContent = again ? "已復原。可以再套用一次，或套用其他卡片比較看看。" : "畫面尚未改變。按下後會直接放進編輯器並捲動到該位置，可以復原；存檔請用頁面原本的儲存。";
             }
         } else if (proposal.state === "applied") {
             note.textContent = "已套用到畫面，尚未儲存；檢查後請用頁面原本的儲存按鈕存檔。";
@@ -585,9 +602,21 @@
             root.hidden = false; if (!panel.hidden) scrollToEnd(); return true;
         } catch (error) { session = null; if (restore) root.hidden = true; status.textContent = error.message; return false; }
     }
-    files.addEventListener("change", async function () {
-        if (busy || preparing) return;
-        var selected = Array.from(files.files); files.value = ""; preparing = true; send.disabled = true;
+    files.addEventListener("change", function () { var selected = Array.from(files.files); files.value = ""; addFiles(selected); });
+    // 在輸入框按 Ctrl+V 貼上剪貼簿裡的圖片（例如截圖），和選擇檔案走同一套檢查。
+    prompt.addEventListener("paste", function (event) {
+        var items = Array.from((event.clipboardData && event.clipboardData.files) || []).filter(function (f) { return /^image\/(png|jpeg|webp)$/.test(f.type); });
+        if (!items.length) return;
+        event.preventDefault();
+        var stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, "");
+        addFiles(items.map(function (f, i) {
+            var ext = f.type === "image/png" ? "png" : f.type === "image/webp" ? "webp" : "jpg";
+            return new File([f], "貼上的圖片-" + stamp + (items.length > 1 ? "-" + (i + 1) : "") + "." + ext, { type: f.type });
+        }));
+    });
+    async function addFiles(selected) {
+        if (busy || preparing || !selected.length) return;
+        preparing = true; send.disabled = true;
         try {
             var additions = [];
             for (var file of selected) {
@@ -610,7 +639,7 @@
             attachments = combined; status.textContent = "附件已加入，尚未送出。";
         } catch (error) { if (error.newConversation) offerNewConversation(error.message); else status.textContent = error.message; }
         finally { preparing = false; send.disabled = busy; drawAttachments(); }
-    });
+    }
     toggle.addEventListener("click", async function () { if (!panel.hidden) setOpen(false); else if (await connect(false)) setOpen(true); });
     root.querySelector("#AssistantChatClose").addEventListener("click", function () { setOpen(false); });
     root.addEventListener("keydown", function (event) { if (event.key === "Escape" && !event.isComposing && !composing && !historyComposing) { if (!help.hidden) showHelp(false, true); else if (!historyPanel.hidden) { showHistory(false); historyButton.focus(); } else setOpen(false); } });
@@ -636,7 +665,7 @@
             if (!await connect(false)) throw new Error(status.textContent);
             var signature = JSON.stringify({ text: text, files: draftFiles });
             if (!requestId || (retrySignature != null && retrySignature !== signature)) requestId = uuid();
-            retrySignature = signature;
+            retrySignature = signature; pollProgress(requestId);
             if (!conversationId) {
                 conversationId = uuid(); persist();
             }

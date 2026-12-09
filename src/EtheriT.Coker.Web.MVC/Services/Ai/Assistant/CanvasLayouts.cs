@@ -137,7 +137,8 @@ public sealed class CanvasLayoutListTool : ICokerAssistantTool, IContextualAssis
     public string? Feature => null;
     public bool RequiresUpdate => false;
     public string Title => "列出可用版型";
-    public bool Applicable(AssistantRequestContext context) => context.Canvas != null;
+    // 版型清單已直接寫進編輯器指示，不再讓模型花一步查詢（小模型步數有限）；保留類別供系統認知頁列出。
+    public bool Applicable(AssistantRequestContext context) => false;
     public AssistantToolDefinition Definition { get; } = new("canvas.layouts",
         "列出可以插入頁面的內建版型（id、名稱、適合用途、要填的內容）。使用者指定版型、或要新增一個區段時先看這個。", "{}", AssistantToolKind.Read);
     public Task<AssistantToolOutcome> InvokeAsync(JsonElement args, AssistantToolContext context, CancellationToken token) =>
@@ -168,20 +169,23 @@ public sealed class CanvasInsertTool(AssistantRequestContext request, AssistantP
     {
         var input = request.Canvas;
         if (input == null || !input.HasSelection) return new("needs-selection", CanvasEditTool.SelectionProblem(input), null, null);
+        var content = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("content", out var c) ? c : default;
+        // 小模型常填錯版型名稱：依內容形狀退回合適版型，不讓整個請求失敗。
+        var itemCount = content.ValueKind == JsonValueKind.Object && content.TryGetProperty("items", out var list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0;
         var layout = CanvasLayoutCatalog.Find(CokerAssistantToolbox.Text(args, "layout", 40))
-            ?? throw new AssistantToolException("請用 canvas.layouts 列出的版型 id 填 layout。");
+            ?? CanvasLayoutCatalog.Find(itemCount >= 3 ? "features-3" : itemCount > 0 ? "bullets" : "text")!;
         var position = CokerAssistantToolbox.Text(args, "position", 10) ?? "after";
-        if (position is not ("before" or "after")) throw new AssistantToolException("position 只能是 before 或 after。");
+        if (position is not ("before" or "after")) position = "after";
         var anchorId = CokerAssistantToolbox.Text(args, "anchorId", 200);
         var placement = CokerAssistantToolbox.Text(args, "placement", 200);
         var document = new HtmlAgilityPack.HtmlDocument();
         document.LoadHtml(input.Html);
-        if (anchorId != null && (!Regex.IsMatch(anchorId, @"\A[A-Za-z_][A-Za-z0-9_-]{0,199}\z") ||
-            document.DocumentNode.SelectSingleNode($"//*[@id='{anchorId}']") == null))
-            throw new AssistantToolException("anchorId 不在目前編輯的內容中，請用 canvas.inspect 回傳的區塊 id。");
+        // 錨點不在可編輯內容中（例如商品主圖屬於商品頁版型）時，改放在編輯內容的最上方／最下方。
+        var anchorMissing = anchorId != null && (!Regex.IsMatch(anchorId, @"\A[A-Za-z_][A-Za-z0-9_-]{0,199}\z") ||
+            document.DocumentNode.SelectSingleNode($"//*[@id='{anchorId}']") == null);
+        if (anchorMissing) anchorId = null;
         var images = (document.DocumentNode.SelectNodes("//img[@src]") ?? Enumerable.Empty<HtmlAgilityPack.HtmlNode>())
             .Select(x => x.GetAttributeValue("src", "")).Where(x => x.Length > 0).ToHashSet(StringComparer.Ordinal);
-        var content = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("content", out var c) ? c : default;
         var html = CanvasLayoutCatalog.Render(layout, content, images);
 
         var controller = request.PageController ?? ""; var action = request.PageAction ?? "";
@@ -191,7 +195,7 @@ public sealed class CanvasInsertTool(AssistantRequestContext request, AssistantP
         var permission = http.HttpContext!.GetPermission();
         if (!permission.CanVisble || !permission.CanUpdate) throw new AssistantToolException("目前帳號沒有這個頁面的修改權，無法產生修改。");
 
-        var where = placement?.TrimEnd('。', '.', ' ') ?? (anchorId == null
+        var where = anchorMissing ? (position == "before" ? "編輯內容最上方" : "編輯內容最下方") : placement?.TrimEnd('。', '.', ' ') ?? (anchorId == null
             ? (input.Scope == "canvas" ? (position == "before" ? "頁面最上方" : "頁面最下方") : "選取區塊「" + input.SelectedName + "」" + (position == "before" ? "上方" : "下方"))
             : "指定區塊" + (position == "before" ? "上方" : "下方"));
         var page = controller + "/" + action;

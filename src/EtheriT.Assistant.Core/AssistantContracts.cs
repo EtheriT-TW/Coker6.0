@@ -54,4 +54,10 @@ public interface IAssistantModel
 public sealed record AssistantStep(int Index, string Tool, string ArgumentsJson, string Status, string Summary, long DurationMs);
 
 public sealed record AssistantRunResult(int Status, string? Reply, string Message, IReadOnlyList<AssistantStep> Steps,
-    IReadOnlyList<AssistantUiAction> Actions, string Model, string? HandoffTool = null);
+    IReadOnlyList<AssistantUiAction> Actions, string Model, string? HandoffTool = null)
+{
+    /// <summary>模型聲稱已做／將做某個動作，但這一輪沒有對應的工具結果（呼叫端可自動補做）。</summary>
+    public bool UnfulfilledClaim { get; init; }
+    /// <summary>驗證層說明缺了什麼（寫入紀錄用）。</summary>
+    public string? VerifierIssue { get; init; }
+}

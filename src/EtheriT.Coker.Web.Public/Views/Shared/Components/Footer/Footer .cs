@@ -242,50 +242,6 @@ namespace EtheriT.Coker.Web.Public.Views.Shared.Components.Footer
 								}
 							};
 							break;
-						case 10:
-							footerViewModel = new FooterViewModel
-							{
-								Title = "",
-								footerViewModels = new List<FooterViewModel> {
-									new FooterViewModel { Title = "最新消息", Link = "/asnet/news"
-									},
-									new FooterViewModel { Title = "醫藥資訊", Link = "Medicalinfo", footerViewModels = new List<FooterViewModel> {
-										}
-									},
-									new FooterViewModel { Title = "生活資訊", Link = "LifeInfo", footerViewModels = new List<FooterViewModel> {
-										}
-									},
-									new FooterViewModel { Title = "預約匿名篩檢", Link = "http://redribbon.tw/vghks/index.php", footerViewModels = new List<FooterViewModel> {
-										}
-									},
-									new FooterViewModel { Title = "視訊篩檢服務", Link = "VideoServices", footerViewModels = new List<FooterViewModel> {
-										}
-									},
-									new FooterViewModel { Title = "Facebook", Link = "https://www.facebook.com/vghksasnet", footerViewModels = new List<FooterViewModel> {
-										}
-									},
-									new FooterViewModel { Title = "網站地圖", Link = "website", footerViewModels = new List<FooterViewModel> {
-										}
-									}
-								},
-								Content = new List<string>
-								{
-									"<div class='abreast my-1 d-flex justify-content-center align-items-center'>",
-	"									<div class='contact-info'>",
-	"										 <div class='info-row'>",
-	"											  <span class='label'>諮詢專線：</span>",
-	"													<span class='value'><a href='tel:07-3468299' class='tel'>07-3468299</a></span>",
-	"										 </div>",
-	"										 <div class='info-row'>",
-	"												 <span class='label'>篩檢地點：</span>",
-    "													<span class='value'><a href='https://maps.app.goo.gl/C2mZJDm7atAJ4kA86' target=\"_blank\" rel=\"noopener noreferrer\">高雄市左營區大中一路386號<br>醫療大樓10樓(感染症諮詢篩檢中心)</a></span>",
-											"</div>",
-										"</div>",
-									"</div>"
-								},
-								Copyright = "最佳瀏覽解析度為1920x1080以上"
-							};
-							break;
 					}
 					break;
 				case 6:

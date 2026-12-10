@@ -123,7 +123,9 @@ function jqueryExtend() {
                     var key = sourceKey(source);
                     var retries = state.retryKey === key ? state.retries : 0;
                     cancel();
-                    if (!key || imageCheckReported.has(key) || imageCheckSucceeded.has(key)) return;
+                    if (!key || imageCheckSucceeded.has(key)) return;
+                    // 同一個網址已確認失敗（例如多張卡片共用 /favicon.ico）：不再重試，直接換成 noImg。
+                    if (imageCheckReported.has(key)) retries = 2;
                     state.retryKey = key;
                     state.retries = retries;
                     var pending = { key: key, source: source, placeholder: placeholder };
@@ -149,9 +151,11 @@ function jqueryExtend() {
                             item.setAttribute("src", source);
                             return;
                         }
-                        if (imageCheckReported.has(key)) return;
-                        rememberImageCheck(imageCheckReported, key);
-                        FileApi.insertNotFondFile({ Url: source, FK_WebsiteID: typeof (SiteId) == "undefined" ? 0 : SiteId });
+                        // 同一個網址只回報一次，但每張載入失敗的圖都要換成 noImg。
+                        if (!imageCheckReported.has(key)) {
+                            rememberImageCheck(imageCheckReported, key);
+                            FileApi.insertNotFondFile({ Url: source, FK_WebsiteID: typeof (SiteId) == "undefined" ? 0 : SiteId });
+                        }
                         state.pending = null;
                         if (!isLazyFallback && displayed === source) item.setAttribute("src", "/images/noImg.jpg");
                     }

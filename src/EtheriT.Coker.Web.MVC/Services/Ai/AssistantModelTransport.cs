@@ -9,11 +9,11 @@ public sealed record AssistantModelReply(AiChatResult Result, string Model, stri
 // Same transport for routing and answers; no dependency on provider-specific tool calling.
 public sealed class AssistantModelTransport(IAiClient client, CanvasAiAvailability gateway, IHttpClientFactory clients)
 {
-    public async Task<AssistantModelReply> Chat(WebsiteAiSettings current, string instructions, IReadOnlyList<AiMessage> messages, CancellationToken token, bool structured = false, int? maxOutputTokens = null, int? contextWindowTokens = null)
+    public async Task<AssistantModelReply> Chat(WebsiteAiSettings current, string feature, string instructions, IReadOnlyList<AiMessage> messages, CancellationToken token, bool structured = false, int? maxOutputTokens = null, int? contextWindowTokens = null)
     {
         if (maxOutputTokens is < 128 or > 8192 || contextWindowTokens is < 1024 or > 32768) throw new AiInputException("AI輸出或上下文預算不正確。");
         if (current.EffectiveProvider != "self")
-            return new(await client.ChatAsync(current, new(instructions, messages) { MaxOutputTokens = maxOutputTokens ?? 2048, ResponseFormat = structured ? AiResponseFormat.JsonObject : AiResponseFormat.Text }, token), current.Model);
+            return new(await client.ChatAsync(current, new(instructions, messages) { Feature = feature, MaxOutputTokens = maxOutputTokens ?? 2048, ResponseFormat = structured ? AiResponseFormat.JsonObject : AiResponseFormat.Text }, token), current.Model);
         if (!gateway.TryGetConnection(out var uri, out var key)) return new(new(503, null, "系統預設 AI 尚未設定完成。"), "");
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(uri, "api/ai/chat"));
         request.Headers.Add("X-Api-Key", key);

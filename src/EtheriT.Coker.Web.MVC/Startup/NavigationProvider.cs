@@ -138,7 +138,9 @@ namespace EtheriT.Coker.Web.MVC.Startup
                                 Controller="AiManagement", Action="Personal", Icon="person" },
                             new JobMenu { PageName="AiActivity", Enable=false, Title="AI 執行紀錄",
                                 Controller="AiManagement", Action="Activity", Icon="history" },
-                            new JobMenu { PageName="AiImportLog", Enable=false, Title="匯入紀錄",
+                            new JobMenu { PageName="AiUsage", Enable=true, Title="AI 用量",
+                                Controller="AiManagement", Action="Usage", Icon="data_usage" },
+                            new JobMenu { PageName="AiImportLog", Enable=true, Title="匯入紀錄",
                                 Controller="AiManagement", Action="ImportLogs", Icon="receipt_long" },
                             new JobMenu { PageName="AiAssistant", Enable=false, Title="AI 輔助",
                                 IsView=false, PermissionMode=PermissionMode.Execute }
@@ -612,6 +614,8 @@ namespace EtheriT.Coker.Web.MVC.Startup
             {
                 site.Jobs.Add(CreateDiagnosticsDefinition());
             }
+            if (!await loginUserData.isSystemUser())
+                site.Jobs.Single(j => j.PageName == "AiManagement").jobItemModels!.RemoveAll(j => j.PageName == "AiUsage");
             site.PageTitleMap = BuildPageTitleMap(site.Jobs);
             return site;
         }

@@ -394,6 +394,8 @@ builder.Services.AddSingleton<EtheriT.Coker.Web.MVC.Services.Ai.CanvasAiAvailabi
 builder.Services.AddDataProtection();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.WebsiteAiSettingsService>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiObservationService>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiUsageRecorder>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiUsageQueryService>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantKnowledgeRegistry>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantKnowledgeWorking>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantGapVerification>();

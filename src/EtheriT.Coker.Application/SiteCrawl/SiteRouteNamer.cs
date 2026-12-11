@@ -111,6 +111,7 @@ public sealed partial class SiteRouteNamer(IWebsiteAiService ai, CokerDbContext 
     {
         var input = new AiChatInput(SystemPrompt, [new AiMessage("user", BuildUserMessage(pages, used, rejected))])
         {
+            Feature = "site-route-naming",
             ResponseFormat = AiResponseFormat.JsonObject,
             MaxOutputTokens = MaxOutputTokens
         };

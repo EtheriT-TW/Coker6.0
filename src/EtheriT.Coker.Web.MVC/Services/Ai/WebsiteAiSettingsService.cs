@@ -16,6 +16,7 @@ public sealed class AiSettingsException(string message) : Exception(message) { }
 // Never return or log this object; only the explicitly projected public view may leave the server.
 public sealed class WebsiteAiSettings
 {
+    public long WebsiteId { get; set; }
     public bool Enabled { get; set; }
     public string Provider { get; set; } = "self";
     public string Model { get; set; } = "";
@@ -86,7 +87,7 @@ public sealed class WebsiteAiSettingsService(CokerDbContext db, LoginUserData us
             throw new AiSettingsException("AI 供應商選項尚未完整部署，請管理員確認 Seed 資料。");
         var enabledValue = Value(AiStoreSettingNames.Enabled);
         if (!bool.TryParse(enabledValue, out var enabled)) throw new AiSettingsException("AI 開放設定格式不正確。");
-        var settings = new WebsiteAiSettings { Enabled = enabled && details.Any(d => d.FK_StoreSetId == definitions.Single(s => s.key == AiStoreSettingNames.Enabled).Id),
+        var settings = new WebsiteAiSettings { WebsiteId = site, Enabled = enabled && details.Any(d => d.FK_StoreSetId == definitions.Single(s => s.key == AiStoreSettingNames.Enabled).Id),
             Provider = Value(AiStoreSettingNames.Provider), Model = Value(AiStoreSettingNames.Model),
             ClaudeWorkspaceId = Value(AiStoreSettingNames.ClaudeWorkspaceId), Providers = options };
         // Revision is a fingerprint of the persisted rows, not another business parameter.
@@ -121,7 +122,7 @@ public sealed class WebsiteAiSettingsService(CokerDbContext db, LoginUserData us
         if (input.KeyAction == "replace" && key.Length == 0) throw new AiSettingsException("請輸入新的 API Key。");
         if (input.KeyAction != "replace" && !string.IsNullOrEmpty(input.ApiKey)) throw new AiSettingsException("請選擇更換金鑰後再輸入。");
         if (input.Provider == "self" && key.Length > 0) throw new AiSettingsException("選擇系統預設 AI 前，請清除外部金鑰。");
-        var settings = new WebsiteAiSettings { Enabled = input.Enabled, Provider = input.Provider,
+        var settings = new WebsiteAiSettings { WebsiteId = current.WebsiteId, Enabled = input.Enabled, Provider = input.Provider,
             Model = input.Model?.Trim() ?? "", ApiKey = key, Revision = current.Revision, Providers = current.Providers,
             ClaudeWorkspaceId = input.Provider == "claude" ? input.ClaudeWorkspaceId?.Trim() ?? "" : "" };
         Validate(settings, requireModel);

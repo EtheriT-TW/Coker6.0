@@ -59,6 +59,7 @@ public sealed class ArticleImportAiFiller(IWebsiteAiService ai)
     {
         var input = new AiChatInput(BuildSystemPrompt(), [new AiMessage("user", BuildUserMessage(template, rows))])
         {
+            Feature = "article-import",
             ResponseFormat = AiResponseFormat.JsonObject,
             MaxOutputTokens = MaxOutputTokens
         };

@@ -44,7 +44,7 @@ public static partial class BackofficeSandboxChecks
             stop_reason = "end_turn", content = new[] { new { type = "text", text = plan } }
         }));
         var availability = box.Services.GetRequiredService<CanvasAiAvailability>();
-        var service = new CanvasAiService(new CanvasAiClient(new AiClient(http, NullLogger<AiClient>.Instance), http, availability),
+        var service = new CanvasAiService(new CanvasAiClient(new AiClient(http, NullLogger<AiClient>.Instance, box.Services.GetRequiredService<AiUsageRecorder>()), http, availability),
             box.Services.GetRequiredService<IConfiguration>(), settings, box.Services.GetRequiredService<WebsiteAiAvailability>());
         CanvasAiRequest Request(string prompt, string html = original) => new() {
             Scope = "selected", AutoDetect = true, SelectedId = "logo", Prompt = prompt, Html = html,

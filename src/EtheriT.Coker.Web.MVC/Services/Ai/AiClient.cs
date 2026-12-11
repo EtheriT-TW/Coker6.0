@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using EtheriT.Coker.Application.Shared.Ai;
+using EtheriT.Coker.Core.Models;
 
 namespace EtheriT.Coker.Web.MVC.Services.Ai;
 
@@ -10,7 +12,7 @@ public interface IAiClient
 }
 
 // Fixed destinations only. Neither the browser nor StoreSet can supply a URL or authentication header.
-public sealed class AiClient(IHttpClientFactory clients, ILogger<AiClient> logger) : IAiClient
+public sealed class AiClient(IHttpClientFactory clients, ILogger<AiClient> logger, AiUsageRecorder recorder) : IAiClient
 {
     public async Task<AiChatResult> ChatAsync(WebsiteAiSettings settings, AiChatInput input, CancellationToken token)
     {
@@ -22,10 +24,15 @@ public sealed class AiClient(IHttpClientFactory clients, ILogger<AiClient> logge
         }
         WebsiteAiSettingsService.ValidateApiKey(settings.ApiKey);
         using var request = CreateRequest(settings, input);
+        var elapsed = new Stopwatch();
+        var httpStatus = 0;
         try
         {
             using var http = clients.CreateClient("WebsiteAi");
+            token.ThrowIfCancellationRequested();
+            elapsed.Start();
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            httpStatus = (int)response.StatusCode;
             int? calls = 1;
             if (!response.IsSuccessStatusCode)
             {
@@ -40,11 +47,34 @@ public sealed class AiClient(IHttpClientFactory clients, ILogger<AiClient> logge
                 }, calls);
             }
             var body = await ReadBoundedAsync(response, token);
+            elapsed.Stop();
             using var document = JsonDocument.Parse(body);
-            var content = ExtractContent(settings.EffectiveProvider, document.RootElement);
+            var usage = AiUsageParser.Read(settings.EffectiveProvider, document.RootElement);
+            string? content = null;
+            try
+            {
+                content = ExtractContent(settings.EffectiveProvider, document.RootElement);
+            }
+            finally
+            {
+                if (usage is not null)
+                    await recorder.RecordAsync(settings, input.Feature, httpStatus,
+                        string.IsNullOrWhiteSpace(content) ? AiUsageLog.NoUsableContent : AiUsageLog.Completed,
+                        usage, elapsed.Elapsed);
+            }
             return string.IsNullOrWhiteSpace(content)
                 ? new(422, null, "AI 沒有回傳完整可用的文字結果。", calls)
                 : new(200, content.Trim(), "", calls);
+        }
+        catch (OperationCanceledException)
+        {
+            // The HTTP call started and the response body has not been fully read.
+            if (elapsed.IsRunning)
+            {
+                elapsed.Stop();
+                await recorder.RecordAsync(settings, input.Feature, httpStatus, AiUsageLog.Canceled, null, elapsed.Elapsed);
+            }
+            throw;
         }
         catch (HttpRequestException ex)
         {

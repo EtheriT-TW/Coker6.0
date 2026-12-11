@@ -91,7 +91,7 @@ public sealed class WebsiteAiController(LoginUserData user, NavigationProvider n
             draft.Enabled = true; // Test only: never persist or enable the website.
             var result = await client.ChatAsync(draft, new("Return only JSON: {\"ok\":true}.",
                 [new("user", "Connection test. Return the requested JSON.")])
-                { ResponseFormat = AiResponseFormat.JsonObject }, timeout.Token);
+                { Feature = AiUsageFeatures.ConnectionTest, ResponseFormat = AiResponseFormat.JsonObject }, timeout.Token);
             if (result.Status != 200) return StatusCode(result.Status, new { message = result.Message });
             var content = (result.Content ?? "").Trim();
             if (content.StartsWith("```"))

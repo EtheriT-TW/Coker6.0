@@ -33,6 +33,7 @@ public static partial class BackofficeSandboxChecks
         ["sandbox/ai-settings"] = "SystemManagement.AiSettings",
         ["sandbox/ai-observation"] = "AiManagement.Memory",
         ["sandbox/ai-activity"] = "AiManagement.Activity",
+        ["sandbox/ai-usage"] = "AiManagement.Usage",
         ["sandbox/ai-system-context"] = "AiManagement.Knowledge",
         ["sandbox/ai-personal-preferences"] = "AiManagement.Personal",
         ["sandbox/assistant-attachments"] = "SystemManagement.AiSettings",
@@ -126,6 +127,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/ai-settings": await AiSettingsIsolation(sandbox); break;
             case "sandbox/ai-observation": await AiObservationContracts(sandbox); break;
             case "sandbox/ai-activity": await AiActivityContracts(sandbox); break;
+            case "sandbox/ai-usage": await AiUsageContracts(sandbox); break;
             case "sandbox/ai-system-context": AssistantSystemContextContracts(); break;
             case "sandbox/ai-personal-preferences": await AssistantPreferenceContracts(sandbox); break;
             case "sandbox/assistant-attachments": AssistantAttachmentContracts(); break;

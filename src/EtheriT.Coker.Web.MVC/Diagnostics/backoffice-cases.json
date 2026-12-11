@@ -173,6 +173,47 @@
       ]
     },
     {
+      "id": "AiManagement.Usage",
+      "module": "AI 管理",
+      "controller": "AiManagement",
+      "action": "Usage",
+      "title": "AI 用量",
+      "sources": [
+        "Controllers/AiManagementController.cs",
+        "Services/Ai/AiClient.cs",
+        "Services/Ai/AiUsageParser.cs",
+        "Services/Ai/AiUsageRecorder.cs",
+        "Services/Ai/AiUsageQueryService.cs",
+        "Services/Ai/AiUsageFeatures.cs",
+        "Views/AiManagement/Usage.cshtml",
+        "Startup/NavigationProvider.cs",
+        "Diagnostics/BackofficeSandboxAiUsageChecks.cs",
+        "../EtheriT.Coker.Core/Models/AiUsageLog.cs",
+        "../EtheriT.Coker.EntityFrameworkCore/Configurations/AiUsageLogConfiguration.cs"
+      ],
+      "cases": [
+        {
+          "id": "AiManagement.Usage.token-accounting",
+          "title": "AI 用量、取消與站台隔離",
+          "mode": "isolated",
+          "executor": "sandbox/ai-usage",
+          "steps": "環境為獨立記憶體資料庫與離線供應商回應。使用正式 AI 呼叫、記錄及查詢服務測試三家 token 換算、截斷、內容格式錯誤、缺用量、非成功 HTTP、網路錯誤與取消。加入兩站及日期邊界資料，檢查功能篩選、彙總及分頁，並以最近呼叫時間相同的群組核對彙總順序與明細一致，另加入較早但 ID 較大的呼叫。",
+          "expected": "只有含用量的成功 HTTP 回應及送出後取消寫入。取消的 token 欄位為空，截斷保留 token，記錄不提交呼叫端的待存異動。只彙總本站符合日期和功能的資料，每組使用篩選範圍內排序最前的呼叫，與明細同樣先按時間由新到舊，同時間按紀錄 ID 由大到小，彙總與明細各自每頁 25 筆，獨立換頁，總計涵蓋所有符合篩選的資料。"
+        },
+        {
+          "id": "AiManagement.Usage.browser-acceptance",
+          "title": "AI 用量頁與權限",
+          "mode": "review",
+          "requiredFeatures": [
+            "AiSettings",
+            "AiAssistant"
+          ],
+          "steps": "在已套用 Migration 的隔離測試站以測試供應商按連線測試，觸發截斷及小助手送出後取消。用超過 25 組模型資料設定日期與功能篩選，先換明細頁，再換彙總頁，核對兩組頁碼、篩選條件與總計。換站後以相同條件查詢。以系統維護帳號及有 AI 用量檢視授權的一般後台管理者比對選單及直接網址，再測試撤銷檢視權限與停用 AI 管理。開啟報表、重新整理及切換分頁，確認只顯示用量彙總及呼叫明細，且未送出模型請求。用桌面、平板和手機尺寸檢查欄位及橫向捲動。",
+          "expected": "連線測試有 token，截斷保留用量，取消顯示用量未知。彙總前三欄依序顯示最近呼叫時間（UTC+8）、功能、模型，資料列由新到舊排列，總計與篩選一致且站台互相隔離，未授權無法檢視，已知功能無未分類紀錄。只有具檢視權限的系統維護帳號能開啟頁面。開啟或重新整理報表及換頁均無額外模型請求。低於 992px 隱藏明細快取及耗時欄，小於 576px 可橫向捲動。"
+        }
+      ]
+    },
+    {
       "id": "AiManagement.Activity",
       "module": "AI 管理",
       "controller": "AiManagement",
@@ -4233,8 +4274,8 @@
         {
           "id": "SystemManagement.AiSettings.settings-isolation",
           "title": "AI 設定保存、金鑰保護與站台隔離",
-          "steps": "環境：獨立 InMemory 資料庫、暫存目錄與臨時加密金鑰。確認模型 Seed 的 AI 群組、五個 StoreSet 參數、AiEnabled 為無選項的單一 checkbox，以及供應商 StoreSetItems。讀取無本站設定資料；保存假金鑰，清除追蹤後讀回，核對五筆獨立 StoreSetDetail，且群組及參數數量不變。檢查公開設定及通用群組查詢與寫入；關閉保留金鑰，測換供應商沿用、舊版及跨站保存、整組明細複製到另一站台、清除金鑰。保存 Claude 工作區 ID 並重讀，單獨更換 ID 核對版本與金鑰，再切換供應商確認清空，最後模擬缺少 Seed 參數。 另外確認 AI 設定選單預設停用，使用者 View 授權不能開放；本站功能明確授權後可見可編輯，撤銷後不可用。 追加 sandbox/ai-settings 綁定的助理偏好斷言：在獨立記憶體 DB 保存並重新讀取獨立助理開關、語氣與詳細程度；檢查預設停用、九種組合、非法列舉、另一站台及個人範圍隔離、舊版本拒絕、停用保留偏好、preference 分類。檢查對話首問及續問、角色交替、禁止 system／圖片及長度上限。 追加 AI 管理分組回歸：AI 設定已從系統管理移出，既有 AiSettings／AiAssistant 權限名稱及設定網址保留；AiAssistant 為不顯示頁面的 Execute 權限。只有助理使用權時不顯示空的管理選單；父層停用必須清除子項 CRUD／Execute，平台管理者亦不能放寬。 AI 管理新增平台專用系統知識與我的 AI 偏好；平台專用節點依平台管理者身分建立，不可由店家授權取得。站台語氣新增沿用系統預設，仍不影響助理開關。",
-          "expected": "AiEnabled 為無選項的單一 checkBox、預設 false；無本站明細預設關閉且不寫資料，勾選保存 true、取消勾選保存 false，供應商來源為 StoreSetItems。五個參數分別保存，只有 API Key 為密文，沒有整包 JSON，也不在執行時新增群組或參數。公開及通用回應不洩漏金鑰原文或密文；通用寫入拒絕五個 AI 參數的大小寫與尾端空白變體。工作區 ID 可回填、變更時更新版本且保留金鑰，切換供應商保存後清空。停用保留金鑰；換供應商沿用、舊版及跨站保存拒絕，同供應商的跨站密文仍不能解密；清除後轉自架，缺少 Seed 不得自動補建或開放。隔離結果不代表 SQL、瀏覽器或正式加密金鑰持久化驗證。 新助理設定獨立於原有五個 StoreSet 參數，明確偏好使用既有記憶儲存與版本保護；預設不寫入且停用，不清空資料。對話非法輸入在推論前拒絕。這些為資料與輸入規則斷言，不代表 HTTP 權限、防偽、真實模型或瀏覽器驗證。 AI 管理為獨立分組，父層停用時已有子項授權仍不可用；恢復父層後保留既有子項授權。設定權限與助理使用權限分離，不因選單移動擴權。",
+          "steps": "環境：獨立 InMemory 資料庫、暫存目錄與臨時加密金鑰。確認模型 Seed 的 AI 群組、五個 StoreSet 參數、AiEnabled 為無選項的單一 checkbox，以及供應商 StoreSetItems。讀取無本站設定資料；保存假金鑰，清除追蹤後讀回，核對五筆獨立 StoreSetDetail，且群組及參數數量不變。檢查公開設定及通用群組查詢與寫入；關閉保留金鑰，測換供應商沿用、舊版及跨站保存、整組明細複製到另一站台、清除金鑰。保存 Claude 工作區 ID 並重讀，單獨更換 ID 核對版本與金鑰，再切換供應商確認清空，最後模擬缺少 Seed 參數。 另外確認 AI 設定選單預設停用，使用者 View 授權不能開放；本站功能明確授權後可見可編輯，撤銷後不可用。 追加 sandbox/ai-settings 綁定的助理偏好斷言：在獨立記憶體 DB 保存並重新讀取獨立助理開關、語氣與詳細程度；檢查預設停用、九種組合、非法列舉、另一站台及個人範圍隔離、舊版本拒絕、停用保留偏好、preference 分類。檢查對話首問及續問、角色交替、禁止 system／圖片及長度上限。 追加 AI 管理分組回歸：AI 設定已從系統管理移出，既有 AiSettings／AiAssistant 權限名稱及設定網址保留；AiAssistant 為不顯示頁面的 Execute 權限。只有助理使用權時不顯示空的管理選單；父層停用必須清除子項 CRUD／Execute，平台管理者亦不能放寬。 AI 管理新增平台專用系統知識與我的 AI 偏好；平台專用節點依平台管理者身分建立，不可由店家授權取得。站台語氣新增沿用系統預設，仍不影響助理開關。使用沒有子項設定的站台核對 AI 用量與匯入紀錄，再停用 AI 管理，最後恢復父項並個別停用 AI 用量。",
+          "expected": "AiEnabled 為無選項的單一 checkBox、預設 false；無本站明細預設關閉且不寫資料，勾選保存 true、取消勾選保存 false，供應商來源為 StoreSetItems。五個參數分別保存，只有 API Key 為密文，沒有整包 JSON，也不在執行時新增群組或參數。公開及通用回應不洩漏金鑰原文或密文；通用寫入拒絕五個 AI 參數的大小寫與尾端空白變體。工作區 ID 可回填、變更時更新版本且保留金鑰，切換供應商保存後清空。停用保留金鑰；換供應商沿用、舊版及跨站保存拒絕，同供應商的跨站密文仍不能解密；清除後轉自架，缺少 Seed 不得自動補建或開放。隔離結果不代表 SQL、瀏覽器或正式加密金鑰持久化驗證。 新助理設定獨立於原有五個 StoreSet 參數，明確偏好使用既有記憶儲存與版本保護；預設不寫入且停用，不清空資料。對話非法輸入在推論前拒絕。這些為資料與輸入規則斷言，不代表 HTTP 權限、防偽、真實模型或瀏覽器驗證。 AI 管理為獨立分組，父層停用時已有子項授權仍不可用；恢復父層後保留既有子項授權。設定權限與助理使用權限分離，不因選單移動擴權。AI 管理啟用時 AI 用量及匯入紀錄預設開啟，父項停用時均不可見；個別停用 AI 用量時匯入紀錄仍可見。將系統維護角色改為一般後台角色後，即使有站台及帳號檢視授權也不顯示 AI 用量及其檢測。",
           "mode": "isolated",
           "executor": "sandbox/ai-settings"
         },

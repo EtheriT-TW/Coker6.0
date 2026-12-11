@@ -12,14 +12,14 @@ public static partial class BackofficeSandboxChecks
     private static async Task AiGenericContracts(BackofficeSandbox box)
     {
         var http = new AiFixtureClients();
-        var client = new AiClient(http, NullLogger<AiClient>.Instance);
+        var client = new AiClient(http, NullLogger<AiClient>.Instance, box.Services.GetRequiredService<AiUsageRecorder>());
         const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN1cAAAAASUVORK5CYII=";
         var image = new AiImage("image/png", png);
         var text = new AiChatInput("Answer in Traditional Chinese.", [new("user", "hello"), new("assistant", "hello back"), new("user", "continue")]);
         var vision = new AiChatInput("Describe the product.", [new("user", "What is this?", [image])]) { MaxOutputTokens = 512 };
         foreach (var provider in new[] { "openai", "gemini", "claude" })
         {
-            var settings = new WebsiteAiSettings { Enabled = true, Provider = provider, Model = "fixture-model", ApiKey = "fixture-key" };
+            var settings = new WebsiteAiSettings { WebsiteId = 999000001, Enabled = true, Provider = provider, Model = "fixture-model", ApiKey = "fixture-key" };
             using (var request = client.CreateRequest(settings, text))
             {
                 var raw = await request.Content!.ReadAsStringAsync();

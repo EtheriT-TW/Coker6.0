@@ -67,7 +67,7 @@ public static partial class BackofficeSandboxChecks
             "Unchecking AI enabled must persist false, not fall back to a checked default.");
         Require(!(await box.Services.GetRequiredService<WebsiteAiAvailability>().CheckAsync(default)).Available, "Disabled website readiness must be false.");
         Require((await box.Services.GetRequiredService<WebsiteAiAvailability>().CheckAsync(new WebsiteAiSettings
-            { Enabled = true, Provider = "openai", Model = "fixture-model", ApiKey = fakeKey }, default)).Available,
+            { WebsiteId = site, Enabled = true, Provider = "openai", Model = "fixture-model", ApiKey = fakeKey }, default)).Available,
             "External configuration must not depend on the disabled self-hosted gateway.");
         var rejected = false;
         try { await service.SaveAsync(new() { WebsiteId = site, Provider = "claude", Model = "fixture-model", Revision = kept.Revision }, default); }
@@ -119,7 +119,7 @@ public static partial class BackofficeSandboxChecks
     {
         var clients = new AiFixtureClients();
         var client = new AiClient(clients,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<AiClient>.Instance);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AiClient>.Instance, box.Services.GetRequiredService<AiUsageRecorder>());
         var input = new AiChatInput("Return JSON", [new("user", "fixture input")]) { ResponseFormat = AiResponseFormat.JsonObject };
         foreach (var provider in new[] { "claude", "openai", "gemini" })
         {
@@ -154,7 +154,7 @@ public static partial class BackofficeSandboxChecks
         Require(disabled.Status == 403 && clients.Calls == 0, "Disabled AI must never call HTTP.");
         foreach (var provider in new[] { "openai", "gemini", "claude" })
         {
-            var settings = new WebsiteAiSettings { Enabled = true, Provider = provider, Model = "fixture-model", ApiKey = "fixture-key" };
+            var settings = new WebsiteAiSettings { WebsiteId = 999000001, Enabled = true, Provider = provider, Model = "fixture-model", ApiKey = "fixture-key" };
             using (var request = client.CreateRequest(settings, input))
             {
                 var expectedHost = provider switch { "openai" => "api.openai.com", "gemini" => "generativelanguage.googleapis.com", _ => "api.anthropic.com" };
@@ -204,7 +204,7 @@ public static partial class BackofficeSandboxChecks
             clients.Error = error;
             var before = clients.Calls;
             var result = await client.ChatAsync(new WebsiteAiSettings
-                { Enabled = true, Provider = "claude", Model = "fixture-model", ApiKey = "fixture-key" }, input, default);
+                { WebsiteId = 999000001, Enabled = true, Provider = "claude", Model = "fixture-model", ApiKey = "fixture-key" }, input, default);
             Require(result.Status == 502 && result.Message.Contains(hint) && !result.Message.Contains("fixture-key")
                 && clients.Calls == before + 1, "Connection errors must be classified without leaking exception text, retrying or falling back.");
         }
@@ -221,7 +221,7 @@ public static partial class BackofficeSandboxChecks
         var definitions = await navigation.getMenus();
         var aiGroup = definitions.Jobs.Single(j => j.PageName == "AiManagement");
         Require(aiGroup.Enable && aiGroup.jobItemModels!.Where(j => j.PageName != "AiSystemKnowledge").Select(j => j.PageName).SequenceEqual(new[] {
-            "AiSettings", "AiMemory", "AiPersonal", "AiActivity", "AiImportLog", "AiAssistant" }) &&
+            "AiSettings", "AiMemory", "AiPersonal", "AiActivity", "AiUsage", "AiImportLog", "AiAssistant" }) &&
             aiGroup.jobItemModels.Single(j => j.PageName == "AiAssistant") is { IsView: false, PermissionMode: EtheriT.Coker.Web.MVC.Views.Shared.Components.Sidebar.PermissionMode.Execute } &&
             !definitions.Jobs.Single(j => j.PageName == "SystemManagement").jobItemModels!.Any(j => j.PageName == "AiSettings"),
             "AI features must share an independent parent; assistant remains an execute-only permission without a business page.");
@@ -235,13 +235,16 @@ public static partial class BackofficeSandboxChecks
         EtheriT.Coker.Web.MVC.Startup.NavigationProvider.ApplyAiManagementBoundaries(definitions.Jobs);
         Require(aiGroup.jobItemModels.All(j => !j.CanVisble && !j.CanUpdate && !j.CanExecute),
             "Disabling the parent must clear existing child grants before either action or execute permission checks.");
-        async Task<EtheriT.Coker.Web.MVC.Views.Shared.Components.Sidebar.JobMenu> CurrentMenu()
+        async Task<EtheriT.Coker.Web.MVC.Views.Shared.Components.Sidebar.JobMenu> CurrentMenu(
+            string controller = "SystemManagement", string action = "AiSettings")
         {
-            var site = await navigation.getMenus();
-            await navigation.SetWebsite(site);
-            await navigation.setUserJob(site, writeHttpContextItems: false, controllerName: "SystemManagement", actionName: "AiSettings");
-            return navigation.FindJob(site.Jobs, "SystemManagement", "AiSettings")!;
+            var site = await navigation.BuildAuthorizedSiteAsync(writeHttpContextItems: false, controllerName: controller, actionName: action);
+            return navigation.FindJob(site.Jobs, controller, action)!;
         }
+
+        foreach (var action in new[] { "Usage", "ImportLogs" })
+            Require(await CurrentMenu("AiManagement", action) is { Enable: true, CanVisble: true },
+                "AI usage and import logs must be available by default when AI management is enabled.");
         var menu = await CurrentMenu();
         Require(!menu.Enable && !menu.CanVisble && !menu.CanUpdate,
             "AI settings must default to unavailable even for a system-maintenance power user.");
@@ -259,13 +262,37 @@ public static partial class BackofficeSandboxChecks
         await box.Db.SaveChangesAsync();
         menu = await CurrentMenu();
         Require(!menu.CanVisble && !menu.CanUpdate, "A disabled AI parent must override a granted child even for platform managers.");
+        foreach (var action in new[] { "Usage", "ImportLogs" })
+            Require(!(await CurrentMenu("AiManagement", action)).CanVisble,
+                "A disabled AI parent must block access to both default-enabled pages.");
         box.Db.Permissions.Remove(parent);
         await box.Db.SaveChangesAsync();
         Require((await CurrentMenu()).CanVisble, "Removing the parent restriction must preserve existing child grants.");
+        box.Db.Permissions.Add(new Permissions { FK_WebsiteId = 999000001, Name = "AiUsage", IsGranted = false });
+        await box.Db.SaveChangesAsync();
+        Require(await CurrentMenu("AiManagement", "Usage") is { Enable: false, CanVisble: false } &&
+            (await CurrentMenu("AiManagement", "ImportLogs")).CanVisble,
+            "An explicit child disable must override its default without disabling its sibling.");
         feature.IsGranted = false;
         await box.Db.SaveChangesAsync();
         menu = await CurrentMenu();
         Require(!menu.Enable && !menu.CanVisble && !menu.CanUpdate, "Revoking the website feature must remove menu and action access.");
+
+        var usage = await box.Db.Permissions.SingleAsync(x => x.FK_WebsiteId == 999000001 && x.Name == "AiUsage");
+        usage.IsGranted = true;
+        box.Db.Permissions.Add(new Permissions
+        {
+            FK_WebsiteId = 999000001, FK_UserId = 999000001, Name = "AiUsage.View", IsGranted = true
+        });
+        var role = await box.Db.Roles.SingleAsync(x => x.Id == 999000001);
+        role.Type = RoleTypeEnum.後台;
+        await box.Db.SaveChangesAsync();
+        var ordinary = await navigation.BuildAuthorizedSiteAsync(writeHttpContextItems: false, controllerName: "AiManagement", actionName: "Usage");
+        Require(navigation.FindJob(ordinary.Jobs, "AiManagement", "Usage") == null,
+            "An ordinary site administrator must not get AI Usage even with a website and user grant.");
+        var diagnosticScope = await navigation.BuildDiagnosticsScopeAsync();
+        Require(navigation.FindJob(diagnosticScope.Jobs, "AiManagement", "Usage") == null,
+            "AI Usage checks must also be excluded from the ordinary administrator's diagnostic scope.");
     }
 
     // No sockets: every HTTP response is constructed inside this isolated diagnostic.
@@ -274,6 +301,7 @@ public static partial class BackofficeSandboxChecks
         public string Body { get; set; } = "{}";
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
         public HttpRequestError? Error { get; set; }
+        public bool CancelOnSend { get; set; }
         public int Calls { get; private set; }
         public HttpClient CreateClient(string name) => new(new AiFixtureHandler(this));
         private sealed class AiFixtureHandler(AiFixtureClients owner) : HttpMessageHandler
@@ -281,6 +309,7 @@ public static partial class BackofficeSandboxChecks
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 owner.Calls++;
+                if (owner.CancelOnSend) throw new OperationCanceledException(cancellationToken);
                 if (owner.Error is { } error) throw new HttpRequestException(error, "fixture-key must not be returned");
                 return Task.FromResult(new HttpResponseMessage(owner.Status) { Content = new StringContent(owner.Body, Encoding.UTF8, "application/json") });
             }

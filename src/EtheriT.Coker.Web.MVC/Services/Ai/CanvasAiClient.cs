@@ -23,7 +23,7 @@ public sealed class CanvasAiClient(IAiClient client, IHttpClientFactory clients,
         if (settings.EffectiveProvider != "self")
         {
             var result = await client.ChatAsync(settings, new(input.System, [new("user", input.Context)])
-                { ResponseFormat = AiResponseFormat.JsonObject }, token);
+                { Feature = AiUsageFeatures.CanvasPrefix + input.Phase, ResponseFormat = AiResponseFormat.JsonObject }, token);
             return new(result.Status, result.Content, result.Status == 422
                 ? "AI 修改提案未通過驗證，未修改畫布。請重新描述需求。" : result.Message, result.ModelCalls);
         }

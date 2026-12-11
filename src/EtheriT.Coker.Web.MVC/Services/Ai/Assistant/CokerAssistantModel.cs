@@ -15,7 +15,7 @@ public sealed class CokerAssistantModel(AssistantModelTransport transport, Websi
     {
         // 原始對話訊息帶著圖片附件，直接沿用；工具結果等新增訊息則只有文字。
         var mapped = messages.Select(m => m.Attachment as AiMessage ?? new AiMessage(m.Role, m.Text)).ToArray();
-        var reply = await transport.Chat(settings, instructions, mapped, token, structured: true);
+        var reply = await transport.Chat(settings, AiUsageFeatures.AssistantChat, instructions, mapped, token, structured: true);
         return new(reply.Result.Status, reply.Result.Content, reply.Model, reply.Result.Message);
     }
 }

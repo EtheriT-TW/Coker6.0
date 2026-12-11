@@ -5,6 +5,7 @@ public sealed record AiImage(string MediaType, string Base64Data);
 public sealed record AiMessage(string Role, string Text, IReadOnlyList<AiImage>? Images = null);
 public sealed record AiChatInput(string System, IReadOnlyList<AiMessage> Messages)
 {
+    public string Feature { get; init; } = "";
     public AiResponseFormat ResponseFormat { get; init; } = AiResponseFormat.Text;
     public int MaxOutputTokens { get; init; } = 16000;
 }

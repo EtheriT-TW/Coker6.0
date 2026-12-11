@@ -100,8 +100,11 @@ function jqueryExtend() {
             $self.each(function (i, item) {
                 var $image = $(item);
                 var previous = $image.data("cokerImageCheck");
-                if (previous) clearTimeout(previous.timer);
-                var state = { timer: null, pending: null, retryKey: null, retries: 0 };
+                if (previous) {
+                    clearTimeout(previous.timer);
+                    if (previous.probe) previous.probe.onload = previous.probe.onerror = null;
+                }
+                var state = { timer: null, pending: null, retryKey: null, retries: 0, probe: null };
                 $image.data("cokerImageCheck", state);
                 function sourceKey(source) {
                     if (!source || /^(data|blob):/i.test(source)) return "";
@@ -112,12 +115,63 @@ function jqueryExtend() {
                         return url.href;
                     } catch (_) { return ""; }
                 }
+                function stopProbe() {
+                    if (!state.probe) return;
+                    state.probe.onload = state.probe.onerror = null;
+                    state.probe = null;
+                }
                 function cancel() {
                     clearTimeout(state.timer);
+                    stopProbe();
                     state.timer = null;
                     state.pending = null;
                     state.retryKey = null;
                     state.retries = 0;
+                }
+                function report(source, key) {
+                    // 同一個網址只回報一次
+                    if (imageCheckReported.has(key)) return;
+                    rememberImageCheck(imageCheckReported, key);
+                    FileApi.insertNotFondFile({ Url: source, FK_WebsiteID: typeof (SiteId) == "undefined" ? 0 : SiteId });
+                }
+                // 一般圖片：失敗當下先換成 noImg，背景用 Image 物件重試原網址，成功才換回原圖。
+                function retryBehindNoImg(pending) {
+                    var swapped = (item.getAttribute("src") || "") === pending.source;
+                    if (swapped) item.setAttribute("src", "/images/noImg.jpg");
+                    function next() {
+                        if (state.pending !== pending) return;
+                        if (state.retries >= 2) {
+                            state.pending = null;
+                            report(pending.source, pending.key);
+                            return;
+                        }
+                        state.timer = setTimeout(probe,
+                            (state.retries === 0 ? 3000 : 6000) + Math.floor(Math.random() * 500));
+                    }
+                    function probe() {
+                        state.timer = null;
+                        if (state.pending !== pending || !item.isConnected) return;
+                        if (navigator.onLine === false) {
+                            state.timer = setTimeout(probe, 3000);
+                            return;
+                        }
+                        state.retries++;
+                        var tester = new Image();
+                        state.probe = tester;
+                        tester.onload = function () {
+                            stopProbe();
+                            if (tester.naturalWidth <= 0) { next(); return; }
+                            if (state.pending !== pending) return;
+                            state.pending = null;
+                            if (swapped && item.getAttribute("src") === "/images/noImg.jpg") item.setAttribute("src", pending.source);
+                        };
+                        tester.onerror = function () {
+                            stopProbe();
+                            next();
+                        };
+                        tester.src = pending.source;
+                    }
+                    next();
                 }
                 function schedule(source, placeholder) {
                     var key = sourceKey(source);
@@ -130,12 +184,17 @@ function jqueryExtend() {
                     state.retries = retries;
                     var pending = { key: key, source: source, placeholder: placeholder };
                     state.pending = pending;
+                    if (placeholder == null) {
+                        retryBehindNoImg(pending);
+                        return;
+                    }
+                    // LazyImage 管理的圖片由 LazyImage 自己重試，這裡只負責最後回報。
                     function attempt() {
                         state.timer = null;
                         if (state.pending !== pending || !item.isConnected || imageCheckSucceeded.has(key)) return;
                         var current = sourceKey(item.currentSrc || item.getAttribute("src"));
                         var displayed = item.getAttribute("src") || "";
-                        var isLazyFallback = placeholder != null && displayed === placeholder;
+                        var isLazyFallback = displayed === placeholder;
                         if (current !== key && !isLazyFallback) return;
                         if (current === key && item.naturalWidth > 0) return;
                         if (!isLazyFallback && !item.complete) return;
@@ -143,24 +202,11 @@ function jqueryExtend() {
                             state.timer = setTimeout(attempt, 3000);
                             return;
                         }
-                        // LazyImage owns retries for managed images; ordinary images retry here.
-                        if (placeholder == null && state.retries < 2) {
-                            state.retries++;
-                            state.pending = null;
-                            item.removeAttribute("src");
-                            item.setAttribute("src", source);
-                            return;
-                        }
-                        // 同一個網址只回報一次，但每張載入失敗的圖都要換成 noImg。
-                        if (!imageCheckReported.has(key)) {
-                            rememberImageCheck(imageCheckReported, key);
-                            FileApi.insertNotFondFile({ Url: source, FK_WebsiteID: typeof (SiteId) == "undefined" ? 0 : SiteId });
-                        }
                         state.pending = null;
+                        report(source, key);
                         if (!isLazyFallback && displayed === source) item.setAttribute("src", "/images/noImg.jpg");
                     }
-                    state.timer = setTimeout(attempt,
-                        placeholder != null || retries >= 2 ? 0 : (retries === 0 ? 3000 : 6000) + Math.floor(Math.random() * 500));
+                    state.timer = setTimeout(attempt, 0);
                 }
                 // Namespaced handlers make repeated imgCheck calls idempotent.
                 $image.off(".cokerImageCheck")

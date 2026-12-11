@@ -88,7 +88,7 @@ public sealed class AiManagementController(LoginUserData user, AiObservationServ
             current.Enabled = true;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromMinutes(2));
-            var reply = await models.Chat(current, AssistantGapSuggestions.Instructions,
+            var reply = await models.Chat(current, AiUsageFeatures.AssistantGapSuggest, AssistantGapSuggestions.Instructions,
                 [new("user", AssistantGapSuggestions.Input(gap.Topic, gap.Note, candidates, gap.FeatureKey, knowledge?.KnowledgeState, blocker?.Code))], timeout.Token, structured: true);
             if (reply.Result.Status != 200) throw new AssistantHistoryException(reply.Result.Status, "AI服務未能產生建議，原紀錄未變更，請稍後再試。");
             var suggestion = AssistantGapSuggestions.Parse(reply.Result.Content, candidates);
@@ -180,6 +180,17 @@ public sealed class AiManagementController(LoginUserData user, AiObservationServ
         ViewData["CanEditPreference"] = HttpContext.GetPermission().CanUpdate;
         ViewData["PreferenceEndpoint"] = "PersonalPreference";
         return View(await observations.Memories(await user.GetWebsiteId(), await user.GetUserId(), page, token, "person"));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> Usage([FromServices] AiUsageQueryService usage,
+        DateOnly? from, DateOnly? to, string? feature, int page = 1, int summaryPage = 1, CancellationToken token = default)
+    {
+        if (!HttpContext.GetPermission().CanVisble || !await user.isSystemUser()) return Forbid();
+        var websiteId = await user.GetWebsiteId();
+        if (websiteId <= 0) return Forbid();
+        ViewData["Title"] = "AiUsage";
+        return View(await usage.ReadAsync(websiteId, from, to, feature, page, summaryPage, token));
     }
 
     [HttpGet]

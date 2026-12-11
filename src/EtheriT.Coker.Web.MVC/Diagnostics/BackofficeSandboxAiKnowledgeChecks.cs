@@ -173,7 +173,7 @@ public static partial class BackofficeSandboxChecks
                 }) } }
             }));
         });
-        var recoveryService = new CanvasAiService(new CanvasAiClient(new AiClient(recoveryHttp, Microsoft.Extensions.Logging.Abstractions.NullLogger<AiClient>.Instance),
+        var recoveryService = new CanvasAiService(new CanvasAiClient(new AiClient(recoveryHttp, Microsoft.Extensions.Logging.Abstractions.NullLogger<AiClient>.Instance, box.Services.GetRequiredService<AiUsageRecorder>()),
             recoveryHttp, box.Services.GetRequiredService<CanvasAiAvailability>()), config, aiSettings,
             box.Services.GetRequiredService<WebsiteAiAvailability>(), knowledge: knowledge);
         var recovered = await recoveryService.Generate(recovery, default);

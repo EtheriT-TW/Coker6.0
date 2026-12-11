@@ -1,0 +1,129 @@
+@using EtheriT.Coker.Core.Models
+@using EtheriT.Coker.Web.MVC.Services.Ai
+@model AiUsageReport
+@{
+    var from = Model.From.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    var to = Model.To.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    var summary = Model.Summary;
+    var details = Model.Details;
+    string Tokens(int? value) => value?.ToString("N0") ?? "—";
+}
+<div class="px-4 pb-4">
+    <h1 class="title fw-bold fs-3 mb-3">AI 用量</h1>
+    <form asp-action="Usage" method="get" class="row g-2 align-items-end mb-3">
+        <input type="hidden" name="_site" value="@Model.WebsiteId" />
+        <div class="col-12 col-sm-auto">
+            <label for="usage-from" class="form-label">起始日期</label>
+            <input id="usage-from" name="from" type="date" value="@from" class="form-control" />
+        </div>
+        <div class="col-12 col-sm-auto">
+            <label for="usage-to" class="form-label">結束日期</label>
+            <input id="usage-to" name="to" type="date" value="@to" class="form-control" />
+        </div>
+        <div class="col-12 col-sm-auto">
+            <label for="usage-feature" class="form-label">功能</label>
+            <select id="usage-feature" name="feature" class="form-select">
+                <option value="">全部功能</option>
+                @foreach (var option in AiUsageFeatures.Names)
+                {
+                    <option value="@option.Key" selected="@(option.Key == Model.Feature)">@option.Value</option>
+                }
+            </select>
+        </div>
+        <div class="col-12 col-sm-auto">
+            <button type="submit" class="btn btn-primary">查詢</button>
+        </div>
+    </form>
+    <p class="text-secondary">日期以 UTC+8 計算，含起訖日，最多一年。呼叫次數包含已取消的請求，未知用量不計入 token 加總。</p>
+
+    <section id="usage-summary" class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5">用量彙總</h2>
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead><tr><th>最近呼叫（UTC+8）</th><th>功能</th><th>模型</th><th>呼叫次數</th><th>輸入 token</th><th>輸出 token</th><th>快取讀取 token</th></tr></thead>
+                    <tbody>
+                    @foreach (var item in summary.Items)
+                    {
+                        <tr><td>@(item.LatestCallUtc?.Add(AiUsageQueryService.DisplayOffset).ToString("yyyy/MM/dd HH:mm:ss") ?? "—")</td>
+                            <td>@AiUsageFeatures.DisplayName(item.Feature)</td><td>@item.Model</td>
+                            <td>@item.Calls.ToString("N0")</td>
+                            <td>@item.Input.ToString("N0")</td><td>@item.Output.ToString("N0")</td><td>@item.CacheRead.ToString("N0")</td></tr>
+                    }
+                    </tbody>
+                    <tfoot class="fw-bold">
+                        <tr><th scope="row" colspan="3">總計</th><td>@Model.Total.Calls.ToString("N0")</td>
+                            <td>@Model.Total.Input.ToString("N0")</td><td>@Model.Total.Output.ToString("N0")</td><td>@Model.Total.CacheRead.ToString("N0")</td></tr>
+                    </tfoot>
+                </table>
+            </div>
+            <div class="d-flex gap-3 align-items-center">
+                <span>共 @summary.Total 組 · 第 @summary.Page 頁</span>
+                @if (summary.Page > 1)
+                {
+                    <a asp-action="Usage" asp-fragment="usage-summary" asp-route-summaryPage="@(summary.Page - 1)" asp-route-page="@details.Page"
+                       asp-route-from="@from" asp-route-to="@to" asp-route-feature="@Model.Feature" asp-route-_site="@Model.WebsiteId">上一頁</a>
+                }
+                @if ((long)summary.Page * summary.PageSize < summary.Total)
+                {
+                    <a asp-action="Usage" asp-fragment="usage-summary" asp-route-summaryPage="@(summary.Page + 1)" asp-route-page="@details.Page"
+                       asp-route-from="@from" asp-route-to="@to" asp-route-feature="@Model.Feature" asp-route-_site="@Model.WebsiteId">下一頁</a>
+                }
+            </div>
+        </div>
+    </section>
+
+    <section id="usage-details" class="card">
+        <div class="card-body">
+            <h2 class="h5">呼叫明細</h2>
+            @if (details.Items.Count == 0)
+            {
+                <p>目前沒有符合條件的用量紀錄。</p>
+            }
+            else
+            {
+                <div class="table-responsive">
+                    <table class="table align-middle">
+                        <thead><tr><th>時間（UTC+8）</th><th>功能</th><th>供應商與模型</th><th>結果</th><th>HTTP</th>
+                            <th>輸入 token</th><th>輸出 token</th><th>思考 token</th>
+                            <th class="d-none d-lg-table-cell">快取讀取／寫入</th><th class="d-none d-lg-table-cell">耗時</th></tr></thead>
+                        <tbody>
+                        @foreach (var item in details.Items)
+                        {
+                            var outcome = item.Outcome switch
+                            {
+                                AiUsageLog.Completed => "完成",
+                                AiUsageLog.NoUsableContent => "無可用內容／被截斷",
+                                AiUsageLog.Canceled => "已取消（用量未知）",
+                                _ => "未知"
+                            };
+                            var provider = item.Provider switch { "openai" => "OpenAI", "gemini" => "Gemini", "claude" => "Claude", _ => item.Provider };
+                            <tr>
+                                <td>@item.CreatedAtUtc.Add(AiUsageQueryService.DisplayOffset).ToString("yyyy/MM/dd HH:mm:ss")</td>
+                                <td>@AiUsageFeatures.DisplayName(item.Feature)</td><td>@provider<br /><small>@item.Model</small></td>
+                                <td>@outcome</td><td>@(item.HttpStatus == 0 ? "—" : item.HttpStatus.ToString())</td>
+                                <td>@Tokens(item.InputTokens)</td><td>@Tokens(item.OutputTokens)</td><td>@Tokens(item.ReasoningTokens)</td>
+                                <td class="d-none d-lg-table-cell">@Tokens(item.CacheReadTokens)／@Tokens(item.CacheWriteTokens)</td>
+                                <td class="d-none d-lg-table-cell">@item.DurationMs ms</td>
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+            }
+            <div class="d-flex gap-3 align-items-center">
+                <span>共 @details.Total 筆 · 第 @details.Page 頁</span>
+                @if (details.Page > 1)
+                {
+                    <a asp-action="Usage" asp-fragment="usage-details" asp-route-page="@(details.Page - 1)" asp-route-summaryPage="@summary.Page"
+                       asp-route-from="@from" asp-route-to="@to" asp-route-feature="@Model.Feature" asp-route-_site="@Model.WebsiteId">上一頁</a>
+                }
+                @if ((long)details.Page * details.PageSize < details.Total)
+                {
+                    <a asp-action="Usage" asp-fragment="usage-details" asp-route-page="@(details.Page + 1)" asp-route-summaryPage="@summary.Page"
+                       asp-route-from="@from" asp-route-to="@to" asp-route-feature="@Model.Feature" asp-route-_site="@Model.WebsiteId">下一頁</a>
+                }
+            </div>
+        </div>
+    </section>
+</div>

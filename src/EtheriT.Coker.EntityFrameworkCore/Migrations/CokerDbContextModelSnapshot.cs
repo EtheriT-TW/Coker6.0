@@ -17,7 +17,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -425,6 +425,73 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                         .IsUnique();
 
                     b.ToTable("AiMemoryRevisions", (string)null);
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.AiModelPriceVersion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("CacheRead")
+                        .HasPrecision(19, 8)
+                        .HasColumnType("decimal(19,8)");
+
+                    b.Property<decimal>("CacheWrite")
+                        .HasPrecision(19, 8)
+                        .HasColumnType("decimal(19,8)");
+
+                    b.Property<DateTime>("EffectiveAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("FK_WebsiteId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("FetchedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("Input")
+                        .HasPrecision(19, 8)
+                        .HasColumnType("decimal(19,8)");
+
+                    b.Property<DateTime>("LastVerifiedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<decimal>("Output")
+                        .HasPrecision(19, 8)
+                        .HasColumnType("decimal(19,8)");
+
+                    b.Property<bool>("OverrideRemoved")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("SourceUrl")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Provider", "Model", "EffectiveAtUtc")
+                        .IsUnique()
+                        .HasFilter("[FK_WebsiteId] IS NULL");
+
+                    b.HasIndex("FK_WebsiteId", "Provider", "Model", "EffectiveAtUtc")
+                        .IsUnique()
+                        .HasFilter("[FK_WebsiteId] IS NOT NULL");
+
+                    b.ToTable("AiModelPriceVersion");
                 });
 
             modelBuilder.Entity("EtheriT.Coker.Core.Models.AiUsageLog", b =>
@@ -1085,6 +1152,15 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                     b.Property<string>("ActiveKey")
                         .HasMaxLength(250)
                         .HasColumnType("nvarchar(250)");
+
+                    b.Property<long?>("AiQuotaPausedBatchId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("AiQuotaResumeQueuedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("AiQuotaSiteCrawlCheckpoint")
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTime?>("CompletionTime")
                         .HasColumnType("datetime2");
@@ -10799,6 +10875,196 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.WebsiteAiModelPrice", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("CacheRead")
+                        .HasPrecision(19, 8)
+                        .HasColumnType("decimal(19,8)");
+
+                    b.Property<decimal>("CacheWrite")
+                        .HasPrecision(19, 8)
+                        .HasColumnType("decimal(19,8)");
+
+                    b.Property<DateTime>("CreationTime")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("GETDATE()");
+
+                    b.Property<long>("CreatorUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("DeleterUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletionTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("FK_WebsiteId")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("Input")
+                        .HasPrecision(19, 8)
+                        .HasColumnType("decimal(19,8)");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("LastModificationTime")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("LastModifierUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<decimal>("Output")
+                        .HasPrecision(19, 8)
+                        .HasColumnType("decimal(19,8)");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FK_WebsiteId", "Provider", "Model")
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.ToTable("WebsiteAiModelPrice");
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.WebsiteAiQuotaNotification", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("FK_WebsiteId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("RetryAfterUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("SentAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FK_WebsiteId");
+
+                    b.HasIndex("SentAtUtc", "RetryAfterUtc");
+
+                    b.ToTable("WebsiteAiQuotaNotification");
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.WebsiteAiQuotaState", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal?>("Balance")
+                        .HasPrecision(19, 8)
+                        .HasColumnType("decimal(19,8)");
+
+                    b.Property<DateTime?>("CalibratedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CalibrationAccount")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("CreationTime")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("GETDATE()");
+
+                    b.Property<long>("CreatorUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("DeleterUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletionTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("EstimateInvalid")
+                        .HasColumnType("bit");
+
+                    b.Property<long>("FK_WebsiteId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("LastModificationTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("LastModifierUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("NextProbeAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("SuspendedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SuspensionReason")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("WarnedForCalibrationUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal?>("WarningThreshold")
+                        .HasPrecision(19, 8)
+                        .HasColumnType("decimal(19,8)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FK_WebsiteId")
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.HasIndex("SuspendedAtUtc");
+
+                    b.ToTable("WebsiteAiQuotaState");
+                });
+
             modelBuilder.Entity("EtheriT.Coker.Core.Models.WebsiteAlternateUrl", b =>
                 {
                     b.Property<long>("Id")
@@ -11627,6 +11893,13 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                         .IsRequired();
 
                     b.Navigation("Entry");
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.AiModelPriceVersion", b =>
+                {
+                    b.HasOne("EtheriT.Coker.Core.Models.Website", null)
+                        .WithMany()
+                        .HasForeignKey("FK_WebsiteId");
                 });
 
             modelBuilder.Entity("EtheriT.Coker.Core.Models.Article", b =>
@@ -12705,6 +12978,33 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("PlatformDomain");
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.WebsiteAiModelPrice", b =>
+                {
+                    b.HasOne("EtheriT.Coker.Core.Models.Website", null)
+                        .WithMany()
+                        .HasForeignKey("FK_WebsiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.WebsiteAiQuotaNotification", b =>
+                {
+                    b.HasOne("EtheriT.Coker.Core.Models.Website", null)
+                        .WithMany()
+                        .HasForeignKey("FK_WebsiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.WebsiteAiQuotaState", b =>
+                {
+                    b.HasOne("EtheriT.Coker.Core.Models.Website", null)
+                        .WithMany()
+                        .HasForeignKey("FK_WebsiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("EtheriT.Coker.Core.Models.WebsiteAlternateUrl", b =>

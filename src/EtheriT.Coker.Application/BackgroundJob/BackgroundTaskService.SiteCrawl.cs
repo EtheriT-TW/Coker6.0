@@ -70,7 +70,7 @@ public sealed partial class BackgroundTaskService
         var key = SiteCrawlKey(websiteId);
         var task = await db.BackgroundTasks.AsNoTracking().FirstOrDefaultAsync(x => x.FK_WebsiteId == websiteId
             && !x.IsDeleted && x.Type == BackgroundTaskTypeEnum.SiteCrawl && x.ActiveKey == key);
-        if (task == null || !IsSiteCrawlInterrupted(task)) return;
+        if (task == null || task.AiQuotaSiteCrawlCheckpoint != null || !IsSiteCrawlInterrupted(task)) return;
 
         var canceled = task.Status == BackgroundTaskStatusEnum.CancelRequested;
         var now = DateTime.Now;
@@ -114,7 +114,7 @@ public sealed partial class BackgroundTaskService
             .Where(x => x.Status == BackgroundTaskStatusEnum.Queued || x.Status == BackgroundTaskStatusEnum.Running)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(x => x.Status, BackgroundTaskStatusEnum.Running)
-                .SetProperty(x => x.Progress, 10)
+                .SetProperty(x => x.Progress, x => x.AiQuotaSiteCrawlCheckpoint == null ? 10 : x.Progress)
                 .SetProperty(x => x.Message, "正在準備匯入")
                 .SetProperty(x => x.StartTime, x => x.StartTime ?? now)
                 .SetProperty(x => x.LastModificationTime, now)) == 1;
@@ -144,6 +144,19 @@ public sealed partial class BackgroundTaskService
                 .SetProperty(x => x.LastModificationTime, DateTime.Now));
     }
 
+    internal async Task<bool> PauseSiteCrawlForQuotaAsync(BackgroundTaskRecord task, string result, string pending)
+    {
+        await using var db = CreateDb();
+        return await SiteCrawlQuery(db, task).Where(x => x.Status == BackgroundTaskStatusEnum.Running)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.Status, BackgroundTaskStatusEnum.Queued)
+                .SetProperty(x => x.ResultJson, result)
+                .SetProperty(x => x.AiQuotaSiteCrawlCheckpoint, pending)
+                .SetProperty(x => x.AiQuotaResumeQueuedAtUtc, (DateTime?)null)
+                .SetProperty(x => x.Message, "使用量到達上限，請聯繫管理者")
+                .SetProperty(x => x.LastModificationTime, DateTime.Now)) == 1;
+    }
+
     public async Task<bool> FinishSiteCrawlAsync(BackgroundTaskRecord task, BackgroundTaskStatusEnum expected,
         BackgroundTaskStatusEnum status, string message, string resultJson, string? error = null)
     {
@@ -152,6 +165,8 @@ public sealed partial class BackgroundTaskService
         return await SiteCrawlQuery(db, task).Where(x => x.Status == expected)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(x => x.Status, status)
+                .SetProperty(x => x.AiQuotaSiteCrawlCheckpoint, (string?)null)
+                .SetProperty(x => x.AiQuotaResumeQueuedAtUtc, (DateTime?)null)
                 .SetProperty(x => x.Progress, x => status == BackgroundTaskStatusEnum.Succeeded ? 100 : x.Progress)
                 .SetProperty(x => x.Message, message)
                 .SetProperty(x => x.Error, error)

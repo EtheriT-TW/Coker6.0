@@ -72,6 +72,52 @@ public sealed partial class BackgroundTaskService
         return task;
     }
 
+    public async Task<bool> TryStartArticleImportScanAsync(long taskId, long websiteId)
+    {
+        await using var db = CreateDb();
+        var now = DateTime.Now;
+        var query = db.BackgroundTasks.Where(x => x.Id == taskId && x.FK_WebsiteId == websiteId
+            && x.Type == BackgroundTaskTypeEnum.ArticleImport && x.Status == BackgroundTaskStatusEnum.Queued && !x.IsDeleted);
+        if (db.Database.IsRelational())
+            return await query.ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.Status, BackgroundTaskStatusEnum.Running)
+                .SetProperty(x => x.StartTime, x => x.StartTime ?? now)
+                .SetProperty(x => x.AiQuotaPausedBatchId, (long?)null)
+                .SetProperty(x => x.AiQuotaResumeQueuedAtUtc, (DateTime?)null)
+                .SetProperty(x => x.LastModificationTime, now)) == 1;
+        var task = await query.SingleOrDefaultAsync();
+        if (task is null) return false;
+        task.Status = BackgroundTaskStatusEnum.Running;
+        task.StartTime ??= now;
+        task.AiQuotaPausedBatchId = null;
+        task.AiQuotaResumeQueuedAtUtc = null;
+        task.LastModificationTime = now;
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<bool> PauseArticleImportForQuotaAsync(long taskId, long websiteId, long batchId, string message)
+    {
+        await using var db = CreateDb();
+        var now = DateTime.Now;
+        var query = db.BackgroundTasks.Where(x => x.Id == taskId && x.FK_WebsiteId == websiteId
+            && x.Type == BackgroundTaskTypeEnum.ArticleImport && x.Status == BackgroundTaskStatusEnum.Running && !x.IsDeleted);
+        if (db.Database.IsRelational())
+            return await query.ExecuteUpdateAsync(set => set
+                .SetProperty(x => x.Status, BackgroundTaskStatusEnum.Queued)
+                .SetProperty(x => x.AiQuotaPausedBatchId, batchId)
+                .SetProperty(x => x.Message, message)
+                .SetProperty(x => x.LastModificationTime, now)) == 1;
+        var task = await query.SingleOrDefaultAsync();
+        if (task is null) return false;
+        task.Status = BackgroundTaskStatusEnum.Queued;
+        task.AiQuotaPausedBatchId = batchId;
+        task.Message = message;
+        task.LastModificationTime = now;
+        await db.SaveChangesAsync();
+        return true;
+    }
+
     // 進度更新：使用者按了取消（CancelRequested）就保留取消狀態，由背景任務在下一組資料前停止。
     public async Task UpdateArticleImportProgressAsync(long taskId, int progress, string message)
     {
@@ -160,6 +206,8 @@ public sealed partial class BackgroundTaskService
     private static void SetCanceled(BackgroundTaskRecord task, string message)
     {
         task.Status = BackgroundTaskStatusEnum.Canceled;
+        task.AiQuotaPausedBatchId = null;
+        task.AiQuotaResumeQueuedAtUtc = null;
         task.Message = message;
         task.ActiveKey = null;
         task.CompletionTime = DateTime.Now;

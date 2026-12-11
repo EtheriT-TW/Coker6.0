@@ -431,7 +431,10 @@
         if (!keepScroll) scrollToEnd();
     }
     function drawAttachments() {
-        attachButton.disabled = busy || preparing;
+        var quotaMessage = session && session.quotaMessage;
+        send.disabled = busy || preparing || Boolean(quotaMessage);
+        attachButton.disabled = busy || preparing || Boolean(quotaMessage);
+        if (quotaMessage) status.textContent = quotaMessage;
         attachmentList.replaceChildren();
         attachments.forEach(function (item, index) {
             var chip = document.createElement("span"); chip.className = "assistant-attachment";
@@ -599,7 +602,7 @@
                 }
                 draw(); toggle.setAttribute("aria-expanded", String(!panel.hidden)); persist();
             }
-            root.hidden = false; if (!panel.hidden) scrollToEnd(); return true;
+            root.hidden = false; drawAttachments(); if (!panel.hidden) scrollToEnd(); return true;
         } catch (error) { session = null; if (restore) root.hidden = true; status.textContent = error.message; return false; }
     }
     files.addEventListener("change", function () { var selected = Array.from(files.files); files.value = ""; addFiles(selected); });
@@ -656,7 +659,7 @@
     });
     form.addEventListener("submit", async function (event) {
         event.preventDefault();
-        var originalText = prompt.value.trim(); if (busy || preparing || (!originalText && !attachments.length) || originalText.length > 4000) return;
+        var originalText = prompt.value.trim(); if (busy || preparing || session?.quotaMessage || (!originalText && !attachments.length) || originalText.length > 4000) return;
         var draftFiles = attachments.slice(), text = originalText || "請協助分析附件。";
         var outgoing = { role: "user", text: text, displayText: text, attachmentNames: draftFiles.map(function (a) { return a.name; }), images: draftFiles.filter(function(a) { return a.mediaType.startsWith("image/"); }) };
         pending = outgoing; pendingFailed = false; busy = true; send.disabled = true; prompt.disabled = true; files.disabled = true;
@@ -698,6 +701,7 @@
         } catch (error) {
             stopWaiting();
             pendingFailed = true; prompt.value = originalText; attachments = draftFiles;
+            if (session && (error.data?.quotaExhausted || error.message === "使用量到達上限，請聯繫管理者")) session.quotaMessage = error.message;
             status.textContent = error.message; draw(); drawAttachments();
             // Refresh the revision after the server released a failed request; keep this draft intact.
             if (conversationId) {

@@ -1,5 +1,5 @@
-using System.Text.Json;
-using EtheriT.Coker.Application.Shared.Ai;
+using Hangfire;
+using Microsoft.EntityFrameworkCore;
 using EtheriT.Coker.Application;
 using EtheriT.Coker.Web.MVC.Extensions;
 using EtheriT.Coker.Web.MVC.Services.Ai;
@@ -12,8 +12,8 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api;
 
 [ApiController, Authorize, Route("api/WebsiteAi"), ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class WebsiteAiController(LoginUserData user, NavigationProvider navigation,
-    WebsiteAiSettingsService settings, IAiClient client, IAntiforgery antiforgery, CanvasAiAvailability selfAvailability,
-    AiModelCatalog modelCatalog) : ControllerBase
+    WebsiteAiSettingsService settings, IAntiforgery antiforgery, AiConnectionProbe probe,
+    AiModelCatalog modelCatalog, AiQuotaService quota, IBackgroundJobClient jobs, ILogger<WebsiteAiController> logger) : ControllerBase
 {
     private async Task<bool> Allowed(bool edit)
     {
@@ -72,44 +72,60 @@ public sealed class WebsiteAiController(LoginUserData user, NavigationProvider n
         { return StatusCode(503, new { message = "模型清單查詢失敗，請稍後再試。" }); }
     }
 
+    [HttpGet("Quota")]
+    public async Task<IActionResult> Quota(CancellationToken token)
+    {
+        if (!await Allowed(false)) return Forbid();
+        return Ok(await quota.ViewAsync(await settings.GetAsync(token), token));
+    }
+
+    [HttpPost("Quota"), ValidateAntiForgeryToken, RequestSizeLimit(16384)]
+    public async Task<IActionResult> SaveQuota(AiQuotaInput input, CancellationToken token)
+    {
+        if (!await Allowed(true)) return Forbid();
+        try
+        {
+            var current = await settings.GetAsync(token);
+            await quota.SaveCalibrationAsync(current, input, token);
+            QueueEvaluation(current.WebsiteId);
+            return Ok(await quota.ViewAsync(current, token));
+        }
+        catch (AiSettingsException ex) { return Conflict(new { message = ex.Message }); }
+        catch (DbUpdateException) { return Conflict(new { message = "額度設定已變更，請重新載入。" }); }
+    }
+
+    private void QueueEvaluation(long site)
+    {
+        try { jobs.Enqueue<AiQuotaJob>(job => job.EvaluateAsync(site, CancellationToken.None)); }
+        catch (Exception ex) { logger.LogWarning("AI quota evaluation enqueue failed. Site={Site}, Type={Type}", site, ex.GetType().Name); }
+    }
+
     [HttpPost("Test"), ValidateAntiForgeryToken, RequestSizeLimit(16384)]
     public async Task<IActionResult> Test(CancellationToken token)
     {
         if (!await Allowed(true)) return Forbid();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
         try
         {
-            var draft = await settings.GetAsync(timeout.Token);
-            if (draft.EffectiveProvider == "self")
+            var current = await settings.GetAsync(token);
+            var before = await quota.ReadAsync(current.WebsiteId, token);
+            var result = await probe.RunAsync(current, token);
+            if (result is AiProviderFailure failure && before?.SuspendedAtUtc is null)
+                await quota.ReportAsync(current, failure.ProviderStatus, failure.SafeDetail, token);
+            if (result.Status == 200 && current.EffectiveProvider != "self"
+                && before is { SuspendedAtUtc: DateTime suspended, CalibratedAtUtc: DateTime calibrated, EstimateInvalid: false }
+                && calibrated >= suspended && before.CalibrationAccount == AiQuotaService.Account(current)
+                && (await settings.GetAsync(token)).Revision == current.Revision)
             {
-                var readiness = await selfAvailability.CheckAsync(timeout.Token);
-                return StatusCode(readiness.Available ? 200 : 503, new { message = readiness.Available
-                    ? "連線成功"
-                    : "系統預設 AI 服務尚未就緒，請管理員檢查服務設定。" });
+                var state = await quota.TrackAsync(current.WebsiteId, token);
+                if (state.Version != before.Version) return Conflict(new { message = "額度狀態已變更，請重新載入。" });
+                quota.Resume(state, automatic: false);
+                await quota.CommitUserChangeAsync(state);
+                QueueEvaluation(current.WebsiteId);
             }
-            draft.Enabled = true; // Test only: never persist or enable the website.
-            var result = await client.ChatAsync(draft, new("Return only JSON: {\"ok\":true}.",
-                [new("user", "Connection test. Return the requested JSON.")])
-                { Feature = AiUsageFeatures.ConnectionTest, ResponseFormat = AiResponseFormat.JsonObject }, timeout.Token);
-            if (result.Status != 200) return StatusCode(result.Status, new { message = result.Message });
-            var content = (result.Content ?? "").Trim();
-            if (content.StartsWith("```"))
-            {
-                var start = content.IndexOf('\n');
-                var end = content.LastIndexOf("```", StringComparison.Ordinal);
-                if (start >= 0 && end > start) content = content[(start + 1)..end].Trim();
-            }
-            using var json = JsonDocument.Parse(content);
-            if (!json.RootElement.TryGetProperty("ok", out var ok) || ok.ValueKind != JsonValueKind.True)
-                return UnprocessableEntity(new { message = "AI 可連線，但測試回覆未符合要求。" });
-            return Ok(new { message = "連線成功" });
+            return StatusCode(result.Status, new { message = result.Message });
         }
         catch (AiSettingsException ex) { return Conflict(new { message = ex.Message }); }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
-        { return StatusCode(504, new { message = "AI 連線測試逾時。" }); }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
-        { return UnprocessableEntity(new { message = "AI 測試回覆不是預期的 JSON 格式。" }); }
+        catch (DbUpdateConcurrencyException) { return Conflict(new { message = "額度狀態已變更，請重新載入。" }); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         { return StatusCode(503, new { message = "AI 連線測試失敗，請檢查設定。" }); }
     }

@@ -36,6 +36,9 @@ namespace EtheriT.Coker.Core.Models
         [StringLength(4000)]
         public string? Error { get; set; }
 
+        public long? AiQuotaPausedBatchId { get; set; }
+        public string? AiQuotaSiteCrawlCheckpoint { get; set; }
+        public DateTime? AiQuotaResumeQueuedAtUtc { get; set; }
         public DateTime? StartTime { get; set; }
         public DateTime? CompletionTime { get; set; }
         public DateTime? ExpireTime { get; set; }

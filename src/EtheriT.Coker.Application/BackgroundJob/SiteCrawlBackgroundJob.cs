@@ -4,6 +4,7 @@ using EtheriT.Coker.Application.Shared.Dto.enumType;
 using EtheriT.Coker.Application.SiteCrawl;
 using EtheriT.Coker.Core.Models;
 using Hangfire;
+using System.Text.Json;
 using Hangfire.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -64,6 +65,26 @@ public sealed class SiteCrawlBackgroundJob(
             await DetectListsAsync(started.Task, sourceUrl, cancellationToken);
     }
 
+    [AutomaticRetry(Attempts = 0)]
+    public async Task ResumeQuotaWork(long taskId, CancellationToken token)
+    {
+        if (await tasks.GetAsync(taskId) is not { AiQuotaSiteCrawlCheckpoint: not null }) return;
+        if (await BeginAsync(taskId) is not { } started) return;
+        using (started.Lock)
+        {
+            if (started.Task.AiQuotaSiteCrawlCheckpoint is not string payload) return;
+            if (payload.StartsWith("[", StringComparison.Ordinal))
+            {
+                await DetectListsAsync(started.Task, "", token);
+                return;
+            }
+            var checkpoint = JsonSerializer.Deserialize<ImportQuotaCheckpoint>(payload)
+                ?? throw new InvalidOperationException("找不到網站匯入的續跑資料。");
+            await ImportMenusAsync(started.Task, checkpoint.SourceUrl, checkpoint.ProductLists, checkpoint.Menus,
+                checkpoint.Adjustments, token, checkpoint.Names);
+        }
+    }
+
     private async Task<(BackgroundTaskRecord Task, IDisposable Lock)?> BeginAsync(long taskId)
     {
         var task = await tasks.GetAsync(taskId);
@@ -92,7 +113,8 @@ public sealed class SiteCrawlBackgroundJob(
 
     private async Task DetectListsAsync(BackgroundTaskRecord task, string sourceUrl, CancellationToken cancellationToken)
     {
-        var result = new SiteDetectResult();
+        var result = task.AiQuotaSiteCrawlCheckpoint is null ? new SiteDetectResult()
+            : JsonSerializer.Deserialize<SiteDetectResult>(task.ResultJson!, JsonSerializerOptions.Web) ?? new SiteDetectResult();
         result.Logs.Stage = "偵測";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         if (options.Value.MaxSeconds > 0)
@@ -109,6 +131,27 @@ public sealed class SiteCrawlBackgroundJob(
         {
             if (!await user.isSystemUser() || !await user.CheckedWebSiteId(task.FK_UserId, task.FK_WebsiteId))
                 throw new UnauthorizedAccessException("網站匯入權限已撤銷。");
+            if (task.AiQuotaSiteCrawlCheckpoint is string payload)
+            {
+                var pending = JsonSerializer.Deserialize<SiteRouteNameRequest[]>(payload) ?? [];
+                var used = result.SiteRoutes.Concat(ExistingRoutes(result.Menus));
+                var named = await routeNamer.NameAsync(pending, used, timeout.Token);
+                var updated = result.Menus.Select(ApplyName).ToArray();
+                result.Menus.Clear();
+                result.Menus.AddRange(updated);
+                if (await PauseNamingAsync(task, result, pending, named)) return;
+                ReportMissingRoutes(result, pending, named);
+                await CompleteDetectionAsync(task, result);
+                return;
+
+                SiteMenuCandidate ApplyName(SiteMenuCandidate menu) => menu with
+                {
+                    RouterName = named.Names.GetValueOrDefault(menu.Key) ?? menu.RouterName,
+                    AiSuggested = menu.AiSuggested || named.Names.ContainsKey(menu.Key),
+                    Children = menu.Children.Select(ApplyName).ToArray()
+                };
+            }
+
             var source = new Uri(sourceUrl);
             SiteCrawlImportState? imports = null;
             try
@@ -133,17 +176,16 @@ public sealed class SiteCrawlBackgroundJob(
                 var tree = SiteMenuSelection.AttachCategories(
                     SiteMenuSelection.AttachSections(nav.Links, nav.Entry, extras.Sections), nav.Entry, extras.Categories);
                 var suggestions = await importer.SuggestRoutesAsync(tree, nav.Entry, task.FK_WebsiteId, imports, timeout.Token);
-                var routes = await NameRoutesAsync(task, suggestions, result, timeout.Token);
+                var (routes, named) = await NameRoutesAsync(task, suggestions, timeout.Token);
                 result.SiteRoutes.AddRange(suggestions.SiteRoutes);
                 result.Menus.AddRange(SiteMenuSelection.Describe(tree, nav.Entry,
                     result.Lists.Select(item => item.Key).ToHashSet(StringComparer.Ordinal), routes));
                 if (imports != null)
                     result.Adjustments.AddRange(await adjuster.SuggestAsync(task.FK_WebsiteId, tree, extras, nav.Entry, imports, timeout.Token));
+                if (await PauseNamingAsync(task, result, suggestions.Unnamed, named)) return;
+                ReportMissingRoutes(result, suggestions.Unnamed, named);
             }
-            const string message = "偵測完成，請確認選單和列表後開始匯入。";
-            if (!await tasks.FinishSiteCrawlAsync(task, BackgroundTaskStatusEnum.Running,
-                BackgroundTaskStatusEnum.Succeeded, message, result.Serialize()))
-                await FinishCancellationAsync(task, result.Serialize());
+            await CompleteDetectionAsync(task, result);
         }
         catch (Exception ex)
         {
@@ -165,32 +207,57 @@ public sealed class SiteCrawlBackgroundJob(
         }
         finally
         {
-            await importLogs.WriteAsync(task, sourceUrl, result.Logs);
+            await importLogs.WriteAsync(task, string.IsNullOrWhiteSpace(sourceUrl) ? result.SourceUrl : sourceUrl, result.Logs);
         }
     }
 
     // 新頁面的路徑名稱交給 AI 建議；AI 不能用或沒能命名的頁面留空，確認畫面標紅讓使用者自己填。
-    private async Task<IReadOnlyDictionary<string, SiteMenuRoute>> NameRoutesAsync(BackgroundTaskRecord task,
-        SiteRouteSuggestions suggestions, SiteDetectResult result, CancellationToken token)
+    private async Task<(IReadOnlyDictionary<string, SiteMenuRoute> Routes, SiteRouteNameResult Named)> NameRoutesAsync(
+        BackgroundTaskRecord task, SiteRouteSuggestions suggestions, CancellationToken token)
     {
-        if (suggestions.Unnamed.Count == 0) return suggestions.Routes;
+        if (suggestions.Unnamed.Count == 0) return (suggestions.Routes, new(new Dictionary<string, string>(), null));
         if (!await tasks.UpdateSiteCrawlProgressAsync(task, 92, $"正在請 AI 建議 {suggestions.Unnamed.Count} 個頁面的路徑名稱"))
             throw new OperationCanceledException("網站匯入任務已停止。");
         var named = await routeNamer.NameAsync(suggestions.Unnamed, suggestions.SiteRoutes, token);
-        var missing = suggestions.Unnamed.Count - named.Names.Count;
+        var routes = new Dictionary<string, SiteMenuRoute>(suggestions.Routes, StringComparer.Ordinal);
+        foreach (var (key, name) in named.Names)
+            routes[key] = routes[key] with { Name = name, AiSuggested = true };
+        return (routes, named);
+    }
+
+    private static void ReportMissingRoutes(SiteDetectResult result, IReadOnlyList<SiteRouteNameRequest> pending, SiteRouteNameResult named)
+    {
+        var missing = pending.Count - named.Names.Count;
         if (missing > 0)
         {
             // 列出每頁 AI 最後給的名稱與被退原因，方便判斷要自己填還是按「重新建議」。
-            var details = string.Join("、", suggestions.Unnamed.Where(page => !named.Names.ContainsKey(page.Key))
+            var details = string.Join("、", pending.Where(page => !named.Names.ContainsKey(page.Key))
                 .Select(page => named.Rejected?.GetValueOrDefault(page.Key) is { } why ? $"{page.Title} → {why}" : page.Title));
             result.AddError($"有 {missing} 個頁面 AI 沒能取得可用的路徑名稱，已在「頁面與路徑名稱」標紅，請自行填寫：{details}。"
                 + (named.Error == null ? "" : $"原因：{named.Error}"));
         }
-        var routes = new Dictionary<string, SiteMenuRoute>(suggestions.Routes, StringComparer.Ordinal);
-        foreach (var (key, name) in named.Names)
-            routes[key] = routes[key] with { Name = name, AiSuggested = true };
-        return routes;
     }
+
+    private async Task<bool> PauseNamingAsync(BackgroundTaskRecord task, SiteDetectResult result,
+        IReadOnlyList<SiteRouteNameRequest> pending, SiteRouteNameResult named)
+    {
+        if (!named.QuotaExhausted) return false;
+        var unfinished = pending.Where(page => !named.Names.ContainsKey(page.Key)).ToArray();
+        if (!await tasks.PauseSiteCrawlForQuotaAsync(task, result.Serialize(), JsonSerializer.Serialize(unfinished)))
+            await FinishCancellationAsync(task, result.Serialize());
+        return true;
+    }
+
+    private async Task CompleteDetectionAsync(BackgroundTaskRecord task, SiteDetectResult result)
+    {
+        if (!await tasks.FinishSiteCrawlAsync(task, BackgroundTaskStatusEnum.Running,
+            BackgroundTaskStatusEnum.Succeeded, "偵測完成，請確認選單和列表後開始匯入。", result.Serialize()))
+            await FinishCancellationAsync(task, result.Serialize());
+    }
+
+    private static IEnumerable<string> ExistingRoutes(IEnumerable<SiteMenuCandidate> menus) =>
+        menus.SelectMany(menu => menu.RouterName is string route
+            ? ExistingRoutes(menu.Children).Prepend(route) : ExistingRoutes(menu.Children));
 
     // 偵測時用和正式匯入同一套讀法（含瀏覽器備援）讀主選單，確認畫面的 Key 才對得上；讀不到時記錯誤，列表偵測照常進行。
     private async Task<(Uri Entry, IReadOnlyList<SiteMenuLink> Links)?> ReadMenusAsync(string sourceUrl,
@@ -218,11 +285,16 @@ public sealed class SiteCrawlBackgroundJob(
         }
     }
 
+    private sealed record ImportQuotaCheckpoint(string SourceUrl, string[] ProductLists, SiteMenuChoice[] Menus,
+        string[] Adjustments, Dictionary<string, string> Names);
+
     private async Task ImportMenusAsync(BackgroundTaskRecord task, string sourceUrl, string[] productLists,
-        SiteMenuChoice[] menus, string[] adjustments, CancellationToken cancellationToken)
+        SiteMenuChoice[] menus, string[] adjustments, CancellationToken cancellationToken, Dictionary<string, string>? priorNames = null)
     {
         var result = new SiteLayoutResult();
         result.Logs.Stage = "選單";
+        if (priorNames != null)
+            foreach (var (key, name) in priorNames) result.QuotaRouteNames[key] = name;
         result.ProductListKeys.UnionWith(productLists);
         foreach (var choice in menus) result.MenuChoices.TryAdd(choice.Key, choice);
         var scanningLayout = false;
@@ -280,7 +352,7 @@ public sealed class SiteCrawlBackgroundJob(
             {
                 result.ImportState = await stateStore.LoadAsync(result.OrgName, source, timeout.Token);
                 result.ImportState.RememberSource(source);
-                pendingStore.Clear(result.OrgName);
+                if (priorNames is null) pendingStore.Clear(result.OrgName);
                 result.PendingStore = pendingStore;
                 result.ImportTaskId = task.Id;
             }
@@ -298,7 +370,7 @@ public sealed class SiteCrawlBackgroundJob(
             }
 
             // 從這裡開始寫入新站，改過的資料都記到這個版本，之後才能還原。
-            versionId = (await history.BeginAsync(SiteImportVersionKind.Import, task.FK_WebsiteId, result.OrgName, task.Id, sourceUrl)).Id;
+            versionId = await history.BeginOrResumeImportAsync(task.FK_WebsiteId, result.OrgName, task.Id, sourceUrl);
             await adjuster.ApplyAsync(task.FK_WebsiteId, adjustments, result, timeout.Token);
             var entry = await importer.ImportAsync(source, task.FK_WebsiteId, result, Checkpoint, timeout.Token);
             await Checkpoint();
@@ -345,6 +417,13 @@ public sealed class SiteCrawlBackgroundJob(
             var message = result.ErrorCount > 0 ? "選單匯入完成，部分項目未能處理。" : "網站匯入完成。";
             if (!await tasks.FinishSiteCrawlAsync(task, BackgroundTaskStatusEnum.Running,
                 BackgroundTaskStatusEnum.Succeeded, message, result.Serialize()))
+                await FinishCancellationAsync(task, result.Serialize());
+        }
+        catch (SiteCrawlAiQuotaException)
+        {
+            await result.SaveImportStateAsync();
+            var checkpoint = new ImportQuotaCheckpoint(sourceUrl, productLists, menus, adjustments, result.QuotaRouteNames);
+            if (!await tasks.PauseSiteCrawlForQuotaAsync(task, result.Serialize(), JsonSerializer.Serialize(checkpoint)))
                 await FinishCancellationAsync(task, result.Serialize());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

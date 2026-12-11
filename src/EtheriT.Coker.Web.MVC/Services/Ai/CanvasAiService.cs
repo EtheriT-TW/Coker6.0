@@ -78,8 +78,10 @@ public sealed partial class CanvasAiService(CanvasAiClient client, IConfiguratio
         // 由 AI 助理呼叫時，授權已由助理使用權與目前頁面的編輯權決定，不再受舊畫布 AI 開關限制。
         if (input.ViaAssistant) settings.Enabled = true;
         else if (!settings.Enabled) return new(403, null, "本站尚未開放 AI 輔助。");
-        if (!(await availability.CheckAsync(settings, cancellationToken)).Available)
-            return new(503, null, "AI 服務尚未啟用或設定未完成。");
+        var readiness = await availability.CheckAsync(settings, cancellationToken);
+        if (!readiness.Available)
+            return readiness.Reason == "QuotaExhausted" ? new(429, null, AiQuotaError.Message)
+                : new(503, null, "AI 服務尚未啟用或設定未完成。");
         var targetDocument = new HtmlDocument();
         targetDocument.LoadHtml(input.Html);
         var initializerTargets = targetDocument.DocumentNode.Descendants().Where(IsRuntimeCarouselRoot)

@@ -20,7 +20,7 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
     IAntiforgery antiforgery,
     ILogger<AssistantChatController> logger, AiObservationService observations, AssistantConversationStore history, AssistantEngine engine, AssistantModelTransport models, AssistantProductWorkflow productWorkflow,
     CokerAssistantToolbox toolbox, AssistantRuntime runtime, AssistantRequestContext requestContext,
-    IMemoryCache progressCache) : ControllerBase
+    IMemoryCache progressCache, AiQuotaService quota) : ControllerBase
 {
     // 回覆進度（只存在記憶體幾分鐘）：前端等待時輪詢，顯示目前在做什麼。
     private static string ProgressKey(long site, long person, Guid requestId) => "assistant-progress:" + site + ":" + person + ":" + requestId;
@@ -119,6 +119,7 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
         if (!style.Enabled) return StatusCode(403, new { message = "本站尚未啟用後台 AI 助理。" });
         var csrf = antiforgery.GetAndStoreTokens(HttpContext);
         return Ok(new { websiteId = await user.GetWebsiteId(), userId = await user.GetUserId(),
+            quotaMessage = await quota.IsSuspendedAsync(await user.GetWebsiteId(), token) ? AiQuotaError.Message : null,
             retentionDays = history.RetentionDays, knowledgeVersion = SystemAiKnowledge.Version, token = csrf.RequestToken, header = csrf.HeaderName });
     }
 
@@ -205,6 +206,7 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
     {
         if (!await CanChat()) return StatusCode(403, new { message = "本站AI助理使用權已變更，請管理者確認後再試。" });
         if (input.WebsiteId != await user.GetWebsiteId()) return Conflict(new { message = "站台已切換，請重新開啟聊天室。" });
+        if (await quota.IsSuspendedAsync(input.WebsiteId, token)) return StatusCode(429, new { message = AiQuotaError.Message, quotaExhausted = true });
         if (input.Messages is not { Count: 1 } || !ValidMessages(input.Messages) || input.Messages[0].Text.Length > 4000 || input.ConversationId == null || input.RequestId == null) return BadRequest(new { message = "訊息內容不完整或超過 4000 字，請縮短後再送出。" });
         // 頁面編輯器附上的目前畫面（只供本次工具使用，不寫入對話紀錄）。
         if (input.Canvas?.Validate() is string canvasError) return BadRequest(new { message = canvasError });

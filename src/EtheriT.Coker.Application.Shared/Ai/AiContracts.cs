@@ -9,7 +9,10 @@ public sealed record AiChatInput(string System, IReadOnlyList<AiMessage> Message
     public AiResponseFormat ResponseFormat { get; init; } = AiResponseFormat.Text;
     public int MaxOutputTokens { get; init; } = 16000;
 }
-public sealed record AiChatResult(int Status, string? Content, string Message, int? ModelCalls = null);
+public record AiChatResult(int Status, string? Content, string Message, int? ModelCalls = null)
+{
+    public bool QuotaExhausted { get; init; }
+}
 public sealed class AiInputException(string message) : Exception(message) { }
 
 // Called by authorized feature services. Credentials and website context are resolved by the implementation.

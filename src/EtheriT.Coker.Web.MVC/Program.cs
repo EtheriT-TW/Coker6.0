@@ -393,6 +393,17 @@ builder.Services.AddSingleton<EtheriT.Coker.Application.Shared.Ai.IAiMemoryStore
 builder.Services.AddSingleton<EtheriT.Coker.Web.MVC.Services.Ai.CanvasAiAvailability>();
 builder.Services.AddDataProtection();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.WebsiteAiSettingsService>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiQuotaService>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiQuotaCalculator>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiConnectionProbe>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiQuotaJob>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiOfficialPriceSyncJob>();
+builder.Services.AddHttpClient("AiOfficialPriceDocuments", client =>
+{
+    client.DefaultRequestHeaders.Accept.ParseAdd("text/markdown");
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("Coker/6.0 (public model pricing sync)");
+})
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiObservationService>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiUsageRecorder>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiUsageQueryService>();

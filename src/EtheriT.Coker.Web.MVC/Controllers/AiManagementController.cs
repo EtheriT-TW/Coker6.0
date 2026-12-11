@@ -184,13 +184,25 @@ public sealed class AiManagementController(LoginUserData user, AiObservationServ
 
     [HttpGet]
     public async Task<IActionResult> Usage([FromServices] AiUsageQueryService usage,
+        [FromServices] WebsiteAiSettingsService aiSettings, [FromServices] AiQuotaService quota,
         DateOnly? from, DateOnly? to, string? feature, int page = 1, int summaryPage = 1, CancellationToken token = default)
     {
         if (!HttpContext.GetPermission().CanVisble || !await user.isSystemUser()) return Forbid();
         var websiteId = await user.GetWebsiteId();
         if (websiteId <= 0) return Forbid();
         ViewData["Title"] = "AiUsage";
-        return View(await usage.ReadAsync(websiteId, from, to, feature, page, summaryPage, token));
+        var report = await usage.ReadAsync(websiteId, from, to, feature, page, summaryPage, token);
+        try
+        {
+            var current = await aiSettings.GetForWebsiteAsync(websiteId, token);
+            if (current.EffectiveProvider != "self")
+                report = report with { Quota = await quota.ViewAsync(current, token) };
+        }
+        catch (AiSettingsException)
+        {
+            // Usage history remains available when the site's AI settings cannot be read.
+        }
+        return View(report);
     }
 
     [HttpGet]

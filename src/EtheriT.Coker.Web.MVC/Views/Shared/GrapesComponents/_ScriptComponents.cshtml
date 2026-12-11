@@ -1,6 +1,7 @@
 ﻿<!--導入grapesjs-->
 @inject Microsoft.AspNetCore.Mvc.ViewFeatures.IFileVersionProvider FileVersionProvider
 @inject EtheriT.Coker.Application.LoginUserData LoginUserData
+@inject EtheriT.Coker.Web.MVC.Services.Ai.AiQuotaService AiQuota
 @using EtheriT.Coker.Web.MVC.Extensions
 @using EtheriT.Coker.Web.MVC.Common
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
@@ -15,7 +16,7 @@
     var canEditPage = Context.GetPermission().CanUpdate;
     var canExecuteAi = Context.HasPermission(CokerContextKeys.AiAssistant);
     // 編輯器的 AI 已併入後台 AI 助理：有頁面修改權與助理使用權時，編輯器才把選取區塊提供給助理。
-    var canUseAi = canEditPage && canExecuteAi;
+    var canUseAi = canEditPage && canExecuteAi && !await AiQuota.IsSuspendedAsync(await LoginUserData.GetWebsiteId(), Context.RequestAborted);
 }
 
 <link rel="stylesheet" href="/modules/grapesjs/etherit-coker-grapesjs.min.css" asp-append-version="true">

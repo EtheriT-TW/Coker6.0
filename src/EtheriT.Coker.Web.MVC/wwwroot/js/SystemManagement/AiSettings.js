@@ -20,6 +20,51 @@
         var reset = root.querySelector("#AiReset");
         var saved = null;
         var busy = false;
+        var quota = null;
+        var quotaFields = root.querySelector("#AiQuotaFields");
+        var balance = root.querySelector("#AiBalance");
+        var threshold = root.querySelector("#AiThreshold");
+        function applyQuota(data) {
+            if (data.websiteId !== site) throw new Error("站台已切換，請重新載入。");
+            quota = data;
+            balance.value = data.balance ?? "";
+            threshold.value = data.warningThreshold ?? "";
+            var status = [];
+            if (data.calibratedAtUtc) status.push("校正時間 " + new Date(data.calibratedAtUtc)
+                .toLocaleString("zh-TW", { timeZone: "Asia/Taipei" }));
+            if (data.suspendedAtUtc) status.push("AI 已暫停（" + (data.suspensionReason === "estimate" ? "估算歸零" : "供應商回報額度不足") + "）");
+            if (data.estimateInvalid) status.push("估算餘額已失準，請重新填寫目前餘額");
+            if (data.estimate) {
+                var estimate = data.estimate;
+                status.push("估算餘額 US$ " + estimate.remaining.toFixed(2));
+                status.push(estimate.days == null ? "資料不足，暫時無法預估"
+                    : "預估可用 " + estimate.days.toFixed(1) + " 天（依最近 " + estimate.windowDays.toFixed(1) + " 天平均）");
+                if (estimate.missingPrices) status.push("部分用量缺少官方單價，估算可能偏低");
+            }
+            root.querySelector("#AiQuotaStatus").textContent = status.join("。") || "尚未校正餘額。";
+        }
+        async function loadQuota() {
+            applyQuota(await read(await fetch(base + "/Quota", { credentials: "same-origin", cache: "no-store" })));
+        }
+        async function postQuota() {
+            if (busy || !canEdit || !saved || !quota) return;
+            try {
+                var payload = { websiteId: site, revision: saved.revision };
+                if (![balance, threshold].every(function (field) { return field.reportValidity(); })) return;
+                payload.balance = balance.value === "" ? null : balance.valueAsNumber;
+                payload.warningThreshold = threshold.value === "" ? null : threshold.valueAsNumber;
+                busy = true;
+                render();
+                var csrf = await read(await fetch(base + "/Token", { credentials: "same-origin", cache: "no-store" }));
+                if (csrf.websiteId !== site) throw new Error("站台已切換，請重新載入。");
+                var headers = { "Content-Type": "application/json" };
+                headers[csrf.header || "RequestVerificationToken"] = csrf.token;
+                applyQuota(await read(await fetch(base + "/Quota", { method: "POST", credentials: "same-origin",
+                    headers: headers, body: JSON.stringify(payload) })));
+                message("AI 額度設定已更新。", false);
+            } catch (error) { message(error.message, true); }
+            finally { busy = false; render(); }
+        }
 
         var co = Coker;
         function popupText(text) {
@@ -65,6 +110,8 @@
         }
         function render() {
             var editable = canEdit && saved && !busy;
+            root.querySelector("#AiQuota").hidden = !saved || saved.provider === "self" || !saved.hasApiKey;
+            quotaFields.disabled = !editable || !quota || hasChanges();
             enabled.disabled = !editable;
             root.querySelector("#AiServiceFields").disabled = !editable;
             root.querySelector("#AiExternalFields").hidden = provider.value === "self";
@@ -126,7 +173,8 @@
             render();
             try {
                 apply(await read(await fetch(base + "/Settings", { credentials: "same-origin", cache: "no-store" })));
-                message("已載入本站設定。變更後請儲存，測試連線不會儲存或開放功能。", false);
+                await loadQuota();
+                message("已載入本站 AI 設定。", false);
             } catch (error) { message(error.message, true); }
             finally { busy = false; render(); }
         }
@@ -189,8 +237,10 @@
                 }));
                 if (path === "/Settings") {
                     apply(data);
+                    await loadQuota();
                     co.sweet.success("AI 設定已儲存。");
                 } else {
+                    await loadQuota();
                     root.querySelector("#AiTestHelp").textContent = data.message;
                     co.sweet.success(popupText(data.message));
                 }
@@ -223,6 +273,7 @@
             if (custom) model.focus();
             changed();
         });
+        root.querySelector("#AiSaveQuota").addEventListener("click", postQuota);
         loadModels.addEventListener("click", fetchModels);
         save.addEventListener("click", function () { post("/Settings"); });
         test.addEventListener("click", function () { post("/Test"); });

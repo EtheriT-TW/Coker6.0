@@ -16,6 +16,7 @@ namespace EtheriT.Coker.Application.SiteCrawl;
 
 internal sealed class SiteLayoutResult
 {
+    internal Dictionary<string, string> QuotaRouteNames { get; } = new(StringComparer.Ordinal);
     public int MenusCreated { get; set; }
     public int MenusUpdated { get; set; }
     public int Unchanged { get; private set; }

@@ -11,6 +11,7 @@ namespace EtheriT.Coker.Application.SiteCrawl;
 public sealed record SiteListCandidate(string Key, string Url, string Title, string Path, string KindName,
     bool Product, bool Locked, string Reason);
 
+[System.Text.Json.Serialization.JsonObjectCreationHandling(System.Text.Json.Serialization.JsonObjectCreationHandling.Populate)]
 public sealed class SiteDetectResult
 {
     public string Mode => "detect";
@@ -25,6 +26,7 @@ public sealed class SiteDetectResult
     // 先前匯入放錯的選單，勾選後這次匯入才會調整。
     public List<SiteMenuAdjustment> Adjustments { get; } = [];
     public List<string> Errors { get; } = [];
+    [System.Text.Json.Serialization.JsonInclude]
     public int ErrorCount { get; private set; }
 
     internal ImportLogBuffer Logs { get; } = new();

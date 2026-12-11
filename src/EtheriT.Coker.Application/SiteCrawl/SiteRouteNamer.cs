@@ -13,8 +13,13 @@ public sealed record SiteRouteNameRequest(string Key, string Title, string? Path
 
 // Names 只含取得可用名稱的頁面；Error 有值＝AI 無法使用或呼叫失敗；
 // Rejected＝最後仍沒有名稱的頁面 → AI 最後一次給的名稱與被退原因（顯示給使用者看）。
+internal sealed class SiteCrawlAiQuotaException(string message) : Exception(message);
+
 public sealed record SiteRouteNameResult(IReadOnlyDictionary<string, string> Names, string? Error,
-    IReadOnlyDictionary<string, string>? Rejected = null);
+    IReadOnlyDictionary<string, string>? Rejected = null)
+{
+    public bool QuotaExhausted { get; init; }
+}
 
 // 確認畫面的路徑名稱交給 AI 建議（使用者 2026-11-30 決定）：英文與數字、以 2 個單字為主最多 3 個、用「-」連接（SEO）。
 // 這個格式只限制 AI 產生的名稱，使用者自己輸入的不受限。不合規則或撞名（同批互撞、和網站既有路徑名稱撞）的頁面
@@ -63,8 +68,8 @@ public sealed partial class SiteRouteNamer(IWebsiteAiService ai, CokerDbContext 
             var failed = new List<SiteRouteNameRequest>();
             foreach (var chunk in pending.Chunk(ChunkSize))
             {
-                var (suggested, error, unavailable) = await RequestAsync(chunk, used, rejected, token);
-                if (unavailable) return new(names, error);
+                var (suggested, error, unavailable, quota) = await RequestAsync(chunk, used, rejected, token);
+                if (unavailable) return new(names, error) { QuotaExhausted = quota };
                 lastError = error ?? lastError;
                 for (var index = 0; index < chunk.Length; index++)
                 {
@@ -105,7 +110,7 @@ public sealed partial class SiteRouteNamer(IWebsiteAiService ai, CokerDbContext 
         return await NameAsync([page], siteRoutes.Concat(taken), token);
     }
 
-    private async Task<(Dictionary<int, string> Names, string? Error, bool Unavailable)> RequestAsync(
+    private async Task<(Dictionary<int, string> Names, string? Error, bool Unavailable, bool QuotaExhausted)> RequestAsync(
         IReadOnlyList<SiteRouteNameRequest> pages, IReadOnlySet<string> used,
         IReadOnlyDictionary<string, string> rejected, CancellationToken token)
     {
@@ -116,17 +121,17 @@ public sealed partial class SiteRouteNamer(IWebsiteAiService ai, CokerDbContext 
             MaxOutputTokens = MaxOutputTokens
         };
         var response = await ai.ChatAsync(input, token);
-        if (response.Status is 401 or 403 or 409 or 501)
-            return ([], response.Message, true);
+        if (response.QuotaExhausted || response.Status is 401 or 403 or 409 or 501)
+            return ([], response.Message, true, response.QuotaExhausted);
         if (response.Status != 200 || string.IsNullOrWhiteSpace(response.Content))
-            return ([], string.IsNullOrWhiteSpace(response.Message) ? "AI 沒有回覆。" : response.Message, false);
+            return ([], string.IsNullOrWhiteSpace(response.Message) ? "AI 沒有回覆。" : response.Message, false, false);
         try
         {
-            return (ParseResponse(response.Content), null, false);
+            return (ParseResponse(response.Content), null, false, false);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            return ([], "AI 回覆的格式不正確。", false);
+            return ([], "AI 回覆的格式不正確。", false, false);
         }
     }
 

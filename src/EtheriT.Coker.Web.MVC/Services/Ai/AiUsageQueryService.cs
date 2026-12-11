@@ -7,7 +7,10 @@ namespace EtheriT.Coker.Web.MVC.Services.Ai;
 public sealed record AiUsageSummary(string Feature, string Model, long Calls, long Input, long Output, long CacheRead, DateTime? LatestCallUtc, long? LatestCallId);
 
 public sealed record AiUsageReport(long WebsiteId, DateOnly From, DateOnly To, string? Feature,
-    AiObservationPage<AiUsageSummary> Summary, AiUsageSummary Total, AiObservationPage<AiUsageLog> Details);
+    AiObservationPage<AiUsageSummary> Summary, AiUsageSummary Total, AiObservationPage<AiUsageLog> Details)
+{
+    public AiQuotaView? Quota { get; init; }
+}
 
 public sealed class AiUsageQueryService(CokerDbContext db)
 {

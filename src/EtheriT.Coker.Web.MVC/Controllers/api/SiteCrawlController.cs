@@ -104,6 +104,7 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
             return BadRequest(new { message = "重新建議的資料不正確，請重新偵測。" });
         var named = await routeNamer.SuggestAsync(websiteId, new SiteRouteNameRequest("page", title, input.Path, input.Url),
             taken, HttpContext.RequestAborted);
+        if (named.QuotaExhausted) return StatusCode(429, new { message = named.Error });
         if (named.Names.TryGetValue("page", out var name))
             return Ok(new { name, message = (string?)null });
         var why = named.Rejected?.GetValueOrDefault("page");

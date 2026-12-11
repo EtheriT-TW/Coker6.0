@@ -383,7 +383,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
             var logsBefore = now.AddDays(-90);
             await db.ImportLogs.Where(x => x.CreationTime < logsBefore).ExecuteDeleteAsync();
             var staleTasks = await db.BackgroundTasks
-                .Where(x => x.ActiveKey != null)
+                .Where(x => x.ActiveKey != null && x.AiQuotaPausedBatchId == null && x.AiQuotaSiteCrawlCheckpoint == null)
                 .Where(x => x.Status == BackgroundTaskStatusEnum.Queued
                     || x.Status == BackgroundTaskStatusEnum.Running
                     || x.Status == BackgroundTaskStatusEnum.CancelRequested)

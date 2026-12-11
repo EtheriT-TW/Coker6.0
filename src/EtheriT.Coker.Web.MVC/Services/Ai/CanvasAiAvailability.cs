@@ -106,7 +106,8 @@ public sealed class CanvasAiAvailability(IHttpClientFactory clients, IConfigurat
 public sealed record CanvasAiReadiness(bool Available, string Reason, int? HttpStatus = null, bool Cached = false);
 
 // Canvas entrance readiness. General feature services use IWebsiteAiService instead.
-public sealed class WebsiteAiAvailability(WebsiteAiSettingsService settings, CanvasAiAvailability selfAvailability)
+public sealed class WebsiteAiAvailability(WebsiteAiSettingsService settings, CanvasAiAvailability selfAvailability,
+    AiQuotaService? quota = null)
 {
     public async Task<CanvasAiReadiness> CheckAsync(CancellationToken token)
     {
@@ -120,11 +121,12 @@ public sealed class WebsiteAiAvailability(WebsiteAiSettingsService settings, Can
         { return new(false, "WebsiteSettingsUnavailable"); }
     }
 
-    public Task<CanvasAiReadiness> CheckAsync(WebsiteAiSettings current, CancellationToken token)
+    public async Task<CanvasAiReadiness> CheckAsync(WebsiteAiSettings current, CancellationToken token)
     {
-        if (!current.Enabled) return Task.FromResult(new CanvasAiReadiness(false, "DisabledForWebsite"));
-        // No paid inference on page load. External credentials are verified by explicit test/use.
-        return current.EffectiveProvider == "self" ? selfAvailability.CheckAsync(token)
-            : Task.FromResult(new CanvasAiReadiness(true, "ExternalConfiguredNotVerified"));
+        if (!current.Enabled) return new(false, "DisabledForWebsite");
+        if (current.EffectiveProvider == "self") return await selfAvailability.CheckAsync(token);
+        if (quota is not null && (await quota.ReadAsync(current.WebsiteId, token))?.SuspendedAtUtc != null)
+            return new(false, "QuotaExhausted", 429);
+        return new(true, "ExternalConfiguredNotVerified");
     }
 }

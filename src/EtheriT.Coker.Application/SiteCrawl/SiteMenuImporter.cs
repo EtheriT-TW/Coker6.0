@@ -258,14 +258,34 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         Collect(links, parentKey);
         if (requests.Count == 0) return links;
 
-        var named = await routeNamer.NameAsync(requests, state.Routes, token);
-        var missing = requests.Where(request => !named.Names.ContainsKey(request.Key)).ToList();
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        var outstanding = new List<SiteRouteNameRequest>();
+        var used = state.Routes.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var request in requests)
+        {
+            if (state.Result.QuotaRouteNames.TryGetValue(NameKey(request), out var saved) && used.Add(saved))
+                names[request.Key] = saved;
+            else
+                outstanding.Add(request);
+        }
+        var named = outstanding.Count == 0 ? new SiteRouteNameResult(names, null)
+            : await routeNamer.NameAsync(outstanding, used, token);
+        foreach (var request in outstanding)
+        {
+            if (!named.Names.TryGetValue(request.Key, out var name)) continue;
+            names[request.Key] = name;
+            state.Result.QuotaRouteNames[NameKey(request)] = name;
+        }
+        if (named.QuotaExhausted) throw new SiteCrawlAiQuotaException(named.Error!);
+        var missing = requests.Where(request => !names.ContainsKey(request.Key)).ToList();
         if (missing.Count > 0)
             state.Result.AddError($"有 {missing.Count} 個匯入時才發現的頁面 AI 沒能命名，暫用 import- 開頭的路徑名稱，請到網站地圖修改："
                 + string.Join("、", missing.Select(request => named.Rejected?.GetValueOrDefault(request.Key) is { } why
                     ? $"{request.Title} → {why}" : request.Title))
                 + (named.Error == null ? "" : $"。原因：{named.Error}"));
         return Apply(links, parentKey);
+
+        static string NameKey(SiteRouteNameRequest request) => request.Key + "\n" + request.SourceUrl;
 
         void Collect(IReadOnlyList<SiteMenuLink> level, string? parent)
         {
@@ -283,7 +303,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             var key = SiteMenuSelection.Key(parent, link.Title);
             return link with
             {
-                RouterName = link.RouterName ?? named.Names.GetValueOrDefault(key),
+                RouterName = link.RouterName ?? names.GetValueOrDefault(key),
                 Children = Apply(link.Children, key)
             };
         }).ToList();

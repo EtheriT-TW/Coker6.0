@@ -176,6 +176,8 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
             modelBuilder.ApplyConfiguration(new AssistantProductOperationConfiguration());
             modelBuilder.ApplyConfiguration(new AssistantProposalConfiguration());
             modelBuilder.ApplyConfiguration(new AiUsageLogConfiguration());
+            WebsiteAiQuotaConfiguration.Configure(modelBuilder);
+            modelBuilder.ApplyConfiguration(new AiModelPriceVersionConfiguration());
             modelBuilder.ApplyConfiguration(new AiMemoryEntryConfiguration());
             modelBuilder.ApplyConfiguration(new AiMemoryRevisionConfiguration());
             modelBuilder.Entity<FrontUser>(o =>

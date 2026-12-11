@@ -157,7 +157,6 @@ public sealed class WebsiteAiSettingsService(CokerDbContext db, LoginUserData us
     {
         var site = await user.GetWebsiteId();
         if (site <= 0 || site != input.WebsiteId) throw new AiSettingsException("站台已切換，請重新載入設定。");
-        var userId = await user.GetUserId();
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
@@ -165,6 +164,8 @@ public sealed class WebsiteAiSettingsService(CokerDbContext db, LoginUserData us
             var ids = definitions.Select(s => s.Id).ToArray();
             // Only this request's settings entities are tracked here. Retry from fresh database state.
             foreach (var entry in db.ChangeTracker.Entries<StoreSetDetail>().Where(e => e.Entity.FK_WebsiteId == site && ids.Contains(e.Entity.FK_StoreSetId)).ToList())
+                entry.State = EntityState.Detached;
+            foreach (var entry in db.ChangeTracker.Entries<WebsiteAiQuotaState>().Where(e => e.Entity.FK_WebsiteId == site).ToList())
                 entry.State = EntityState.Detached;
             await using var transaction = db.Database.IsRelational()
                 ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token) : null;
@@ -184,15 +185,23 @@ public sealed class WebsiteAiSettingsService(CokerDbContext db, LoginUserData us
                 var detail = details.SingleOrDefault(d => d.FK_StoreSetId == definition.Id);
                 if (detail == null)
                 {
-                    detail = new StoreSetDetail { FK_WebsiteId = site, FK_StoreSetId = definition.Id, CreatorUserId = userId, CreationTime = DateTime.Now };
+                    detail = new StoreSetDetail { FK_WebsiteId = site, FK_StoreSetId = definition.Id };
+                    details.Add(detail);
                     db.StoreSetDetail.Add(detail);
                 }
                 detail.value = values[definition.key];
                 detail.enable = true;
-                detail.LastModifierUserId = userId;
-                detail.LastModificationTime = DateTime.Now;
             }
-            await db.SaveChangesAsync(token);
+            if (AiQuotaService.Account(current) != AiQuotaService.Account(settings))
+            {
+                var quota = await db.Set<WebsiteAiQuotaState>().SingleOrDefaultAsync(x => x.FK_WebsiteId == site, token);
+                if (quota is { Balance: not null })
+                {
+                    quota.EstimateInvalid = true;
+                    quota.Version = Guid.NewGuid();
+                }
+            }
+            await user.SaveChanges(details);
             var saved = (await GetAsync(token)).Public(site);
             if (transaction != null) await transaction.CommitAsync(token);
             return saved;

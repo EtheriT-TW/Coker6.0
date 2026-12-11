@@ -115,7 +115,14 @@ public static partial class BackofficeSandboxChecks
             return new(result.Status == PublicCheckStatus.Passed ? BackofficeTestStatus.Passed : BackofficeTestStatus.Failed, result.Message);
         }
         using var effects = new DiagnosticsSandboxScope();
-        await using var sandbox = await factory.CreateAsync(mapper, level, token);
+        var quotaJobs = executor == "sandbox/ai-usage" ? new QuotaFixtureJobs() : null;
+        var quotaHttp = quotaJobs is null ? null : new AiFixtureClients();
+        await using var sandbox = await factory.CreateAsync(mapper, level, token, quotaJobs is null ? null : services =>
+        {
+            services.AddSingleton<Hangfire.IBackgroundJobClient>(quotaJobs);
+            services.AddSingleton<IHttpClientFactory>(quotaHttp!);
+            services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.IAiClient, EtheriT.Coker.Web.MVC.Services.Ai.AiClient>();
+        });
         token.ThrowIfCancellationRequested();
         switch (executor)
         {
@@ -127,7 +134,12 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/ai-settings": await AiSettingsIsolation(sandbox); break;
             case "sandbox/ai-observation": await AiObservationContracts(sandbox); break;
             case "sandbox/ai-activity": await AiActivityContracts(sandbox); break;
-            case "sandbox/ai-usage": await AiUsageContracts(sandbox); break;
+            case "sandbox/ai-usage":
+                await AiUsageContracts(sandbox);
+                await AiQuotaContracts(sandbox);
+                await AiQuotaRecoveryContracts(sandbox, quotaJobs!, quotaHttp!);
+                await AiOfficialPriceContracts(sandbox);
+                break;
             case "sandbox/ai-system-context": AssistantSystemContextContracts(); break;
             case "sandbox/ai-personal-preferences": await AssistantPreferenceContracts(sandbox); break;
             case "sandbox/assistant-attachments": AssistantAttachmentContracts(); break;

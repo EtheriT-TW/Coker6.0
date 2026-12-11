@@ -26,13 +26,15 @@ public sealed class ArticleImportBackgroundJob(
         if (task is null || task.Type != BackgroundTaskTypeEnum.ArticleImport || task.Status != BackgroundTaskStatusEnum.Queued)
             return;
 
+        if (!await tasks.TryStartArticleImportScanAsync(taskId, task.FK_WebsiteId)) return;
+
         // AI 服務與上傳服務都依這裡設定的站台與使用者運作。
         operationContext.Set(task.FK_WebsiteId, task.FK_UserId);
         var sourceName = "";
         try
         {
-            sourceName = await GetSourceNameAsync(batchId);
-            await tasks.UpdateArticleImportProgressAsync(taskId, 5, "正在讀取匯入資料");
+            sourceName = await GetSourceNameAsync(task.FK_WebsiteId, batchId);
+            await tasks.UpdateArticleImportProgressAsync(taskId, Math.Max(task.Progress, 5), "正在讀取匯入資料");
             var result = await processor.ProcessAsync(
                 task.FK_WebsiteId,
                 task.FK_UserId,
@@ -48,6 +50,14 @@ public sealed class ArticleImportBackgroundJob(
             var message = $"已整理 {result.ReadyCount} 筆";
             if (result.FailedCount > 0) message += $"，{result.FailedCount} 筆失敗";
             await tasks.SetArticleImportAwaitingAsync(taskId, batchId, message + "，請到預覽頁確認後匯入。", JsonConvert.SerializeObject(result));
+        }
+        catch (ArticleImportQuotaException ex)
+        {
+            if (!await tasks.PauseArticleImportForQuotaAsync(taskId, task.FK_WebsiteId, batchId, ex.Message))
+            {
+                await CleanupAsync(batchId);
+                await tasks.FinishArticleImportCanceledAsync(taskId);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -77,7 +87,7 @@ public sealed class ArticleImportBackgroundJob(
         var sourceName = "";
         try
         {
-            sourceName = await GetSourceNameAsync(batchId);
+            sourceName = await GetSourceNameAsync(task.FK_WebsiteId, batchId);
             await tasks.UpdateArticleImportProgressAsync(taskId, 5, "正在建立文章");
             var result = await writer.WriteAsync(
                 batchId,
@@ -103,9 +113,9 @@ public sealed class ArticleImportBackgroundJob(
         }
     }
 
-    private async Task<string> GetSourceNameAsync(long batchId)
+    private async Task<string> GetSourceNameAsync(long site, long batchId)
         => await db.ArticleImportBatches.AsNoTracking()
-            .Where(b => b.Id == batchId)
+            .Where(b => b.FK_WebsiteId == site && b.Id == batchId && !b.IsDeleted)
             .Select(b => b.SourceFileName)
             .FirstOrDefaultAsync() ?? "";
 

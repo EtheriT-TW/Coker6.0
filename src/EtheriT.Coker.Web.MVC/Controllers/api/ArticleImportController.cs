@@ -1,4 +1,6 @@
-﻿using EtheriT.Coker.Application.ArticleImports;
+﻿using EtheriT.Coker.Application;
+using EtheriT.Coker.Application.ArticleImports;
+using EtheriT.Coker.Web.MVC.Services.Ai;
 using EtheriT.Coker.Application.BackgroundJob;
 using EtheriT.Coker.Application.Shared.Dto.ArticleImport;
 using Hangfire;
@@ -15,7 +17,7 @@ public sealed class ArticleImportController(
     BackgroundTaskService tasks,
     IBackgroundJobClient jobs,
     IAntiforgery antiforgery,
-    ILogger<ArticleImportController> logger) : ControllerBase
+    ILogger<ArticleImportController> logger, LoginUserData user, AiQuotaService quota) : ControllerBase
 {
     // 比 Excel 上限（20 MB）多留表單欄位的空間。
     private const long MaxRequestBytes = ArticleImportExcelReader.MaxFileBytes + 1024 * 1024;
@@ -43,6 +45,8 @@ public sealed class ArticleImportController(
     public Task<IActionResult> Start([FromForm] long directoryId, [FromForm] List<string>? columns, IFormFile? file) => RunPost(async () =>
     {
         if (CheckFile(file) is { } error) return error;
+        if (await quota.IsSuspendedAsync(await user.GetWebsiteId(), HttpContext.RequestAborted))
+            return StatusCode(429, new { message = AiQuotaError.Message });
         ArticleImportStartResultDto result;
         await using (var stream = file!.OpenReadStream())
             result = await imports.StartAsync(directoryId, stream, file.FileName, columns);

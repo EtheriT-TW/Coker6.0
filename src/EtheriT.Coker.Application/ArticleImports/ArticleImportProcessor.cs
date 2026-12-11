@@ -41,14 +41,15 @@ public sealed class ArticleImportProcessor(
             .Select(r => r.Id)
             .ToListAsync(token);
 
-        var done = 0;
+        var total = await db.ArticleImportRows.CountAsync(r => r.FK_ArticleImportBatchId == batchId && !r.IsDeleted, token);
+        var done = total - pending.Count;
         foreach (var chunk in pending.Chunk(ArticleImportAiFiller.ChunkSize))
         {
             if (await isCancelRequested())
                 throw new OperationCanceledException("已取消文章資料匯入。");
 
             var rows = await db.ArticleImportRows
-                .Where(r => chunk.Contains(r.Id))
+                .Where(r => r.FK_ArticleImportBatchId == batchId && chunk.Contains(r.Id))
                 .OrderBy(r => r.RowNumber)
                 .ToListAsync(token);
 
@@ -61,9 +62,14 @@ public sealed class ArticleImportProcessor(
                 await db.SaveChangesAsync(token);
             }
 
-            var results = await filler.FillAsync(template, aiRows, token);
-            foreach (var (row, result) in rows.Zip(results))
+            IReadOnlyList<ArticleImportAiResult> results;
+            ArticleImportQuotaException? paused = null;
+            try { results = await filler.FillAsync(template, aiRows, token); }
+            catch (ArticleImportQuotaException ex) { paused = ex; results = ex.Completed; }
+            var resultByRow = results.ToDictionary(x => x.RowNumber);
+            foreach (var row in rows)
             {
+                if (!resultByRow.TryGetValue(row.RowNumber, out var result)) continue;
                 if (result.Fields != null)
                 {
                     row.Status = ArticleImportRowStatusEnum.Ready;
@@ -80,9 +86,10 @@ public sealed class ArticleImportProcessor(
             }
             await db.SaveChangesAsync(token);
             db.ChangeTracker.Clear();
+            if (paused is not null) throw paused;
 
             done += rows.Count;
-            await reportProgress(5 + 90 * done / pending.Count, $"AI 整理資料中（{done}/{pending.Count} 列）");
+            await reportProgress(5 + 90 * done / total, $"AI 整理資料中（{done}/{total} 列）");
         }
 
         var counts = await db.ArticleImportRows.AsNoTracking()
@@ -101,6 +108,7 @@ public sealed class ArticleImportProcessor(
     {
         var source = ParseSource(row.SourceJson);
         var records = new List<ArticleImportImageRecord>();
+        var previous = ArticleImportRowImages.Parse(row.DownloadedFilesJson);
         var tokens = new Dictionary<string, string>(StringComparer.Ordinal);
 
         foreach (var (column, value) in source)
@@ -116,6 +124,13 @@ public sealed class ArticleImportProcessor(
                 }
 
                 var name = $"image:{records.Count + 1}";
+                if (records.Count < previous.Count && previous[records.Count].Token == name)
+                {
+                    var saved = previous[records.Count];
+                    records.Add(saved);
+                    tokens[fileId] = saved.Error is null ? name : "（圖片無法下載）";
+                    continue;
+                }
                 try
                 {
                     var stored = await images.ImportAsync(fileId, token);

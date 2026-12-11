@@ -1,4 +1,9 @@
 ﻿@* 目錄管理「匯入資料」：選目錄與 Excel → 勾選欄位 → AI 整理 → 預覽確認。邏輯在 js/ContentManagement/ArticleImport.js *@
+@inject EtheriT.Coker.Application.LoginUserData LoginUserData
+@inject EtheriT.Coker.Web.MVC.Services.Ai.AiQuotaService AiQuota
+@{
+    var quotaSuspended = await AiQuota.IsSuspendedAsync(await LoginUserData.GetWebsiteId(), Context.RequestAborted);
+}
 <div id="ArticleImport" class="card border-0 d-none" data-hash-page="ArticleImport">
     <div class="card-header d-flex justify-content-between align-items-center">
         <div class="fw-bold fs-5 d-flex align-items-center">
@@ -18,6 +23,10 @@
         </ol>
 
         <section class="article-import__panel d-none" data-import-panel="upload" aria-label="選擇檔案">
+            @if (quotaSuspended)
+            {
+                <p class="alert alert-warning" role="status">使用量到達上限，請聯繫管理者</p>
+            }
             <div class="row g-2">
                 <div class="col-12 col-md-6">
                     <label class="form-label" for="ArticleImportDirectory">匯入到哪個目錄</label>
@@ -52,7 +61,7 @@
                 </div>
                 <div class="article-import__columns" data-import-column-list></div>
                 <div class="article-import__actions">
-                    <button type="button" class="btn btn-primary" data-import-action="start">開始 AI 整理</button>
+                    <button type="button" class="btn btn-primary" data-import-action="start" disabled="@quotaSuspended">開始 AI 整理</button>
                 </div>
             </div>
         </section>

@@ -3,12 +3,88 @@ using EtheriT.Coker.Application.Shared.Ai;
 using EtheriT.Coker.Core.Models;
 using EtheriT.Coker.Web.MVC.Services.Ai;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace EtheriT.Coker.Web.MVC.Diagnostics;
 
 public static partial class BackofficeSandboxChecks
 {
+    private static async Task AiQuotaContracts(BackofficeSandbox box)
+    {
+        Require(AiQuotaError.IsExhausted("openai", 429, """{"error":{"code":"insufficient_quota"}}""")
+            && AiQuotaError.IsExhausted("openai", 429, """{"error":{"code":"credit_balance_exhausted"}}""")
+            && AiQuotaError.IsExhausted("claude", 400, """{"error":{"type":"invalid_request_error","message":"Your credit balance is too low"}}""")
+            && !AiQuotaError.IsExhausted("claude", 400, """{"error":{"type":"invalid_request_error","message":"Invalid model"}}""")
+            && !AiQuotaError.IsExhausted("openai", 429, """{"error":{"code":"rate_limit_exceeded"}}""")
+            && !AiQuotaError.IsExhausted("gemini", 429, """{"error":{"status":"RESOURCE_EXHAUSTED"}}"""),
+            "Only explicit billing exhaustion can suspend a site.");
+
+        const long site = 999000001;
+        var at = new DateTime(2030, 1, 10, 0, 0, 0, DateTimeKind.Utc);
+        var settings = new WebsiteAiSettings { WebsiteId = site, Provider = "claude", ApiKey = "test-key" };
+        var state = new WebsiteAiQuotaState { FK_WebsiteId = site, Balance = 10, CalibratedAtUtc = at,
+            CalibrationAccount = AiQuotaService.Account(settings) };
+        box.Db.Add(new AiModelPriceVersion
+        {
+            Provider = "claude", Model = "cost-fixture", EffectiveAtUtc = at,
+            Input = 2, Output = 4, CacheRead = 1, CacheWrite = 3
+        });
+        box.Db.AiUsageLogs.AddRange(Usage(site, "cost-fixture", at.AddDays(1)), Usage(site + 1, "cost-fixture", at.AddDays(1)),
+            Usage(site, "cost-fixture", at), Usage(site, "missing-fixture", at.AddDays(1)));
+        await box.Db.SaveChangesAsync();
+        box.Db.ChangeTracker.Clear();
+        var calc = new AiQuotaCalculator(box.Db);
+        var underThree = await calc.GetAsync(settings, state, at.AddDays(2.5), default);
+        var estimate = await calc.GetAsync(settings, state, at.AddDays(4), default);
+        Require(underThree is { Days: null }
+            && estimate is { Remaining: 4m, MissingPrices: true, WindowDays: 4m }
+            && estimate.Days == 4m / (6m / 4m),
+            "Use only this site's post-calibration tokens, exclude missing prices, and count idle days.");
+        box.Db.AiUsageLogs.Add(new AiUsageLog
+        {
+            FK_WebsiteId = site, Provider = "openai", Model = "gpt-5.4-mini", Feature = "fixture",
+            CreatedAtUtc = at.AddDays(1), InputTokens = 1_000_000, OutputTokens = 1_000_000
+        });
+        await box.Db.SaveChangesAsync();
+        var openAi = new WebsiteAiSettings { WebsiteId = site, Provider = "openai", ApiKey = "test-key" };
+        var openAiState = new WebsiteAiQuotaState { FK_WebsiteId = site, Balance = 10, CalibratedAtUtc = at,
+            CalibrationAccount = AiQuotaService.Account(openAi) };
+        Require(await calc.GetAsync(openAi, openAiState, at.AddDays(4), default)
+            is { Remaining: 4.75m, MissingPrices: false }, "Official pricing must work without saving a custom rate.");
+        box.Db.Add(new WebsiteAiModelPrice { FK_WebsiteId = site, Provider = "openai", Model = "gpt-5.4-mini", Input = 1m, Output = 2m });
+        await box.Db.SaveChangesAsync();
+        Require(await calc.GetAsync(openAi, openAiState, at.AddDays(4), default)
+            is { Remaining: 4.75m, MissingPrices: false }, "Legacy tenant prices must not override official rates.");
+        state.EstimateInvalid = true;
+        Require(await calc.GetAsync(settings, state, at.AddDays(4), default) is null, "Invalidated estimates must be hidden.");
+
+        state.SuspendedAtUtc = at;
+        state.SuspensionReason = AiQuotaError.Reported;
+        box.Db.Add(state);
+        await box.Db.SaveChangesAsync();
+        settings.Enabled = true;
+        settings.Model = "cost-fixture";
+        var http = new AiFixtureClients { Status = HttpStatusCode.TooManyRequests, Body = """{"error":{"type":"rate_limit_error"}}""" };
+        var client = new AiClient(http, NullLogger<AiClient>.Instance, box.Services.GetRequiredService<AiUsageRecorder>(),
+            box.Services.GetRequiredService<IServiceScopeFactory>());
+        var input = new AiChatInput("Reply briefly", [new("user", "Fixture")]);
+        var blocked = await client.ChatAsync(settings, input, default);
+        Require(blocked.QuotaExhausted && blocked.Message == AiQuotaError.Message && http.Calls == 0,
+            "The suspended site must not send a provider request.");
+        settings.WebsiteId = site + 1;
+        var rateLimited = await client.ChatAsync(settings, input, default);
+        Require(rateLimited.Status == 429 && !rateLimited.QuotaExhausted && http.Calls == 1,
+            "The other tenant must still call the provider and preserve normal throttling.");
+
+        static AiUsageLog Usage(long website, string model, DateTime time) => new()
+        {
+            FK_WebsiteId = website, Model = model, Provider = "claude", Feature = "fixture",
+            CreatedAtUtc = time, InputTokens = 2_000_000, OutputTokens = 500_000,
+            CacheReadTokens = 500_000, CacheWriteTokens = 500_000, ReasoningTokens = 100_000
+        };
+    }
+
     private static async Task AiUsageContracts(BackofficeSandbox box)
     {
         const long site = 999000001;

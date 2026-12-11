@@ -10,6 +10,44 @@
 }
 <div class="px-4 pb-4">
     <h1 class="title fw-bold fs-3 mb-3">AI 用量</h1>
+    @if (Model.Quota is { Balance: not null } quota)
+    {
+        <section class="card mb-3" aria-labelledby="usage-quota-title">
+            <div class="card-body">
+                @if (quota.Estimate is { } estimate)
+                {
+                    <div class="row g-3 mb-2">
+                        <div class="col-12 col-sm-6">
+                            <h2 id="usage-quota-title" class="h5 mb-2">估算餘額</h2>
+                            <p class="fs-3 fw-bold mb-0">US$ @estimate.Remaining.ToString("N2")</p>
+                        </div>
+                        <div class="col-12 col-sm-6">
+                            <h2 class="h5 mb-2">預估還能用幾天</h2>
+                            @if (estimate.Days is decimal days)
+                            {
+                                <p class="fs-3 fw-bold mb-0">@days.ToString("F1") 天</p>
+                                <p class="text-secondary mb-0">依最近 @estimate.WindowDays.ToString("F1") 天平均</p>
+                            }
+                            else
+                            {
+                                <p class="text-secondary mb-0">資料不足，暫時無法預估</p>
+                            }
+                        </div>
+                    </div>
+                    <p class="text-secondary mb-0">依本站校正後的用量估算，不受下方查詢條件影響。</p>
+                    @if (estimate.MissingPrices)
+                    {
+                        <p class="text-warning-emphasis mt-2 mb-0">部分用量缺少官方單價，估算可能偏低。</p>
+                    }
+                }
+                else
+                {
+                    <h2 id="usage-quota-title" class="h5 mb-2">估算餘額</h2>
+                    <p class="text-secondary mb-0">@(quota.EstimateInvalid ? "估算餘額已失準，請到 AI 設定重新填寫目前餘額。" : "目前無法估算餘額。")</p>
+                }
+            </div>
+        </section>
+    }
     <form asp-action="Usage" method="get" class="row g-2 align-items-end mb-3">
         <input type="hidden" name="_site" value="@Model.WebsiteId" />
         <div class="col-12 col-sm-auto">

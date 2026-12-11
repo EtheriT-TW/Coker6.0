@@ -63,9 +63,13 @@
                             </div>
                             <div class="mb-4">
                                 <label class="form-label fw-bold" for="AiModelSelect">模型名稱</label>
-                                <div class="d-flex gap-2 flex-wrap">
-                                    <select id="AiModelSelect" class="form-select flex-grow-1 w-auto" style="min-width:0;max-width:100%" aria-describedby="AiModelHelp"></select>
-                                    <button id="AiLoadModels" class="btn btn-outline-primary" type="button">載入模型</button>
+                                <div class="row g-2">
+                                    <div class="col-12 col-md">
+                                        <select id="AiModelSelect" class="form-select" aria-describedby="AiModelHelp"></select>
+                                    </div>
+                                    <div class="col-12 col-md-auto">
+                                        <button id="AiLoadModels" class="btn btn-outline-primary" type="button">載入模型</button>
+                                    </div>
                                 </div>
                                 <div id="AiCustomModelFields" class="mt-2" hidden>
                                     <label class="form-label" for="AiModel">自訂模型 ID</label>
@@ -79,6 +83,28 @@
                                 <div id="AiClaudeWorkspaceHelp" class="form-text">金鑰未綁定工作區時必填；已綁定時可留空。請到 Claude Console 的工作區頁面複製 ID，填入後先儲存再測試。</div>
                             </div>
                             <div class="alert alert-light border mb-0">外部 AI 的費用與可用額度依你的 API 帳戶計算。</div>
+                        </div>
+                    </fieldset>
+                </div>
+            </section>
+
+            <section id="AiQuota" class="card border-0 shadow-sm mt-4" hidden>
+                <div class="card-body p-4">
+                    <h2 class="h5 fw-bold">AI 額度</h2>
+                    <p id="AiQuotaStatus" role="status"></p>
+                    <fieldset id="AiQuotaFields" class="m-0" disabled>
+                        <legend class="visually-hidden">餘額校正</legend>
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="AiBalance">目前餘額（美金，選填）</label>
+                                <input id="AiBalance" class="form-control" type="number" min="0" step="0.00000001">
+                                <div class="form-text">填寫供應商頁面顯示的可用餘額。</div>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="AiThreshold">警示金額（美金，選填）</label>
+                                <input id="AiThreshold" class="form-control" type="number" min="0" step="0.00000001">
+                            </div>
+                            <div class="col-12"><button id="AiSaveQuota" type="button" class="btn btn-primary">儲存餘額與門檻</button></div>
                         </div>
                     </fieldset>
                 </div>
@@ -97,7 +123,7 @@
                             <dt class="text-secondary fw-normal">模型</dt>
                             <dd id="AiSummaryModel">—</dd>
                         </dl>
-                        <p id="AiSummaryHelp" class="text-secondary mb-0">修改後請儲存，測試連線不會儲存或開放功能。</p>
+                        <p id="AiSummaryHelp" class="text-secondary mb-0">重新校正餘額後，測試連線成功可解除額度停用。</p>
                     </div>
                 </div>
             </section>

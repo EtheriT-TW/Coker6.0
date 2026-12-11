@@ -20,6 +20,11 @@ public sealed record ArticleImportAiResult(int RowNumber, Dictionary<string, Lis
 // AI 設定不能用（沒設定、關閉、系統預設不支援），整個匯入直接失敗，不要把每一列都標成失敗。
 public sealed class ArticleImportAiUnavailableException(string message) : Exception(message);
 
+public sealed class ArticleImportQuotaException(string message) : Exception(message)
+{
+    public IReadOnlyList<ArticleImportAiResult> Completed { get; internal set; } = [];
+}
+
 // 每次送 5 列給 AI；整批失敗（逾時、格式錯、漏列）就把沒拿到結果的列逐筆重送，仍失敗才標成失敗。
 public sealed class ArticleImportAiFiller(IWebsiteAiService ai)
 {
@@ -44,9 +49,17 @@ public sealed class ArticleImportAiFiller(IWebsiteAiService ai)
                 results[row.RowNumber] = new ArticleImportAiResult(row.RowNumber, null, batchError ?? "AI 沒有回傳這一列。");
                 continue;
             }
-            var (single, error) = await RequestAsync(template, [row], token);
-            results[row.RowNumber] = single.FirstOrDefault()
-                ?? new ArticleImportAiResult(row.RowNumber, null, error ?? "AI 沒有回傳這一列。");
+            try
+            {
+                var (single, error) = await RequestAsync(template, [row], token);
+                results[row.RowNumber] = single.FirstOrDefault()
+                    ?? new ArticleImportAiResult(row.RowNumber, null, error ?? "AI 沒有回傳這一列。");
+            }
+            catch (ArticleImportQuotaException ex)
+            {
+                ex.Completed = results.Values.ToArray();
+                throw;
+            }
         }
 
         return rows.Select(r => results[r.RowNumber]).ToList();
@@ -64,6 +77,7 @@ public sealed class ArticleImportAiFiller(IWebsiteAiService ai)
             MaxOutputTokens = MaxOutputTokens
         };
         var response = await ai.ChatAsync(input, token);
+        if (response.QuotaExhausted) throw new ArticleImportQuotaException(response.Message);
         if (response.Status is 401 or 403 or 409 or 501)
             throw new ArticleImportAiUnavailableException(response.Message);
         if (response.Status != 200 || string.IsNullOrWhiteSpace(response.Content))

@@ -36,6 +36,16 @@ public sealed class SiteImportHistory(CokerDbContext db, LoginUserData user, Sit
         return version;
     }
 
+    internal async Task<long> BeginOrResumeImportAsync(long site, string orgName, long taskId, string sourceUrl)
+    {
+        var id = await db.SiteImportVersions.Where(x => x.FK_WebsiteId == site && x.FK_BackgroundTaskId == taskId
+                && x.Kind == SiteImportVersionKind.Import)
+            .OrderByDescending(x => x.Id).Select(x => (long?)x.Id).FirstOrDefaultAsync();
+        if (id is null) return (await BeginAsync(SiteImportVersionKind.Import, site, orgName, taskId, sourceUrl)).Id;
+        recorder.Start(id.Value, site);
+        return id.Value;
+    }
+
     // 沒有任何異動的匯入不留版本。
     internal async Task EndAsync(long versionId)
     {

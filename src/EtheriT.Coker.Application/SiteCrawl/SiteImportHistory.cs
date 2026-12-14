@@ -2,15 +2,21 @@ using EtheriT.Coker.Core.Models;
 using EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using EtheriT.Coker.Application.Configuration;
 
 namespace EtheriT.Coker.Application.SiteCrawl;
 
-// RestoreId：還原到這一列要復原到哪個版本之前；null＝目前版本。
-public sealed record SiteImportHistoryRow(string Label, DateTime? Time, string? UserName, int Created, int Updated, string? RestoreId);
+// RestoreId：還原到這一列要復原到哪個版本之前；null＝目前版本，或在全站清除之前（不能用匯入紀錄還原）。
+// IsFull：全站清除或還原全站清除，沒有新增／更新筆數；FullRestoreId：可以還原的全站清除版本。
+public sealed record SiteImportHistoryRow(string Label, DateTime? Time, string? UserName, int Created, int Updated, string? RestoreId,
+    bool IsFull = false, string? FullRestoreId = null);
 
 public sealed class SiteImportHistory(CokerDbContext db, LoginUserData user, SiteCrawlStateStore states,
-    SiteImportRecorder recorder, ILogger<SiteImportHistory> logger)
+    SiteImportRecorder recorder, IOptions<FileCleanupOptions> fileOptions, ILogger<SiteImportHistory> logger)
 {
+    internal static readonly SiteImportVersionKind[] FullKinds = [SiteImportVersionKind.FullClear, SiteImportVersionKind.FullRestore];
+
     // 匯入紀錄的數量只算使用者看得到的資料，不算標籤綁定、圖片綁定這類附屬資料。
     private static readonly string[] Counted =
         [nameof(WebMenu), "Article", nameof(Prod), nameof(Marquee), nameof(FooterTemplate), nameof(TemplateSections)];
@@ -76,6 +82,13 @@ public sealed class SiteImportHistory(CokerDbContext db, LoginUserData user, Sit
         var versions = await db.SiteImportVersions.AsNoTracking().Where(x => x.FK_WebsiteId == websiteId).OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Kind, x.Note, x.CreationTime, x.CreatorUserId, HadImport = x.StateJson != null }).ToListAsync(token);
         if (versions.Count == 0) return [];
+        // 全站清除之前的版本不能再用匯入紀錄還原（會把全站清除一起倒回去），要先還原全站清除。
+        var lastFullClear = versions.LastOrDefault(x => x.Kind == SiteImportVersionKind.FullClear)?.Id ?? 0;
+        var restoredClears = (await db.SiteImportVersions.AsNoTracking()
+            .Where(x => x.FK_WebsiteId == websiteId && x.Kind == SiteImportVersionKind.FullRestore && x.FK_SourceVersionId != null)
+            .Select(x => x.FK_SourceVersionId!.Value).ToListAsync(token)).ToHashSet();
+        var restorableAfter = DateTime.Now.AddDays(-Math.Max(1, fileOptions.Value.RecycleBinRetentionDays));
+        string? RestoreAt(long id) => id > lastFullClear ? id.ToString() : null;
         var counts = (await db.SiteImportChanges.AsNoTracking()
                 .Where(x => x.FK_WebsiteId == websiteId && Counted.Contains(x.EntityName))
                 .Select(x => new { x.FK_VersionId, x.EntityName, x.EntityId, x.IsCreated }).Distinct().ToListAsync(token))
@@ -92,7 +105,7 @@ public sealed class SiteImportHistory(CokerDbContext db, LoginUserData user, Sit
 
         var rows = new List<SiteImportHistoryRow>
         {
-            new(versions[0].HadImport ? "開始記錄前" : "第一次匯入前", null, null, 0, 0, versions[0].Id.ToString())
+            new(versions[0].HadImport ? "開始記錄前" : "第一次匯入前", null, null, 0, 0, RestoreAt(versions[0].Id))
         };
         var imports = 0;
         for (var index = 0; index < versions.Count; index++)
@@ -101,8 +114,11 @@ public sealed class SiteImportHistory(CokerDbContext db, LoginUserData user, Sit
             var label = version.Kind == SiteImportVersionKind.Import ? $"第 {++imports} 次匯入"
                 : version.Kind == SiteImportVersionKind.Restore && version.Note != null ? RestoreNote(version.Note) : version.Note ?? "還原";
             var count = counts.GetValueOrDefault(version.Id);
-            rows.Add(new(label, version.CreationTime, names.GetValueOrDefault(version.CreatorUserId), count.Created, count.Updated,
-                index + 1 < versions.Count ? versions[index + 1].Id.ToString() : null));
+            var isFull = FullKinds.Contains(version.Kind);
+            var fullRestoreId = version.Kind == SiteImportVersionKind.FullClear && !restoredClears.Contains(version.Id)
+                && version.CreationTime >= restorableAfter ? version.Id.ToString() : null;
+            rows.Add(new(label, version.CreationTime, names.GetValueOrDefault(version.CreatorUserId), isFull ? 0 : count.Created,
+                isFull ? 0 : count.Updated, index + 1 < versions.Count ? RestoreAt(versions[index + 1].Id) : null, isFull, fullRestoreId));
         }
         rows.Reverse();
         return rows;

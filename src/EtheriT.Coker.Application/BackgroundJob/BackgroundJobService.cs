@@ -44,6 +44,11 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 job => job.CleanupAuditLogs(),
                 Cron.Daily(4, 30),
                 new RecurringJobOptions { TimeZone = TimeZoneInfo.Local });
+            _recurringJobManager.AddOrUpdate<SiteDataClearBackgroundJob>(
+                "SiteFullClearBackupCleanup",
+                job => job.PurgeExpiredBackups(CancellationToken.None),
+                Cron.Daily(4, 45),
+                new RecurringJobOptions { TimeZone = TimeZoneInfo.Local });
             _recurringJobManager.AddOrUpdate<DatabaseRetentionWorking>(
                 "ExpiredTokenCleanup",
                 job => job.CleanupExpiredTokens(),

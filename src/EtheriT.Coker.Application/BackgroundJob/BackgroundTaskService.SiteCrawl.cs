@@ -10,12 +10,12 @@ public sealed partial class BackgroundTaskService
 {
     internal static string SiteCrawlKey(long websiteId) => $"site-crawl:{websiteId}";
 
+    // 網站爬蟲匯入與清除站台資料共用 ActiveKey，任一個在執行都算。
     internal async Task<bool> HasActiveSiteCrawlAsync(long websiteId, CancellationToken token)
     {
         await using var db = CreateDb();
         var key = SiteCrawlKey(websiteId);
-        return await db.BackgroundTasks.AnyAsync(x => x.FK_WebsiteId == websiteId && !x.IsDeleted
-            && x.Type == BackgroundTaskTypeEnum.SiteCrawl && x.ActiveKey == key, token);
+        return await db.BackgroundTasks.AnyAsync(x => x.FK_WebsiteId == websiteId && !x.IsDeleted && x.ActiveKey == key, token);
     }
 
     // resultJson：建立時先放的結果（偵測任務放 {"mode":"detect"}，畫面才分得出是哪一步）。
@@ -46,7 +46,7 @@ public sealed partial class BackgroundTaskService
         {
             await using var checkDb = CreateDb();
             if (await checkDb.BackgroundTasks.AnyAsync(x => !x.IsDeleted && x.ActiveKey == task.ActiveKey))
-                throw new BackgroundTaskConflictException("目前已有網站爬蟲匯入任務正在執行。");
+                throw new BackgroundTaskConflictException("目前已有網站爬蟲匯入或清除站台資料任務正在執行。");
             throw;
         }
     }

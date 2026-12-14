@@ -1,0 +1,70 @@
+<div id="SiteDataClearModal" class="modal fade" tabindex="-1" aria-labelledby="siteDataClearTitle" aria-hidden="true"
+     data-bs-backdrop="static">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg modal-fullscreen-sm-down">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="siteDataClearTitle">清除站台資料</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+            </div>
+            <div class="modal-body text-break">
+                <fieldset id="siteDataClearChoose">
+                    <legend class="fs-6 fw-semibold">要清除哪些資料？</legend>
+                    <div class="list-group">
+                        <label class="list-group-item d-flex gap-3 align-items-start" for="siteDataClearModeImport">
+                            <input class="form-check-input flex-shrink-0 mt-1" type="radio" name="siteDataClearMode" value="import"
+                                   id="siteDataClearModeImport" />
+                            <span>
+                                <span class="d-block fw-semibold">只清除網站爬蟲匯入的資料</span>
+                                <span class="d-block small text-body-secondary">匯入的選單、頁面、文章、商品與圖片，人工改過的可以逐筆選擇是否保留。</span>
+                                <span id="siteDataClearImportNote" class="d-block small text-danger d-none">這個網站沒有網站爬蟲匯入的資料。</span>
+                            </span>
+                        </label>
+                        <label class="list-group-item d-flex gap-3 align-items-start" for="siteDataClearModeFull">
+                            <input class="form-check-input flex-shrink-0 mt-1" type="radio" name="siteDataClearMode" value="full"
+                                   id="siteDataClearModeFull" />
+                            <span>
+                                <span class="d-block fw-semibold text-danger">清除全站所有資料</span>
+                                <span class="d-block small text-body-secondary">網站內容、商品、訂單、會員、商店設定、分析統計與圖片附件全部清除。權限與帳號不受影響，之後可以從「匯入紀錄」還原。</span>
+                            </span>
+                        </label>
+                    </div>
+                </fieldset>
+                <p id="siteDataClearLoading" class="mb-0 d-none" role="status">正在統計資料…</p>
+                <div id="siteDataClearPreview" class="d-none">
+                    <p id="siteDataClearSummary" class="fw-semibold"></p>
+                    <div id="siteDataClearGroups" class="row g-2 mb-3"></div>
+                    <p id="siteDataClearFiles"></p>
+                    <p id="siteDataClearNotice" class="small text-body-secondary"></p>
+                    <section id="siteDataClearAsk" class="d-none mb-3" aria-labelledby="siteDataClearAskTitle">
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                            <h3 id="siteDataClearAskTitle" class="fs-6 fw-bold mb-0 me-auto">清除後又建立了同名的資料</h3>
+                            <button type="button" id="siteDataClearAll" class="btn btn-outline-secondary btn-sm">全部救回舊的</button>
+                            <button type="button" id="siteDataClearNone" class="btn btn-outline-secondary btn-sm">全部保留現在的</button>
+                        </div>
+                        <p class="form-text mt-0">勾選的救回清除前的資料，現在的同名資料會刪除；沒勾的保留現在的資料，清除前的不救回。</p>
+                        <ul id="siteDataClearAskRows" class="list-group"></ul>
+                    </section>
+                    <div id="siteDataClearConfirm" class="d-none">
+                        <label for="siteDataClearName" class="form-label">
+                            請輸入站台名稱「<strong id="siteDataClearSiteName"></strong>」確認清除
+                        </label>
+                        <input id="siteDataClearName" type="text" class="form-control" autocomplete="off" maxlength="200" />
+                    </div>
+                </div>
+                <div id="siteDataClearProgress" class="d-none">
+                    <p id="siteDataClearProgressMessage" role="status"></p>
+                    <progress id="siteDataClearProgressBar" class="w-100" max="100" value="0"></progress>
+                    <p class="small text-body-secondary mt-2 mb-0">可以關閉這個視窗，伺服器會繼續處理；再按「清除站台資料」會接著顯示進度。</p>
+                </div>
+                <div id="siteDataClearDone" class="d-none">
+                    <p id="siteDataClearResult" class="mb-0"></p>
+                </div>
+                <p id="siteDataClearError" class="text-danger mt-2 mb-0" role="alert"></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" id="siteDataClearCancel" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="button" id="siteDataClearSubmit" class="btn btn-danger" disabled>下一步</button>
+            </div>
+        </div>
+    </div>
+</div>

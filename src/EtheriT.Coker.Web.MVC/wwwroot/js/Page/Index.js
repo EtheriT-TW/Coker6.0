@@ -1031,7 +1031,12 @@
                 SaveCss: css
             }).done(function (resutlt) {
                 if (resutlt.success) _dfr.resolve();
-                else co.sweet.error(resutlt.error);
+                else {
+                    co.sweet.error(resutlt.error);
+                    _dfr.reject(resutlt);
+                }
+            }).fail(function (error) {
+                _dfr.reject(error);
             });
             return _dfr.promise();
         },
@@ -1043,7 +1048,12 @@
                 SaveCss: css
             }).done(function (resutlt) {
                 if (resutlt.success) _dfr.resolve();
-                else co.sweet.error(resutlt.error);
+                else {
+                    co.sweet.error(resutlt.error);
+                    _dfr.reject(resutlt);
+                }
+            }).fail(function (error) {
+                _dfr.reject(error);
             });
             return _dfr.promise();
         },

@@ -149,6 +149,10 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
         public DbSet<ProvisioningMetricSample> ProvisioningMetricSamples { get; set; }
         public DbSet<ProvisioningSiteMetricSample> ProvisioningSiteMetricSamples { get; set; }
         public DbSet<SystemAnnouncement> SystemAnnouncements { get; set; }
+        public DbSet<SecurityInventoryRecord> SecurityInventories { get; set; }
+        public DbSet<SecurityScan> SecurityScans { get; set; }
+        public DbSet<SecurityFinding> SecurityFindings { get; set; }
+        public DbSet<SecuritySourceDocument> SecuritySourceDocuments { get; set; }
 
         public CokerDbContext(DbContextOptions<CokerDbContext> options) : base(options)
         {
@@ -173,6 +177,12 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
             }
 
             base.OnModelCreating(modelBuilder);
+            modelBuilder.Entity<SecurityInventoryRecord>().HasIndex(x => new { x.ServerId, x.CollectedAtUtc }).IsUnique();
+            modelBuilder.Entity<SecurityScan>().HasIndex(x => x.ActiveKey).IsUnique().HasFilter("[ActiveKey] IS NOT NULL");
+            modelBuilder.Entity<SecurityScan>().Property(x => x.Status).IsConcurrencyToken();
+            modelBuilder.Entity<SecurityFinding>().HasIndex(x => x.FindingKey).IsUnique();
+            modelBuilder.Entity<SecurityFinding>().Property(x => x.Revision).IsConcurrencyToken();
+            modelBuilder.Entity<SecuritySourceDocument>().HasKey(x => x.Id);
             modelBuilder.ApplyConfiguration(new AssistantChatConversationConfiguration());
             modelBuilder.ApplyConfiguration(new AssistantProductOperationConfiguration());
             modelBuilder.ApplyConfiguration(new AssistantProposalConfiguration());

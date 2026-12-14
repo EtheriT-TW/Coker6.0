@@ -614,6 +614,18 @@ namespace EtheriT.Coker.Web.MVC.Startup
             {
                 site.Jobs.Add(CreateDiagnosticsDefinition());
             }
+            if (await loginUserData.isSystemUser())
+            {
+                var diagnostics = site.Jobs.FirstOrDefault(x => x.PageName == "SystemDiagnostics");
+                if (diagnostics == null)
+                {
+                    diagnostics = CreateDiagnosticsDefinition();
+                    diagnostics.jobItemModels!.Clear();
+                    site.Jobs.Add(diagnostics);
+                }
+                diagnostics.jobItemModels!.Add(new JobMenu { PageName = "SecurityMonitoring", Title = "資安監控紀錄",
+                    Controller = "SecurityMonitoring", Action = "Index", Icon = "security", CanVisble = true });
+            }
             if (!await loginUserData.isSystemUser())
                 site.Jobs.Single(j => j.PageName == "AiManagement").jobItemModels!.RemoveAll(j => j.PageName == "AiUsage");
             site.PageTitleMap = BuildPageTitleMap(site.Jobs);
@@ -834,6 +846,16 @@ namespace EtheriT.Coker.Web.MVC.Startup
                         }
                     });
                     SetJobs(site.Jobs, jobs);
+                }
+            }
+            if (ThePermission.systemManager)
+            {
+                var diagnostics = site.Jobs.FirstOrDefault(x => x.PageName == "SystemDiagnostics");
+                var security = diagnostics?.jobItemModels?.FirstOrDefault(x => x.PageName == "SecurityMonitoring");
+                if (diagnostics != null && security != null)
+                {
+                    diagnostics.Enable = diagnostics.CanVisble = true;
+                    security.Enable = security.CanVisble = true;
                 }
             }
             ApplyAiManagementBoundaries(site.Jobs);

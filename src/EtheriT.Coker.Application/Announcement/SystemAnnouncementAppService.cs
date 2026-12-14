@@ -18,14 +18,16 @@ namespace EtheriT.Coker.Application.Announcement
 
         private readonly CokerDbContext db;
 
-        public SystemAnnouncementAppService(CokerDbContext db)
+        private readonly LoginUserData? user;
+        public SystemAnnouncementAppService(CokerDbContext db, LoginUserData? user = null)
         {
             this.db = db;
+            this.user = user;
         }
 
-        public Task<List<SystemAnnouncementSummaryDto>> GetSummaries(CancellationToken cancellationToken = default)
+        public async Task<List<SystemAnnouncementSummaryDto>> GetSummaries(CancellationToken cancellationToken = default)
         {
-            return Ordered()
+            return await (await Ordered())
                 .Take(SummaryLimit)
                 .Select(item => new SystemAnnouncementSummaryDto
                 {
@@ -41,11 +43,11 @@ namespace EtheriT.Coker.Application.Announcement
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(pageSize, 1);
 
-            var totalCount = await Visible().CountAsync(cancellationToken);
+            var totalCount = await (await Visible()).CountAsync(cancellationToken);
             var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
             var currentPage = Math.Clamp(page, 1, totalPages);
 
-            var items = await Ordered()
+            var items = await (await Ordered())
                 .Skip((currentPage - 1) * pageSize)
                 .Take(pageSize)
                 .Select(item => new SystemAnnouncementSummaryDto
@@ -65,9 +67,9 @@ namespace EtheriT.Coker.Application.Announcement
             };
         }
 
-        public Task<SystemAnnouncementDetailDto?> GetDetail(long id, CancellationToken cancellationToken = default)
+        public async Task<SystemAnnouncementDetailDto?> GetDetail(long id, CancellationToken cancellationToken = default)
         {
-            return Visible()
+            return await (await Visible())
                 .Where(item => item.Id == id)
                 .Select(item => new SystemAnnouncementDetailDto
                 {
@@ -80,16 +82,18 @@ namespace EtheriT.Coker.Application.Announcement
         }
 
         /// <summary>客戶後台看得到的公告：草稿只在 Platform 看得到，這裡只撈發佈的。</summary>
-        private IQueryable<SystemAnnouncement> Visible()
+        private async Task<IQueryable<SystemAnnouncement>> Visible()
         {
+            var systemUser = user != null && await user.isSystemUser();
             return db.SystemAnnouncements
                 .AsNoTracking()
-                .Where(item => !item.IsDeleted && item.Status == SystemAnnouncementStatusEnum.發佈);
+                .Where(item => !item.IsDeleted && item.Status == SystemAnnouncementStatusEnum.發佈
+                    && (!item.SystemAdministratorsOnly || systemUser));
         }
 
-        private IQueryable<SystemAnnouncement> Ordered()
+        private async Task<IQueryable<SystemAnnouncement>> Ordered()
         {
-            return Visible()
+            return (await Visible())
                 .OrderByDescending(item => item.PublishDate)
                 .ThenByDescending(item => item.Id);
         }

@@ -10,6 +10,7 @@ namespace EtheriT.Coker.Core.Models
     /// </summary>
     public class SystemAnnouncement : FullAuditedEntity
     {
+        public bool SystemAdministratorsOnly { get; set; }
         [StringLength(100)]
         public string Title { get; set; } = string.Empty;       // 標題
         public string Content { get; set; } = string.Empty;     // 富文字內容（已在 Platform 存檔時清理）

@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace EtheriT.Coker.Web.MVC.Controllers
 {
+    [Microsoft.AspNetCore.Authorization.Authorize]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public class AnnouncementController : Controller
     {
         private const int PageSize = 10;

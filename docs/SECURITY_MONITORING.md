@@ -1,0 +1,76 @@
+# 第一階段資安監控
+
+入口：MVC「系統檢測 → 資安監控紀錄」。授權沿用 `LoginUserData.isSystemUser()`，即有效的「系統維護」角色；一般站台管理者、只有平台 Administrator 的帳號都不因此取得權限。資料為全平台主機資訊，系統維護者切換站台仍查看同一批資料，不能由客戶網站功能授權擴大存取。
+
+## 本次行為
+
+- 沿用 Provisioning Worker 的 ServerId、驗證金鑰及 Platform 心跳，不增加 appsettings。
+- Worker 啟動及每小時讀取 OS 名稱／Build、共用 .NET Runtime 安裝目錄、.NET Framework 登錄資訊、IIS 應用程式根目錄與 Worker 根目錄的 runtimeconfig／deps 清單，以及可讀取的 dotnet、w3wp 和 Worker 程序載入 CLR 版本。不讀取連線密碼，不執行安裝命令、不安裝更新。
+- 已安裝、宣告使用、應用程式內含及實際載入的 Runtime 分別標示。應用程式宣告版本不等於 roll-forward 後實際版本；未運作、無權讀取或不在上述程序與目錄範圍的應用程式不能宣稱已完整盤點。未解析 npm／前端資產、任意第三方安裝程式及 SQL Server。
+- Platform 經既有 Agent 驗證保存主機盤點。相同內容只更新成功回報時間；改版新增歷程；失敗保留最後成功版本並記錄失敗。DB Server 尚未部署 Agent，因此列為本階段未納入，而非低風險或安全。
+- Hangfire 固定工作 `SecurityAdvisoryDaily`，UTC 18:00（台灣次日 02:00）執行；後台「立即檢查資安公告」使用同一套工作流程，不會強制刷新每台主機的盤點或安裝更新。
+- MSRC 索引列出的各期 CVRF 公告首次讀取後保存，之後依公告修訂時間重抓；每次仍以目前盤點重新比對。首次建立公告快取可能較久，工作最多執行 40 分鐘，已提交的來源與發現會保留，下次可重用；未完成須顯示失敗／部分完成，不能宣稱全歷史檢查完成。來源與套件查詢均處理分頁，目的地固定，拒絕任意轉址。
+- Microsoft Windows 依產品發行版、.NET 依已盤點的產品系列進行範圍比對；沒有核驗 KB、累積更新取代關係或所有漏洞成立條件，所以一律標示待確認修補狀態。NuGet 依部署 deps 清單中的套件名稱與版本向 OSV 查詢；只外送套件名稱及版本，不外送主機名稱、路徑或設定。
+- 中／高／重大風險的相關項目建立「僅系統管理者」系統公告；低風險及未知等級只留紀錄，未知不等於低風險。相同主機／漏洞／產品／公告修訂不重複通知；風險或修補內容修訂時新增公告，舊來源不覆蓋較新判定。此階段通知沿用系統公告，未新增 Email 寄送。
+- 未回報、超過 24 小時的版本、盤點失敗及離線主機不參與當次有效比對，檢查紀錄明示缺口。歷史漏洞不因這次未命中就自動標成已修補。
+- 分散式要求鎖、SQL 唯一 ActiveKey 工作槽與 Hangfire 執行鎖防止多 AP 同時派送／執行；發現修訂使用樂觀併發控制，公告與去重標記同次提交。工作異常中止留下的槽超過一小時後，下次要求會標記失敗再派送。Hangfire 主機未執行時，畫面仍只會顯示排隊中。
+- MVC 公告列表、總數、鈴鐺摘要、詳細內容及 Platform 公告讀取／修改均在後端篩選資安公告，一般功能公告保持原行為。公告回應禁止快取。既有公告已讀狀態仍沿用瀏覽器機制，沒有新增送達／已讀稽核保證。
+
+## 原始碼變更對照
+
+| 檔案（相對 src） | 修改原因與內容 |
+|---|---|
+| Application.Shared/Common/SecurityInventory.cs | 不帶執行環境相依的盤點契約；同一檔案連結到獨立 Worker，避免雙端格式漂移。 |
+| Core/Models/SecurityMonitoring.cs | 新增盤點歷程、工作紀錄、漏洞發現及公告來源快取 Entity。 |
+| Core/Models/SystemAnnouncement.cs | 新增預設 false 的 SystemAdministratorsOnly，既有一般公告保持公開給原授權對象。 |
+| EntityFrameworkCore/EntityFrameworkCore/CokerDbContext.cs | DbSet、主機盤點唯一索引、工作槽／漏洞唯一索引及併發控制。 |
+| EntityFrameworkCore/EntityFrameworkCore/SecurityInventoryRecorder.cs | 盤點驗證、指紋比對、失敗保留與歷程。 |
+| Provisioning.Worker/Monitoring/SecurityInventoryCollector.cs | 唯讀本機版本盤點，每小時快取；不擷取設定密碼或任意執行網頁指令。 |
+| Provisioning.Worker/Monitoring/MonitoringModels.cs、SystemMonitoringWorker.cs | 在既有監聽心跳附帶盤點。 |
+| Provisioning.Worker/PlatformProvisioningClient.cs、Program.cs、EtheriT.Coker.Provisioning.Worker.csproj | 傳送盤點、註冊 collector、連結契約來源。 |
+| Web.Platform/Models/Provisioning/ProvisioningDtos.cs、Controllers/Api/ProvisioningTasksController.cs | 經既有 Agent 驗證接收及保存盤點；舊 Agent 沒傳新欄位仍相容，但列為未盤點。 |
+| Web.MVC/Services/Security/SecurityAdvisories.cs | MSRC／OSV 格式轉換、產品範圍與風險門檻。 |
+| Web.MVC/Services/Security/SecurityMonitoringJob.cs | 集中來源查詢、工作派送、防重複、失敗紀錄及限制對象的系統公告。 |
+| Web.MVC/Services/Security/SecurityMonitoringPage.cs、Controllers/SecurityMonitoringController.cs、Views/SecurityMonitoring/*.cshtml | 管理者限定的紀錄、立即檢查、分頁及主機變更歷程；全部以 Razor 編碼顯示。 |
+| Application/Announcement/SystemAnnouncementAppService.cs、Web.MVC/Controllers/AnnouncementController.cs、Controllers/api/AnnouncementController.cs | 後台公告查詢統一篩選接收資格，禁止快取。 |
+| Web.Platform/Controllers/Api/AnnouncementsController.cs | 同步限制 Platform 公告列表、直接內容及編輯，不能繞過客戶後台限制。 |
+| Web.MVC/Startup/NavigationProvider.cs、Middleware/AuthenticationMiddleware.cs | 系統維護者的資安選單及立即檢查／歷程子路由權限映射。 |
+| Web.MVC/Startup/RecurringJobInitializationService.cs、Program.cs | 固定每日工作 ID、服務與 HTTP client 註冊。 |
+| Web.MVC/Diagnostics/BackofficeSandboxSecurityChecks.cs、BackofficeSandboxChecks.cs、backoffice-cases.json、EtheriT.Coker.Web.MVC.csproj | 隔離執行器、白名單、內部人工規格與來源證據打包；不代表已執行通過。 |
+
+Repository 根目錄 `.gitignore` 另加入本說明文件的精確例外，避免被既有 `docs/*.*` 規則忽略；`docs/BACKOFFICE_FUNCTION_TESTS.md` 同步登錄本次案例與尚未執行的範圍。
+
+表格中的專案名稱省略 `EtheriT.Coker.` 前綴。沒有更動 generated assets、套件版本、appsettings 或 Migration／Designer／ModelSnapshot。
+
+## Schema 與使用者操作
+
+先以目前來源產生、檢查並套用 Migration，再重新部署 Platform／MVC 與各 AP 的 Worker。以下命令在 Repository 根目錄執行；本次均未執行。
+
+建議名稱：`AddSecurityMonitoringPhaseOne`。
+
+```powershell
+dotnet ef migrations add AddSecurityMonitoringPhaseOne --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+dotnet ef database update AddSecurityMonitoringPhaseOne --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+```
+
+建立命令可能編譯、還原套件並產生 Migration／Designer／Snapshot；套用命令會修改 DB schema，並可能套用前置尚未套用的 Migration。預期新增四張資安資料表、索引與公告限制欄位，既有公告為 false。請檢查產物是否夾帶其他尚未套用的來源變更及連線目標，再決定套用。初次來源快取與盤點會增加 DB 空間，目前沒有自動清除歷史資料。耗時依編譯、套件、既有資料及資料庫環境，無法事先確定。
+
+編譯驗證亦由使用者操作，可於 Visual Studio 編譯三個專案，或執行：
+
+```powershell
+dotnet build src/EtheriT.Coker.Provisioning.Worker/EtheriT.Coker.Provisioning.Worker.csproj
+dotnet build src/EtheriT.Coker.Web.Platform/EtheriT.Coker.Web.Platform.csproj
+dotnet build src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj
+```
+
+這些命令可能還原相依並寫入 bin／obj，可能超過 30 秒；時間依環境而定。本次沒有 JavaScript 來源變更，不需要 create-bundles。
+
+## 驗證與限制
+
+已做：來源／直接引用／Git diff 靜態檢查，以及 JSON 與 XML 結構檢查。未執行 build、test、隔離執行器、Migration、外部漏洞查詢實測、瀏覽器、SQL 寫入、部署或 IIS 操作。
+
+新增 `SecurityMonitoring.Index.contracts` 綁定 `sandbox/security-monitoring`：獨立 InMemory + 無網路 HttpMessageHandler，斷言盤點首次／重複／變更／失敗保留、雙主機、MSRC 巢狀產品與已知不受影響排除、OSV 精確版本、中風險門檻、公告去重及重大修訂、舊資料不覆蓋新版、HTML 編碼、公告數量與直接內容隔離、一般管理者的各端點拒絕、選單與工作索引，以及正式掃描流程的來源成功／失敗與工作結束狀態。未執行，不代表 SQL 分散式鎖或真實 Worker 已通過。
+
+人工規格 `SecurityMonitoring.Index.browser` 不列入自動通過數。需在隔離環境驗收兩 AP 同時派送、工作中止／服務重啟、每日台灣 02:00、真實來源格式／分頁／限流、Worker 版本讀取權限、改版歷程、一般及平台帳號無資安資訊、撤權與缺防偽拒絕，以及一般公告保持可用。DB Server 與 Windows 修補安裝留至第二階段。
+
+來源契約：[Microsoft MSRC CVRF API](https://github.com/microsoft/MSRC-Microsoft-Security-Updates-API/blob/main/docs/swagger.json)、[OSV 版本查詢](https://google.github.io/osv.dev/post-v1-query/)。來源公布的受影響範圍仍需配合環境條件核對。

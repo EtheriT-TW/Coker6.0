@@ -1,0 +1,18 @@
+@using System.Text.Json
+@using EtheriT.Coker.Application.Shared.Common
+@model List<EtheriT.Coker.Core.Models.SecurityInventoryRecord>
+<div class="container-fluid py-4">
+    <h1>主機版本變更歷程</h1>
+    <p>時間以台灣時間（UTC+8）顯示。</p>
+    <a asp-action="Index">返回資安監控紀錄</a>
+    @foreach (var row in Model)
+    {
+        var snapshot = JsonSerializer.Deserialize<SecurityInventory>(row.SnapshotJson);
+        <details class="card my-3 p-3">
+            <summary>@row.ServerId — @row.CollectedAtUtc.AddHours(8).ToString("yyyy/MM/dd HH:mm:ss")</summary>
+            <p>@snapshot?.OsName ／ @snapshot?.OsBuild</p>
+            @if (snapshot != null) { <ul>@foreach (var product in snapshot.Products) { <li>@product.Name：@product.Version</li> }</ul> }
+        </details>
+    }
+    <p>顯示最近 100 次版本變更；未變更的定期回報不重複新增版本。</p>
+</div>

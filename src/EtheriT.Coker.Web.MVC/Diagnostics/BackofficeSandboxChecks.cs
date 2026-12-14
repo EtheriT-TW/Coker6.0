@@ -28,6 +28,7 @@ public static partial class BackofficeSandboxChecks
     {
         ["sandbox/diagnostics-history"] = "SystemDiagnostics.Backoffice",
         ["sandbox/search-indexing"] = "SystemManagement.SEO",
+        ["sandbox/security-monitoring"] = "SecurityMonitoring.Index",
         ["sandbox/article-indexing"] = "ContentManagement.Article",
         ["sandbox/product-indexing"] = "ProductManagement.ProductList",
         ["sandbox/ai-settings"] = "SystemManagement.AiSettings",
@@ -77,6 +78,7 @@ public static partial class BackofficeSandboxChecks
         , ["sandbox/directory-all-content"] = "Page.Index"
         , ["sandbox/website-code-redirect"] = "Page.Index"
         , ["sandbox/menu-content-cache"] = "Page.Index"
+        , ["sandbox/menu-inline-images"] = "Page.Index"
         , ["sandbox/article-crud"] = "ContentManagement.Article"
         , ["sandbox/article-inline-images"] = "ContentManagement.Article"
         , ["sandbox/article-image-cleanup"] = "ContentManagement.Article"
@@ -129,6 +131,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/linepay-v4": await LinePayV4Contracts(sandbox); break;
             case "sandbox/company-address": CompanyAddressContracts(mapper); break;
             case "sandbox/search-indexing": await SearchIndexing(sandbox); break;
+            case "sandbox/security-monitoring": await SecurityMonitoringContracts(sandbox); break;
             case "sandbox/article-indexing": await ArticleIndexing(sandbox); break;
             case "sandbox/product-indexing": await ProductIndexing(sandbox); break;
             case "sandbox/ai-settings": await AiSettingsIsolation(sandbox); break;
@@ -177,6 +180,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/directory-all-content": await DirectoryAllContents(sandbox); break;
             case "sandbox/website-code-redirect": await WebsiteCodeRedirect(sandbox); break;
             case "sandbox/menu-content-cache": await MenuPublishedContentCache(sandbox); break;
+            case "sandbox/menu-inline-images": await MenuInlineImages(sandbox); break;
             case "sandbox/article-crud": await ArticleCrud(sandbox); break;
             case "sandbox/article-inline-images": await ArticleInlineImages(sandbox); break;
             case "sandbox/article-image-cleanup": await ArticleImageCleanup(sandbox); break;

@@ -23,6 +23,9 @@ public sealed class RecurringJobInitializationService(
                 scope.ServiceProvider.GetRequiredService<IRecurringJobManager>().AddOrUpdate<AssistantGapVerification>(
                     "AssistantGapVerification", job => job.Scan(), Cron.Minutely(), new RecurringJobOptions { TimeZone = TimeZoneInfo.Local });
                 var recurring = scope.ServiceProvider.GetRequiredService<IRecurringJobManager>();
+                recurring.AddOrUpdate<EtheriT.Coker.Web.MVC.Services.Security.SecurityMonitoringJob>("SecurityAdvisoryDaily",
+                    job => job.ScheduledAsync(CancellationToken.None), Cron.Daily(18),
+                    new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
                 recurring.AddOrUpdate<AiQuotaJob>("WebsiteAiQuotaRecovery", job => job.RecoverAsync(CancellationToken.None), Cron.Hourly());
                 recurring.AddOrUpdate<AiQuotaJob>("WebsiteAiQuotaMail", job => job.DispatchAsync(CancellationToken.None), Cron.Minutely());
                 recurring.AddOrUpdate<AiQuotaJob>("WebsiteAiQuotaEstimateRetry", job => job.RetryEstimatesAsync(CancellationToken.None), Cron.Hourly());

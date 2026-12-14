@@ -75,7 +75,8 @@ public sealed class PlatformProvisioningClient
                 metrics.MemoryUsagePercent,
                 metrics.Disks,
                 metrics.ApplicationPools,
-                metrics.TlsSnapshot),
+                metrics.TlsSnapshot,
+                metrics.SecurityInventory),
             cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
     }

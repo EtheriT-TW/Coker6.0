@@ -14,14 +14,16 @@ namespace EtheriT.Coker.Web.Platform.Controllers.Api;
 [ApiController]
 [Route("api/announcements")]
 [Authorize(Policy = BackofficeAuthorizationPolicies.PlatformDataManagement)]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class AnnouncementsController(CokerDbContext db, PlatformAuditor auditor) : ControllerBase
 {
     [HttpGet]
-    public Task<List<AnnouncementListItemDto>> GetList()
+    public async Task<List<AnnouncementListItemDto>> GetList()
     {
-        return db.SystemAnnouncements
+        var systemUser = await IsSystemUserAsync();
+        return await db.SystemAnnouncements
             .AsNoTracking()
-            .Where(item => !item.IsDeleted)
+            .Where(item => !item.IsDeleted && (!item.SystemAdministratorsOnly || systemUser))
             .OrderByDescending(item => item.PublishDate)
             .ThenByDescending(item => item.Id)
             .Select(item => new AnnouncementListItemDto(
@@ -37,9 +39,10 @@ public sealed class AnnouncementsController(CokerDbContext db, PlatformAuditor a
     [HttpGet("{id:long}")]
     public async Task<ActionResult<AnnouncementDetailDto>> GetDetail(long id)
     {
+        var systemUser = await IsSystemUserAsync();
         var detail = await db.SystemAnnouncements
             .AsNoTracking()
-            .Where(item => item.Id == id && !item.IsDeleted)
+            .Where(item => item.Id == id && !item.IsDeleted && (!item.SystemAdministratorsOnly || systemUser))
             .Select(item => new AnnouncementDetailDto(item.Id, item.Title, item.Content, item.PublishDate, item.Status, item.UseHtmlSource))
             .FirstOrDefaultAsync(HttpContext.RequestAborted);
 
@@ -71,6 +74,7 @@ public sealed class AnnouncementsController(CokerDbContext db, PlatformAuditor a
             .FirstOrDefaultAsync(item => item.Id == id && !item.IsDeleted, HttpContext.RequestAborted);
         if (announcement is null)
             return NotFound();
+        if (announcement.SystemAdministratorsOnly && !await IsSystemUserAsync()) return Forbid();
 
         var content = ValidateContent(request);
         if (!ModelState.IsValid)
@@ -103,4 +107,13 @@ public sealed class AnnouncementsController(CokerDbContext db, PlatformAuditor a
     private static AnnouncementDetailDto ToDetail(SystemAnnouncement announcement) =>
         new(announcement.Id, announcement.Title, announcement.Content, announcement.PublishDate, announcement.Status,
             announcement.UseHtmlSource);
+
+    private async Task<bool> IsSystemUserAsync()
+    {
+        var userId = await auditor.GetCurrentUserIdAsync(HttpContext.RequestAborted);
+        return await db.MappingUserAndRoles.AnyAsync(x => x.UserId == userId && !x.IsDeleted
+            && x.Role != null && !x.Role.IsDeleted
+            && x.Role.Type == EtheriT.Coker.Application.Shared.Dto.enumType.RoleTypeEnum.系統維護,
+            HttpContext.RequestAborted);
+    }
 }

@@ -1,6 +1,44 @@
 {
   "pages": [
     {
+      "id": "SecurityMonitoring.Index",
+      "module": "系統檢測",
+      "controller": "SecurityMonitoring",
+      "action": "Index",
+      "title": "資安監控紀錄",
+      "sources": [
+        "Controllers/SecurityMonitoringController.cs",
+        "Services/Security/SecurityMonitoringJob.cs",
+        "Services/Security/SecurityAdvisories.cs",
+        "Views/SecurityMonitoring/Index.cshtml",
+        "Views/SecurityMonitoring/InventoryHistory.cshtml",
+        "../EtheriT.Coker.Provisioning.Worker/Monitoring/SecurityInventoryCollector.cs",
+        "../EtheriT.Coker.Web.Platform/Controllers/Api/ProvisioningTasksController.cs",
+        "../EtheriT.Coker.Web.Platform/Controllers/Api/AnnouncementsController.cs",
+        "../EtheriT.Coker.Application/Announcement/SystemAnnouncementAppService.cs",
+        "../EtheriT.Coker.EntityFrameworkCore/EntityFrameworkCore/SecurityInventoryRecorder.cs",
+        "Middleware/AuthenticationMiddleware.cs",
+        "Startup/NavigationProvider.cs"
+      ],
+      "cases": [
+        {
+          "id": "SecurityMonitoring.Index.contracts",
+          "title": "資安公告篩選、版本盤點與管理者權限",
+          "mode": "isolated",
+          "executor": "sandbox/security-monitoring",
+          "steps": "使用獨立 InMemory 資料庫及固定 JSON，呼叫正式盤點儲存、公告解析、漏洞儲存、公告查詢與 Controller。驗證雙主機、未變更與版本變更、盤點失敗保留資料；MSRC 產品範圍及已知不受影響、OSV 套件版本、中高重大門檻、重複公告、升級再通知、舊公告不覆蓋新版、HTML 編碼、系統管理者及一般站台管理者切換、公告列表總數與直接內容、檢查與歷程拒絕、選單隱藏及唯一工作槽索引與併發屬性。再以不連外 HTTP handler 執行正式掃描工作，斷言來源成功完成、來源失敗為部分完成、完成時間及工作槽釋放。",
+          "expected": "只寫隔離記憶體；不連外、不寄信、不呼叫真正排程或主機更新。中風險以上相關公告只供系統維護角色讀取，低風險保存但不通知，重試不重複公告。盤點失敗不覆蓋最後成功版本。記憶體斷言不代表 SQL 分散式鎖、Worker、HTTP 防偽或瀏覽器已驗證。"
+        },
+        {
+          "id": "SecurityMonitoring.Index.browser",
+          "title": "主機回報、每日與立即檢查、公告及版本歷程驗收",
+          "mode": "review",
+          "steps": "環境：隔離 SQL 與兩台測試 AP，已套用經檢查的 Migration，Worker／Platform／MVC 同步部署；只能讀取測試主機版本，不安裝更新。確認啟動與每小時回報沿用 ServerId，安裝與載入／宣告版本分開；同版不增加歷程，改版新增歷程，收集失敗或離線不顯示安全。兩台 AP 同時按立即檢查及每日排程僅共用一個工作；重啟或關閉工作執行器後檢查排隊、逾時及恢復。查看開始／結束、觸發方式、來源錯誤、部分完成、分頁及版本歷程。以已授權測試來源比對中高重大、低與未知等級、新版公告、已更新套件及無回報 DB Server。系統管理者跨站查看同一中央資安紀錄；一般管理者及只有平台角色者不得讀取內容、計數、直接頁面或執行 POST。缺防偽 POST 應拒絕，重複點擊不重複工作；一般系統公告仍可見，資安公告在 MVC 與 Platform 均受限，撤權後立即失去存取。核對手機表格、長標題編碼及外連。",
+          "expected": "僅系統維護角色有資安入口及公告。每日台灣 02:00；立即檢查不安裝修補。無資料、過期、未知風險、來源失敗或未納管 DB Server 均不呈現通過。重複及失敗重試不重複公告；重大修訂重新公告；所有權限均後端檢查。未執行人工規格不列自動通過數。"
+        }
+      ]
+    },
+    {
       "id": "AiManagement.Knowledge",
       "module": "AI 管理",
       "controller": "AiManagement",
@@ -1302,7 +1340,10 @@
         "Diagnostics/BackofficeSandboxContentChecks.cs",
         "Diagnostics/BackofficeSandboxSearchChecks.cs",
         "Diagnostics/BackofficeSandboxSiteCrawlChecks.cs",
-        "Diagnostics/BackofficeSandboxChecks.cs"
+        "Diagnostics/BackofficeSandboxChecks.cs",
+        "../EtheriT.Coker.Application/WebMenu/WebMenuApplication.cs",
+        "../EtheriT.Coker.Application/FileUpload/InlineImageSources.cs",
+        "Diagnostics/BackofficeSandboxInlineImageChecks.cs"
       ],
       "cases": [
         {
@@ -1477,6 +1518,28 @@
           "steps": "拖曳測試選單到其他層級，重新整理頁面。",
           "expected": "父子關係與順序保持，不產生循環。",
           "mode": "isolated"
+        },
+        {
+          "id": "Page.Index.inline-images",
+          "title": "頁面內嵌圖片儲存與發布",
+          "steps": "環境：獨立 InMemory 資料庫與暫存上傳目錄。呼叫實際選單服務，儲存兩張相同 Base64 圖片及一般網址，重開、重試及發布；比對草稿與正式內容、樣式、實體檔、檔案引用及圖檔數。分別儲存及發布無效 Base64、blob、異站、已刪除與不存在選單。",
+          "expected": "草稿與發布均轉為本站上傳網址，同圖重試不增檔；一般網址、文字及樣式保留，存草稿不改正式內容，發布轉為前台路徑。失敗不得繼續發布、改草稿／正式內容或新增圖片；異站資料不變。此為記憶體／暫存檔斷言，尚未執行，不代表 SQL 或瀏覽器通過。",
+          "mode": "isolated",
+          "executor": "sandbox/menu-inline-images"
+        },
+        {
+          "id": "Page.Index.canvas-inline-images-browser",
+          "title": "頁面匯入圖片與錯誤提示",
+          "steps": "環境：已編譯並更新前端資產的隔離測試站，具編輯與唯讀／無目標選單權限帳號。由匯入原始碼貼入 Base64 圖片，分別儲存草稿及發布後重開畫布，檢查 src 與前台；重試並核對檔案數。測試無效編碼、格式與大小超限、blob、HTTP 失敗、撤權、跨站及父層功能停用。",
+          "expected": "匯入時仍可保留 data URI；成功儲存後重開畫布，圖片改為上傳網址且文案／樣式完整，發布前台可讀取。當前畫布不強制重載。服務拒絕或 HTTP 失敗時結束等待，保留編輯內容並可修正重試；無權／跨站不能存圖或改內容。未綁 executor，僅內部人工規格，尚未執行。",
+          "mode": "external"
+        },
+        {
+          "id": "Page.Index.custom-layout-browser",
+          "title": "客製首頁、頁尾與主選單版面",
+          "steps": "環境：隔離測試站與對應客製版型，完整取代舊版全站 CSS 並重新匯入頁尾。以桌面、992px 上下及手機開啟首頁與一般內頁。展開主選單、切換同層項目、點擊可導覽連結與手機第三層選單，核對頁尾背景與內容寬度及水平捲動。",
+          "expected": "首頁元件樣式不影響系統選單；桌面第二層頂端對齊，系統指定 d-lg-none 的第三層保持隱藏，手機可使用；選單連結與收合保留。頁尾背景滿版，內容維持最多 1320px 並於窄版縮排，不產生水平溢出，內頁頁尾可回首頁區塊。客製檔案人工驗收，無 executor、尚未執行。",
+          "mode": "external"
         },
         {
           "id": "Page.Index.canvas",
@@ -4983,7 +5046,9 @@
       "title": "後台歡迎頁",
       "sources": [
         "Controllers/WelcomeController.cs",
-        "Views/Welcome/Index.cshtml"
+        "Views/Welcome/Index.cshtml",
+        "Program.cs",
+        "Properties/launchSettings.json"
       ],
       "cases": [
         {
@@ -4999,11 +5064,28 @@
           "steps": "在另一分頁切換測試站，再於舊分頁嘗試查詢或儲存。",
           "expected": "舊分頁被阻擋或提示重新整理，不寫入錯誤站台。",
           "mode": "isolated"
+        },
+        {
+          "id": "Welcome.Index.local-development-assets",
+          "title": "本機開發工具腳本載入",
+          "steps": "環境：Visual Studio 已開啟 Hot Reload、SDK 已產生 HotReload 腳本及 staticwebassets.development.json。先用 EtheriT.Coker.Web.MVC.Local 啟動，開歡迎頁及公告頁，在 Network 核對 /_framework/Microsoft.NET.Sdk.BlazorWeb.HotReload.BrowserTools.Config.js 的回應，再以 Development 設定啟動核對。確認一般靜態檔、登入及站台切換保護維持；程式僅對 Local 額外呼叫 UseStaticWebAssets，不在 Production 啟用開發資產。",
+          "expected": "SDK 已登錄且存在的腳本可回傳 JavaScript，不再 404 或導向登入頁；不靠 create-bundles 或複製 generated files 修補。Browser Link 的 unload 政策警告另外判讀，不因此鬆綁網站安全原則。此項依賴 Visual Studio 啟動環境，為內部人工驗收，未執行、不列自動通過數。",
+          "mode": "review"
         }
       ]
     }
   ],
   "exclusions": [
+    {
+      "controller": "SecurityMonitoring",
+      "action": "Check",
+      "reason": "資安監控的防偽 POST 派送操作，權限、重複派送及失敗情境由 SecurityMonitoring.Index 規格維護；不是獨立頁面。"
+    },
+    {
+      "controller": "SecurityMonitoring",
+      "action": "InventoryHistory",
+      "reason": "資安監控內的主機版本歷程子頁，資料及權限驗收納入 SecurityMonitoring.Index，不是可獨立授權的業務入口。"
+    },
     {
       "controller": "SystemDiagnostics",
       "action": "RunFunctions",

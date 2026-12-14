@@ -6,7 +6,8 @@ public sealed class SystemMonitoringWorker(
     PlatformProvisioningClient client,
     WindowsSystemMetricsCollector metricsCollector,
     IisMetricsCollector iisMetricsCollector,
-    TlsCertificateCollector tlsCollector) : BackgroundService
+    TlsCertificateCollector tlsCollector,
+    SecurityInventoryCollector securityCollector) : BackgroundService
 {
     private static readonly string AgentVersion =
         typeof(SystemMonitoringWorker).Assembly.GetName().Version?.ToString() ?? "unknown";
@@ -27,7 +28,8 @@ public sealed class SystemMonitoringWorker(
                     logger.LogWarning(ex, "Unable to collect IIS metrics for {ServerId}", options.ServerId);
                 }
                 var tlsSnapshot = tlsCollector.CurrentSnapshot;
-                var metrics = metricsCollector.Collect(applicationPools) with { TlsSnapshot = tlsSnapshot };
+                var metrics = metricsCollector.Collect(applicationPools) with { TlsSnapshot = tlsSnapshot,
+                    SecurityInventory = securityCollector.Collect() };
                 await client.SendHeartbeatAsync(metrics, AgentVersion, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

@@ -437,6 +437,8 @@ public sealed class ProvisioningAgentTasksController(
             state.TlsSnapshotJson = JsonSerializer.Serialize(request.TlsSnapshot);
         var now = DateTime.UtcNow;
         state.LastSeenAtUtc = now;
+        if (request.SecurityInventory is not null)
+            await SecurityInventoryRecorder.RecordAsync(db, serverId, request.SecurityInventory, HttpContext.RequestAborted);
 
         var sampleSeconds = Math.Max(30, configuration.GetValue("Provisioning:HistorySampleSeconds", 60));
         var lastSampleAt = await db.ProvisioningMetricSamples

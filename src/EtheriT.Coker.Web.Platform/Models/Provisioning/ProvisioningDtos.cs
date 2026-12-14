@@ -78,7 +78,8 @@ public sealed record ProvisioningAgentHeartbeatRequest(
     double? MemoryUsagePercent,
     IReadOnlyList<ProvisioningDiskMetricDto>? Disks,
     IReadOnlyList<ProvisioningAppPoolMetricDto>? ApplicationPools,
-    TlsSnapshotDto? TlsSnapshot = null);
+    TlsSnapshotDto? TlsSnapshot = null,
+    EtheriT.Coker.Application.Shared.Common.SecurityInventory? SecurityInventory = null);
 
 public sealed record TlsSnapshotDto(DateTime? CollectedAtUtc, IReadOnlyList<TlsCertificateDto> Certificates, string? Error,
     IReadOnlyList<TlsWebsiteDto>? Websites = null, TlsCentralStoreDto? CentralStore = null, TlsWacsLogsDto? WacsLogs = null,

@@ -8,6 +8,7 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
     [Route("api/[controller]/[action]")]
     [ApiController]
     [Authorize]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public class AnnouncementController : Controller
     {
         private readonly ISystemAnnouncementAppService announcementAppService;

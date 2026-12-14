@@ -10,6 +10,7 @@ builder.Services.AddSingleton(workerOptions);
 builder.Services.AddSingleton<PlatformProvisioningClient>();
 builder.Services.AddSingleton<ProcessRunner>();
 builder.Services.AddSingleton<WindowsSystemMetricsCollector>();
+builder.Services.AddSingleton<SecurityInventoryCollector>();
 builder.Services.AddSingleton<IisMetricsCollector>();
 builder.Services.AddSingleton<TlsCertificateCollector>();
 builder.Services.AddSingleton<IProvisioningTaskHandler, IisTaskHandler>();

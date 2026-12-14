@@ -109,6 +109,12 @@ using System.Net;
 using IODirectory = System.IO.Directory;
 
 var builder = WebApplication.CreateBuilder(args);
+// Local is a development launch profile, but only Development loads this manifest automatically.
+// The SDK's Hot Reload scripts live under obj, not wwwroot or the frontend bundles.
+if (builder.Environment.IsEnvironment("Local"))
+{
+    builder.WebHost.UseStaticWebAssets();
+}
 var provider = builder.Services.BuildServiceProvider();
 var configuration = provider.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>();
 
@@ -183,6 +189,10 @@ builder.Services.AddScoped<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<IWebsiteApplication, WebsiteApplication>();
 builder.Services.AddScoped<IMarqueeAppService, MarqueeAppService>();
 builder.Services.AddScoped<ISystemAnnouncementAppService, SystemAnnouncementAppService>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Security.SecurityMonitoringJob>();
+builder.Services.AddHttpClient(EtheriT.Coker.Web.MVC.Services.Security.SecurityMonitoringJob.ClientName,
+    client => client.Timeout = TimeSpan.FromSeconds(90))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<IOrderAppService, OrderAppService>();
 builder.Services.AddScoped<IPaymentAvailabilityService, PaymentAvailabilityService>();
 builder.Services.AddScoped<IRecipientsAppService, RecipientsAppService>();

@@ -1,3 +1,25 @@
+## 2026-12-14 選單畫布內嵌圖片轉存與客製版型回歸
+
+WebMenuApplication.SaveContenInternal 在確認本站、未刪除選單、登入者與 CanEditMenuAsync 後，沿用 NormalizeInlineImageSourcesAsync 轉存 HTML src 中的內嵌圖片，並使用既有檔案引用寫入器。importConten 僅在草稿成功後，以轉換後的 dto 建立正式內容；草稿失敗立即停止，不發布原始 data URI。修正修改人與時間於 SaveChangesAsync 之前設定。沿用原圖格式、大小、去重與暫存來源拒絕限制，不處理 CSS 背景與 blob 上傳。
+
+新增 Page.Index.inline-images → sandbox/menu-inline-images，於既有獨立 InMemory 與暫存上傳根目錄實作實際選單儲存、重開、去重、發布、實體檔與草稿／正式引用、無效資料及跨站／刪除／不存在選單拒絕斷言；未執行，不宣稱 SQL 或瀏覽器通過。新增 canvas-inline-images-browser 內部人工規格，涵蓋匯入與重開、權限撤銷、HTTP／無效圖片失敗及等待狀態；Page/Index.js 的儲存與發布回呼在服務或 HTTP 失敗時 reject，不保留永久等待。
+
+新增 custom-layout-browser 內部人工規格，記錄本次獨立客製 HTML／CSS 檔的頁尾背景滿版、1320px 內容、選單 CSS 限定範圍與手機第三層操作；未修改共用網站頁首／頁尾原始碼。人工規格均不綁 executor、不計入自動通過數。保留其他既有案例 ID。
+
+本次僅靜態閱讀、JSON／案例 ID／executor 與來源差異檢查；未執行 build、test、bundle、Migration、資料庫或正式站操作。請使用者於 Visual Studio 編譯 MVC（會連同相依專案處理，可能還原套件及寫入 bin/obj，耗時依環境），並在 src/EtheriT.Coker.Web.MVC 手動執行 npm run create-bundles。已確認 package.json 的 precreate-bundles 先檢查授權，主流程 yarn && gulp buildDev，可能下載相依、變更 lock、產生大量檔案並啟動監看，可能耗時較長。客製 HTML／CSS 本身直接貼到後台，不需 bundle；上述 bundle 是套用畫布失敗回呼的來源修改。
+
+## Local 開發工具靜態資產 404 修正
+
+確認 SDK 已產生 HotReload/BrowserTools.Config.js 並登錄於 staticwebassets.development.json，但 Local 啟動設定未啟用開發資產載入。Program.cs 僅在 IsEnvironment("Local") 呼叫 UseStaticWebAssets，保留既有 Development 預設及其他環境行為；不關閉 Hot Reload，不複製 SDK 產物，不變更登入權限或 unload 政策。新增 Welcome.Index.local-development-assets 內部人工驗收，核對 Local／Development 的 SDK JS 回應、一般靜態檔、登入／站台保護及 Production 不啟用開發資產。無 executor、不列自動通過數；僅來源／既有產物清單／JSON／diff 靜態檢查，未編譯、啟動 Visual Studio、測試或執行 bundle。
+
+## 2026-12-14 第一階段資安監控
+
+新增系統維護角色限定的 SecurityMonitoring.Index，沿用伺服器監聽與系統公告。新增 contracts → sandbox/security-monitoring，使用獨立 InMemory 與不連外 HTTP handler，實際呼叫盤點儲存、MSRC／OSV 解析、發現與公告儲存、公告查詢、Controller 與完整掃描工作；斷言雙主機／版本變更／同版不重複／盤點失敗保留、產品版本匹配、已知不受影響、風險門檻、公告重複及重大修訂、舊來源不覆蓋新版、HTML 編碼、一般角色與平台角色不因此取得資安內容、公告總數及直接內容、各操作拒絕與資料庫防重複模型，以及來源失敗不得顯示成功。
+
+browser 人工規格涵蓋兩 AP 同時要求與排程、Worker 盤點權限／啟動與定期回報、改版歷程、佇列與服務中止、HTTP 防偽、撤權、MVC 與 Platform 公告存取、來源格式／分頁／失敗與 RWD；不綁 executor、不列自動通過數。Check 與 InventoryHistory 為同功能操作與子頁，其驗收納入 Index 並明確記錄入口歸屬。
+
+此功能為全平台系統維護工作，不依客戶網站方案放寬權限；一般站台管理者及只有平台管理者角色者不能讀取。DB Server、KB 適用性驗證及修補安裝不在本階段。通知僅沿用系統公告，沒有新增寄信。完整檔案對照、限制、Migration／編譯指令及操作影響見 [SECURITY_MONITORING.md](SECURITY_MONITORING.md)。本次只做靜態／JSON／XML／diff 檢查，未執行 build、test、隔離案例、bundle、Migration、SQL 寫入、外部來源實測、部署或瀏覽器驗收。新增案例仍為尚未檢測。
+
 ## 2026-12-11 無 API Key 的 AI 額度停用與恢復檢測
 
 沿用 `sandbox/ai-usage`，以隔離 HTTP handler 模擬 OpenAI 限速、餘額耗盡、探測仍不足及補足後成功。經正式 `AiClient` 驗證停用、停用時零外送及錯誤金鑰遮蔽，再執行 Hangfire 註冊的 `AiQuotaJob.RecoverAsync` 工作方法驗證復原、失效估算及生成。斷言恢復後下一輪略過已開放站台，並保留批次續跑檢查。隔離執行範圍為記憶體及模擬排程。

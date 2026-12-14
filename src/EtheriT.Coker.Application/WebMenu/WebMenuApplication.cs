@@ -981,11 +981,14 @@ namespace EtheriT.Coker.Application
             ResponseMessageDto response = new ResponseMessageDto();
             try
             {
-                dto.SaveHtml = HttpUtility.HtmlEncode(dto.SaveHtml);
-                MenuContenDto importDto = mapper.Map<MenuContenDto>(dto);
                 var s = await SaveContenInternal(dto, writeAuditLog: false);
+                if (!s.Success) return s;
+                // Publish the normalized draft, not the original inline image data.
+                MenuContenDto importDto = mapper.Map<MenuContenDto>(dto);
                 var user = await loginUserData.GetUser();
-                var menu = await db.WebMenus.FirstOrDefaultAsync(e => e.Id == dto.Id);
+                var websiteId = await loginUserData.GetWebsiteId();
+                var menu = await db.WebMenus.FirstOrDefaultAsync(e => e.Id == dto.Id
+                    && e.FK_WebsiteId == websiteId && !e.IsDeleted);
                 if (menu != null)
                 {
                     var previouslyHadContent = CustomDtoMapper.HasContent(menu);
@@ -1112,11 +1115,20 @@ namespace EtheriT.Coker.Application
             ResponseMessageDto response = new ResponseMessageDto();
             try
             {
-                dto.SaveHtml = HttpUtility.HtmlEncode(dto.SaveHtml);
                 var user = await loginUserData.GetUser();
-                var menu = await db.WebMenus.FirstOrDefaultAsync(e => e.Id == dto.Id);
+                var websiteId = await loginUserData.GetWebsiteId();
+                var menu = await db.WebMenus.FirstOrDefaultAsync(e => e.Id == dto.Id
+                    && e.FK_WebsiteId == websiteId && !e.IsDeleted);
+                if (menu == null) throw new Exception("資料不存在");
+                if (user == null || user.Id == 0 || !await CanEditMenuAsync(websiteId, menu.Id))
+                    throw new Exception("您目前不能儲存此選單的修改。");
+                var normalizedHtml = await fileUploadAppService.NormalizeInlineImageSourcesAsync(
+                    stringHandler.HtmlDecode(dto.SaveHtml ?? ""));
+                dto.SaveHtml = stringHandler.HtmlEncode(normalizedHtml);
                 mapper.Map(dto, menu);
-                db.SaveChanges();
+                menu.LastModificationTime = DateTime.Now;
+                menu.LastModifierUserId = user.Id;
+                await db.SaveChangesAsync();
                 await fileReferenceWriter.ReplaceSourceReferencesAsync(
                     menu.FK_WebsiteId,
                     new FileReferenceSource("WebMenu", menu.Id, "Draft",
@@ -1126,8 +1138,6 @@ namespace EtheriT.Coker.Application
                             ["SaveCss"] = menu.SaveCss
                         }),
                     user.Id);
-                menu.LastModificationTime = DateTime.Now;
-                menu.LastModifierUserId = user.Id;
                 response.Success = true;
             }
             catch (Exception ex)

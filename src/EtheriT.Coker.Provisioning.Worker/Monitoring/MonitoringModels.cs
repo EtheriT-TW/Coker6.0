@@ -12,7 +12,8 @@ public sealed record AgentHeartbeatRequest(
     double? MemoryUsagePercent,
     IReadOnlyList<DiskMetrics> Disks,
     IReadOnlyList<IisApplicationPoolMetrics> ApplicationPools,
-    TlsSnapshot? TlsSnapshot = null);
+    TlsSnapshot? TlsSnapshot = null,
+    EtheriT.Coker.Application.Shared.Common.SecurityInventory? SecurityInventory = null);
 
 public sealed record SystemMetrics(
     double? CpuUsagePercent,
@@ -21,7 +22,8 @@ public sealed record SystemMetrics(
     double? MemoryUsagePercent,
     IReadOnlyList<DiskMetrics> Disks,
     IReadOnlyList<IisApplicationPoolMetrics> ApplicationPools,
-    TlsSnapshot? TlsSnapshot = null);
+    TlsSnapshot? TlsSnapshot = null,
+    EtheriT.Coker.Application.Shared.Common.SecurityInventory? SecurityInventory = null);
 
 public sealed record TlsSnapshot(DateTime? CollectedAtUtc, IReadOnlyList<TlsCertificate> Certificates, string? Error,
     IReadOnlyList<TlsWebsite>? Websites = null, TlsCentralStore? CentralStore = null, TlsWacsLogs? WacsLogs = null,

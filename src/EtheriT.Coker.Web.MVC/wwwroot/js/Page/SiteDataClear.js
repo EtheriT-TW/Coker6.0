@@ -1,0 +1,306 @@
+// 「清除站台資料」：選擇只清除網站爬蟲匯入的資料（交給 ImportHistory.js）或清除全站，
+// 以及「匯入紀錄」裡的還原全站清除。全站清除與還原在伺服器背景執行，這裡輪詢進度。由 Page/Index.js 的 PageReady 呼叫。
+function initializeSiteDataClear() {
+    const panel = document.getElementById("SiteCrawlOffcanvas");
+    const modalElement = document.getElementById("SiteDataClearModal");
+    const button = document.getElementById("SiteImportClear");
+    if (!panel || !modalElement || !button) return;
+
+    const POLL_MS = 2000;
+    const part = name => document.getElementById("siteDataClear" + name);
+    const modal = new bootstrap.Modal(modalElement);
+    const websiteId = panel.dataset.websiteId;
+    const sections = ["Choose", "Loading", "Preview", "Progress", "Done"];
+    // choose：選模式；clear／restore：預覽待確認；running：背景處理中；done：已結束，關閉後重新載入。
+    let stage = "choose";
+    let mode = "clear";
+    let restoreVersionId = null;
+    let siteTitle = "";
+    let pollTimer = null;
+    let starting = false;
+
+    function element(tag, className, text) {
+        const node = document.createElement(tag);
+        node.className = className;
+        if (text != null) node.textContent = text;
+        return node;
+    }
+
+    function show(name) {
+        sections.forEach(section => part(section).classList.toggle("d-none", section !== name));
+    }
+
+    function setSubmit(text, enabled, visible = true) {
+        part("Submit").textContent = text;
+        part("Submit").disabled = !enabled;
+        part("Submit").classList.toggle("d-none", !visible);
+    }
+
+    function resetView(title) {
+        stopPolling();
+        part("Title").textContent = title;
+        part("Error").textContent = "";
+        part("Cancel").textContent = "取消";
+        part("Ask").classList.add("d-none");
+        part("Confirm").classList.add("d-none");
+        part("Name").value = "";
+    }
+
+    // 依分組列出筆數：手機一欄、sm 以上兩欄。
+    function renderGroups(items) {
+        const groups = new Map();
+        items.forEach(item => {
+            if (!groups.has(item.group)) groups.set(item.group, []);
+            groups.get(item.group).push(item);
+        });
+        part("Groups").replaceChildren(...[...groups].map(([name, rows]) => {
+            const column = element("div", "col-12 col-sm-6");
+            const card = element("div", "border rounded p-2 h-100");
+            const list = element("ul", "list-unstyled small mb-0");
+            rows.forEach(row => list.append(element("li", "", `${row.label}　${row.count.toLocaleString("zh-TW")} 筆`)));
+            card.append(element("div", "fw-semibold mb-1", name), list);
+            column.append(card);
+            return column;
+        }));
+    }
+
+    async function hasImportData() {
+        try {
+            return Boolean((await co.SiteCrawl.source(websiteId))?.url);
+        } catch {
+            return false;
+        }
+    }
+
+    // 還有清除或還原在處理時，直接顯示進度，不讓使用者再開一個。
+    async function resumeRunning() {
+        try {
+            const status = await co.SiteCrawl.dataClearStatus(websiteId);
+            if (status && (status.status === "Queued" || status.status === "Running")) {
+                mode = JSON.parse(status.resultJson || "{}").mode === "restore" ? "restore" : "clear";
+                resetView(mode === "restore" ? "還原全站資料" : "清除站台資料");
+                track(status.taskId);
+                return true;
+            }
+        } catch {
+            // 查不到進度時照一般流程開啟。
+        }
+        return false;
+    }
+
+    async function openChoose() {
+        resetView("清除站台資料");
+        stage = "choose";
+        show("Choose");
+        part("ModeImport").checked = false;
+        part("ModeFull").checked = false;
+        setSubmit("下一步", false);
+        modal.show();
+        if (await resumeRunning()) return;
+        const hasImport = await hasImportData();
+        part("ModeImport").disabled = !hasImport;
+        part("ImportNote").classList.toggle("d-none", hasImport);
+    }
+
+    async function openClearPreview() {
+        stage = "clear";
+        mode = "clear";
+        show("Loading");
+        setSubmit("確認清除", false);
+        try {
+            const preview = await co.SiteCrawl.fullClearPreview(websiteId);
+            if (stage !== "clear") return;
+            siteTitle = preview.siteTitle;
+            renderGroups(preview.items);
+            const total = preview.items.reduce((sum, item) => sum + item.count, 0);
+            part("Summary").textContent = total > 0 ? `將清除以下資料，共 ${total.toLocaleString("zh-TW")} 筆：` : "網站目前沒有可清除的資料。";
+            part("Files").textContent = `圖片與附件 ${preview.fileCount.toLocaleString("zh-TW")} 個移到資源回收桶。`;
+            part("Notice").textContent = `清除後 ${preview.retentionDays} 天內可以從「網站爬蟲匯入」的「匯入紀錄」還原；`
+                + "超過後資源回收桶的檔案會永久刪除，就不能再還原。權限、後台帳號與會員帳號本身不會刪除。";
+            part("SiteName").textContent = siteTitle;
+            part("Confirm").classList.remove("d-none");
+            show("Preview");
+            part("Name").focus();
+        } catch (error) {
+            show("Choose");
+            stage = "choose";
+            setSubmit("下一步", true);
+            part("Error").textContent = error.message;
+        }
+    }
+
+    function conflictRow(item) {
+        const row = element("li", "list-group-item");
+        const check = element("div", "form-check mb-0");
+        const input = element("input", "form-check-input");
+        input.type = "checkbox";
+        input.id = "siteDataClearAsk-" + item.id;
+        input.value = item.id;
+        const label = element("label", "form-check-label", `${item.kind}｜${item.title}`);
+        label.htmlFor = input.id;
+        check.append(input, label, element("div", "small text-body-secondary", item.reason));
+        row.append(check);
+        return row;
+    }
+
+    const askChecks = () => [...part("AskRows").querySelectorAll("input")];
+
+    async function openRestore(versionId, label) {
+        if (await resumeRunningInModal()) return;
+        resetView(`還原「${label}」`);
+        stage = "restore";
+        mode = "restore";
+        restoreVersionId = versionId;
+        show("Loading");
+        setSubmit("確認還原", false);
+        modal.show();
+        try {
+            const preview = await co.SiteCrawl.fullRestorePreview(websiteId, versionId);
+            if (stage !== "restore" || restoreVersionId !== versionId) return;
+            renderGroups(preview.items);
+            const total = preview.items.reduce((sum, item) => sum + item.count, 0);
+            part("Summary").textContent = `將救回以下資料，共 ${total.toLocaleString("zh-TW")} 筆：`;
+            part("Files").textContent = `從資源回收桶拿回圖片與附件 ${preview.fileCount.toLocaleString("zh-TW")} 個。`;
+            const expire = new Date(preview.expireTime).toLocaleString("zh-TW", { hour12: false });
+            part("Notice").textContent = `清除後新增的資料都會保留。可以還原到 ${expire}；還原後就不能再還原一次。`;
+            part("AskRows").replaceChildren(...preview.conflicts.map(conflictRow));
+            part("Ask").classList.toggle("d-none", preview.conflicts.length === 0);
+            show("Preview");
+            setSubmit("確認還原", true);
+        } catch (error) {
+            show("Done");
+            part("Result").textContent = "";
+            part("Error").textContent = error.message;
+            setSubmit("", false, false);
+            part("Cancel").textContent = "關閉";
+        }
+    }
+
+    async function resumeRunningInModal() {
+        if (!(await resumeRunning())) return false;
+        modal.show();
+        return true;
+    }
+
+    async function start() {
+        if (starting) return;
+        starting = true;
+        part("Error").textContent = "";
+        setSubmit("處理中…", false);
+        try {
+            const result = mode === "restore"
+                ? await co.SiteCrawl.fullRestore(websiteId, restoreVersionId, askChecks().filter(x => x.checked).map(x => x.value))
+                : await co.SiteCrawl.fullClear(websiteId, part("Name").value.trim());
+            track(result.taskId);
+        } catch (error) {
+            part("Error").textContent = error.message;
+            setSubmit(mode === "restore" ? "確認還原" : "確認清除", mode === "restore" || nameMatches());
+        } finally {
+            starting = false;
+        }
+    }
+
+    function track(taskId) {
+        stage = "running";
+        show("Progress");
+        setSubmit("", false, false);
+        part("Cancel").textContent = "關閉";
+        part("ProgressBar").value = 0;
+        part("ProgressMessage").textContent = "等待伺服器開始處理";
+        poll(taskId);
+    }
+
+    async function poll(taskId) {
+        stopPolling();
+        let status;
+        try {
+            status = await co.SiteCrawl.dataClearStatus(websiteId, taskId);
+        } catch (error) {
+            part("ProgressMessage").textContent = error.message;
+        }
+        if (stage !== "running") return;
+        if (status?.status === "Succeeded" || status?.status === "Failed") {
+            finish(status);
+            return;
+        }
+        if (status) {
+            part("ProgressBar").value = status.progress;
+            part("ProgressMessage").textContent = status.message;
+        }
+        pollTimer = window.setTimeout(() => poll(taskId), POLL_MS);
+    }
+
+    function stopPolling() {
+        if (pollTimer) window.clearTimeout(pollTimer);
+        pollTimer = null;
+    }
+
+    function finish(status) {
+        stage = "done";
+        show("Done");
+        part("Cancel").textContent = "關閉";
+        setSubmit("完成", true);
+        if (status.status === "Failed") {
+            part("Result").textContent = status.message;
+            part("Error").textContent = status.error || "";
+            return;
+        }
+        const result = JSON.parse(status.resultJson || "{}");
+        const lines = mode === "restore"
+            ? [`已還原 ${result.rows ?? 0} 筆資料、${result.files ?? 0} 個圖片與附件。`,
+                result.kept > 0 ? `${result.kept} 項同名資料保留了現在的版本。` : "",
+                result.filesMissing > 0 ? `${result.filesMissing} 個圖片或附件已不在資源回收桶或原位置已有新檔案，無法還原。` : ""]
+            : [`已清除 ${result.rows ?? 0} 筆資料，${result.files ?? 0} 個圖片與附件移到資源回收桶。`,
+                result.filesKept > 0 ? `${result.filesKept} 個檔案沒有移走（還有其他地方在使用，或搬移失敗）。` : "",
+                result.filesFailed ? "搬移圖片與附件時發生錯誤，部分檔案沒有處理，請查看系統紀錄。" : ""];
+        part("Result").textContent = lines.filter(Boolean).join("");
+    }
+
+    const nameMatches = () => siteTitle.trim().length > 0 && part("Name").value.trim() === siteTitle.trim();
+
+    function submit() {
+        if (stage === "done") {
+            window.location.reload();
+            return;
+        }
+        if (stage === "choose") {
+            if (part("ModeImport").checked) {
+                // 兩個視窗都會鎖住焦點，先關這個再開清除匯入資料的視窗。
+                modalElement.addEventListener("hidden.bs.modal", () => window.siteImportHistory?.openClear(), { once: true });
+                modal.hide();
+                return;
+            }
+            if (part("ModeFull").checked) void openClearPreview();
+            return;
+        }
+        if (stage === "clear" && nameMatches()) void start();
+        if (stage === "restore") void start();
+    }
+
+    [part("ModeImport"), part("ModeFull")].forEach(input =>
+        input.addEventListener("change", () => setSubmit("下一步", !input.disabled)));
+    part("Name").addEventListener("input", () => {
+        if (stage === "clear") setSubmit("確認清除", nameMatches());
+    });
+    part("Name").addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            submit();
+        }
+    });
+    part("All").addEventListener("click", () => askChecks().forEach(x => { x.checked = true; }));
+    part("None").addEventListener("click", () => askChecks().forEach(x => { x.checked = false; }));
+    part("Submit").addEventListener("click", submit);
+    button.addEventListener("click", () => void openChoose());
+    // 送出排程的那一下不能關閉，以免以為已取消；背景處理中可以關，伺服器會繼續做。
+    modalElement.addEventListener("hide.bs.modal", event => { if (starting) event.preventDefault(); });
+    modalElement.addEventListener("hidden.bs.modal", () => {
+        stopPolling();
+        if (stage === "done") window.location.reload();
+        else if (stage === "running") stage = "choose";
+    });
+
+    window.siteDataClear = { openRestore };
+    // 重新整理頁面時有清除或還原正在處理，直接接著顯示進度。
+    void resumeRunningInModal();
+}

@@ -8568,6 +8568,9 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                     b.Property<long?>("FK_BackgroundTaskId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("FK_SourceVersionId")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("FK_WebsiteId")
                         .HasColumnType("bigint");
 

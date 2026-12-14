@@ -1,9 +1,9 @@
-// 網站匯入的「清除所有匯入資料」按鈕、確認視窗，以及側欄的「匯入紀錄」分頁。由 Page/Index.js 的 PageReady 呼叫。
+// 網站匯入的「清除所有匯入資料」確認視窗（由 SiteDataClear.js 的「清除站台資料」選擇後開啟），以及側欄的「匯入紀錄」分頁。
+// 由 Page/Index.js 的 PageReady 呼叫。
 function initializeSiteImportHistory() {
     const panel = document.getElementById("SiteCrawlOffcanvas");
     const modalElement = document.getElementById("SiteImportRestoreModal");
-    const clearButton = document.getElementById("SiteImportClear");
-    if (!panel || !modalElement || !clearButton) return;
+    if (!panel || !modalElement) return;
 
     const part = name => document.getElementById("siteImportRestore" + name);
     const historyRows = document.getElementById("siteImportHistoryRows");
@@ -21,16 +21,6 @@ function initializeSiteImportHistory() {
         node.className = className;
         if (text != null) node.textContent = text;
         return node;
-    }
-
-    // 網站有匯入資料時才出現清除按鈕。
-    async function refreshClearButton() {
-        try {
-            const source = await co.SiteCrawl.source(websiteId);
-            clearButton.classList.toggle("d-none", !source?.url);
-        } catch {
-            clearButton.classList.add("d-none");
-        }
     }
 
     function askRow(item) {
@@ -122,29 +112,39 @@ function initializeSiteImportHistory() {
         }
     }
 
-    function historyRow(item) {
+    // 側欄和視窗都會鎖住焦點，先關側欄再開視窗。
+    function afterPanelHidden(open) {
+        panel.addEventListener("hidden.bs.offcanvas", open, { once: true });
+        bootstrap.Offcanvas.getOrCreateInstance(panel).hide();
+    }
+
+    // isCurrent：最新一列。全站清除與還原沒有新增／更新筆數；全站清除之前的版本沒有還原按鈕。
+    function historyRow(item, isCurrent) {
         const row = element("li", "list-group-item");
         const grid = element("div", "row g-2 align-items-center");
         const info = element("div", "col-12 col-sm");
         info.append(element("div", "fw-semibold", item.label));
         if (item.time) {
             const details = [new Date(item.time).toLocaleString("zh-TW", { hour12: false }), item.userName,
-                `新增 ${item.created}、更新 ${item.updated}`].filter(Boolean);
+                item.isFull ? "" : `新增 ${item.created}、更新 ${item.updated}`].filter(Boolean);
             info.append(element("div", "small text-body-secondary", details.join("　")));
         }
-        const action = element("div", "col-12 col-sm-auto");
-        if (item.restoreId) {
+        const action = element("div", "col-12 col-sm-auto d-flex flex-wrap gap-2");
+        if (item.fullRestoreId) {
+            const button = element("button", "btn btn-outline-danger btn-sm", "還原全站資料");
+            button.type = "button";
+            button.addEventListener("click", () =>
+                afterPanelHidden(() => window.siteDataClear?.openRestore(item.fullRestoreId, item.label)));
+            action.append(button);
+        }
+        if (isCurrent) {
+            action.append(element("span", "badge text-bg-primary", "目前版本"));
+        } else if (item.restoreId) {
             const button = element("button", "btn btn-outline-danger btn-sm", "還原到這個版本");
             button.type = "button";
-            // 側欄和視窗都會鎖住焦點，先關側欄再開視窗。
-            button.addEventListener("click", () => {
-                panel.addEventListener("hidden.bs.offcanvas",
-                    () => openModal({ versionId: item.restoreId, label: item.label }), { once: true });
-                bootstrap.Offcanvas.getOrCreateInstance(panel).hide();
-            });
+            button.addEventListener("click", () =>
+                afterPanelHidden(() => openModal({ versionId: item.restoreId, label: item.label })));
             action.append(button);
-        } else {
-            action.append(element("span", "badge text-bg-primary", "目前版本"));
         }
         grid.append(info, action);
         row.append(grid);
@@ -156,7 +156,7 @@ function initializeSiteImportHistory() {
         historyRows.replaceChildren();
         try {
             const result = await co.SiteCrawl.history(websiteId);
-            historyRows.replaceChildren(...result.rows.map(historyRow));
+            historyRows.replaceChildren(...result.rows.map((row, index) => historyRow(row, index === 0)));
             historyMessage.textContent = result.rows.length === 0 ? "還沒有匯入紀錄，下一次匯入後就會出現。" : "";
         } catch (error) {
             historyMessage.textContent = error.message;
@@ -177,13 +177,11 @@ function initializeSiteImportHistory() {
 
     tabs.forEach(tab => tab.addEventListener("click", () => showTab(tab.dataset.crawlTab)));
     panel.addEventListener("show.bs.offcanvas", () => showTab("import"));
-    panel.addEventListener("hidden.bs.offcanvas", refreshClearButton);
-    clearButton.addEventListener("click", () => openModal({ versionId: null }));
     part("All").addEventListener("click", () => askChecks().forEach(x => { x.checked = true; }));
     part("None").addEventListener("click", () => askChecks().forEach(x => { x.checked = false; }));
     part("Submit").addEventListener("click", submit);
     // 處理到一半不能關閉，以免以為已取消。
     modalElement.addEventListener("hide.bs.modal", event => { if (saving) event.preventDefault(); });
     modalElement.addEventListener("hidden.bs.modal", () => { if (finished) window.location.reload(); });
-    void refreshClearButton();
+    window.siteImportHistory = { openClear: () => openModal({ versionId: null }) };
 }

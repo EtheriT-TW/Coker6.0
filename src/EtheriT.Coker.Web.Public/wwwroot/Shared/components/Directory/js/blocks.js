@@ -272,7 +272,7 @@
 
         const html = `
             <div class="modal fade" id="YTPreviewModal" tabindex="-1" aria-labelledby="YTPreviewModal" aria-hidden="true">
-                <div class="modal-dialog modal-xl">
+                <div class="modal-dialog modal-dialog-centered modal-xl">
                     <div class="modal-content position-relative bg-black">
                         <div class="modal-header">
                             <button type="button" data-bs-dismiss="modal" aria-label="Close" class="bg-light btn-close rounded-circle"></button>
@@ -283,7 +283,6 @@
             </div>`;
 
         $("body").prepend(html);
-        $("#YTPreviewModal").find(".modal-content").css("height", "90vh");
 
         document.getElementById("YTPreviewModal").addEventListener("hidden.bs.modal", function () {
             $("#YTPreviewModal").find(".modal-body").empty();
@@ -293,7 +292,10 @@
     function renderYoutubeAdvertise($frame, result, resultFile) {
         const $ytFrame = $frame.find(".YT_frame");
 
-        $ytFrame.find("img").attr("src", "https://img.youtube.com/vi/" + resultFile.name + "/maxresdefault.jpg");
+        // 不是每支影片都有高解析度縮圖（maxresdefault 會回 404），載入失敗時改用每支都有的 hqdefault。
+        $ytFrame.find("img").one("error", function () {
+            this.src = "https://img.youtube.com/vi/" + resultFile.name + "/hqdefault.jpg";
+        }).attr("src", "https://img.youtube.com/vi/" + resultFile.name + "/maxresdefault.jpg");
         $ytFrame.find("img").attr("alt", result.title || "");
         $ytFrame.removeClass("d-none");
         $ytFrame.parent().children().not(".YT_frame").remove();

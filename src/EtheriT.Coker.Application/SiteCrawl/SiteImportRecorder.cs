@@ -16,6 +16,8 @@ public sealed class SiteImportRecorder : SaveChangesInterceptor
         typeof(M.WebMenu), typeof(M.Article), typeof(M.Prod), typeof(M.Prod_Stock), typeof(M.Marquee), typeof(M.Tag),
         typeof(M.Tag_Associate), typeof(M.Directory), typeof(M.Website), typeof(M.Template), typeof(M.TemplateSections),
         typeof(M.FooterTemplate), typeof(M.FileBind), typeof(M.Advertise), typeof(M.Html_Content), typeof(M.TechnicalCertificate),
+        // 商店設定：匯入可能改商品販售設定（舊站商品沒標價時），清除／還原要改回來。
+        typeof(M.StoreSetDetail),
         // 檔案不走一般的還原，由 SiteImportRestoreService 移入／移出資源回收桶。
         typeof(M.FileUpload)
     };

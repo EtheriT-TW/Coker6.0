@@ -118,6 +118,8 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         {
             await FillProductsAsync(productPages, productIds, products.Members, websiteId, result, checkpoint, token);
             await BindListPagesAsync(ProductKind, productLists, products.Directories, websiteId, handledMenus, result, checkpoint, token);
+            await HidePricesWhenUnpricedAsync(productLists.Select(list => list.Page.Content)
+                .Concat(productPages.Values.Select(page => page.Content)), websiteId, result, token);
         }
         if (articles != null)
         {

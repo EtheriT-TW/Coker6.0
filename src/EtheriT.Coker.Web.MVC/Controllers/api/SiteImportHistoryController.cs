@@ -1,6 +1,10 @@
+using System.Text.Json;
 using EtheriT.Coker.Application;
 using EtheriT.Coker.Application.BackgroundJob;
+using EtheriT.Coker.Application.Shared.Dto.enumType;
 using EtheriT.Coker.Application.SiteCrawl;
+using EtheriT.Coker.Core.Models;
+using Hangfire;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,11 +13,16 @@ using Microsoft.EntityFrameworkCore;
 namespace EtheriT.Coker.Web.MVC.Controllers.api;
 
 // 網站匯入的清除與版本還原。versionId 沒給＝清除所有匯入資料。
+// FullClear／FullRestore 開頭的是清除全站資料與還原全站清除，在背景執行，用 DataClearStatus 查進度。
 [ApiController, Authorize, Route("api/SiteCrawl/[action]")]
 public sealed class SiteImportHistoryController(LoginUserData user, SiteImportHistory history, SiteImportRestoreService restore,
+    SiteFullClearService fullClear, BackgroundTaskService tasks, IBackgroundJobClient jobs,
     IAntiforgery antiforgery, ILogger<SiteImportHistoryController> logger) : ControllerBase
 {
     private const int MaxSelected = 50000;
+    private const int MaxConfirmLength = 200;
+    // 全站還原只會列出同名衝突，不需要和清除匯入資料一樣大的上限；勾選的項目會存進背景任務的參數。
+    private const int MaxFullRestoreSelected = 2000;
 
     [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> History(long websiteId)
@@ -75,9 +84,129 @@ public sealed class SiteImportHistoryController(LoginUserData user, SiteImportHi
         }
     }
 
+    [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> FullClearPreview(long websiteId)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        return Ok(await fullClear.PreviewClearAsync(websiteId, HttpContext.RequestAborted));
+    }
+
+    // 要輸入站台名稱才會開始，避免按錯。
+    [HttpPost]
+    public async Task<IActionResult> FullClear(long websiteId, FullClearRequest input)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        if (await ValidateTokenAsync() is { } invalid) return invalid;
+        var preview = await fullClear.PreviewClearAsync(websiteId, HttpContext.RequestAborted);
+        if (input.ConfirmName is not { Length: > 0 and <= MaxConfirmLength } name || name.Trim() != preview.SiteTitle.Trim())
+            return BadRequest(new { message = "輸入的站台名稱不正確。" });
+        return await ScheduleAsync(websiteId, "{\"mode\":\"clear\"}",
+            taskId => jobs.Enqueue<SiteDataClearBackgroundJob>(job => job.Clear(taskId, CancellationToken.None)));
+    }
+
+    [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> FullRestorePreview(long websiteId, long versionId)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        try
+        {
+            return Ok(await fullClear.PreviewRestoreAsync(websiteId, versionId, HttpContext.RequestAborted));
+        }
+        catch (BackgroundTaskConflictException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> FullRestore(long websiteId, long versionId, RestoreRequest input)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        if (await ValidateTokenAsync() is { } invalid) return invalid;
+        if (input.Selected is not { Length: <= MaxFullRestoreSelected } selected || selected.Any(x => x is not { Length: > 0 and <= 150 }))
+            return BadRequest(new { message = "選擇的項目不正確，請重新操作。" });
+        try
+        {
+            // 先檢查一次，已經還原過或過期的不必排進背景。
+            await fullClear.PreviewRestoreAsync(websiteId, versionId, HttpContext.RequestAborted);
+        }
+        catch (BackgroundTaskConflictException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        return await ScheduleAsync(websiteId, JsonSerializer.Serialize(new { mode = "restore", versionId = versionId.ToString() }),
+            taskId => jobs.Enqueue<SiteDataClearBackgroundJob>(job => job.Restore(taskId, versionId, selected, CancellationToken.None)));
+    }
+
+    // taskId 沒給＝這個使用者在這個站最近一次的清除或還原（重新整理頁面後接著顯示進度）。
+    [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> DataClearStatus(long websiteId, long? taskId)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        await tasks.CloseInterruptedSiteDataClearAsync(websiteId);
+        var userId = await user.GetUserId();
+        var task = taskId is { } id ? await tasks.GetForUserAsync(id, websiteId, userId)
+            : await tasks.GetLatestSiteDataClearAsync(websiteId, userId);
+        if (task is not { Type: BackgroundTaskTypeEnum.SiteDataClear, IsDeleted: false }) return NoContent();
+        return Ok(new
+        {
+            taskId = task.Id.ToString(), status = task.Status.ToString(), progress = task.Progress,
+            message = task.Message, error = task.Error, resultJson = task.ResultJson
+        });
+    }
+
+    private async Task<IActionResult> ScheduleAsync(long websiteId, string initialResult, Func<long, string> enqueue)
+    {
+        BackgroundTaskRecord task;
+        try
+        {
+            await tasks.CloseInterruptedSiteCrawlAsync(websiteId);
+            await tasks.CloseInterruptedSiteDataClearAsync(websiteId);
+            task = await tasks.CreateSiteDataClearTaskAsync(websiteId, await user.GetUserId(), initialResult);
+        }
+        catch (BackgroundTaskConflictException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+        string jobId;
+        try
+        {
+            jobId = enqueue(task.Id);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not enqueue site data clear {TaskId}", task.Id);
+            await tasks.FinishSiteDataClearAsync(task.Id, false, "無法排程", "{}", "無法排程背景任務，請稍後再試。");
+            return StatusCode(503, new { message = "無法排程背景任務，請稍後再試。" });
+        }
+        try
+        {
+            await tasks.SetHangfireJobIdAsync(task.Id, jobId);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not save Hangfire job ID {JobId} for site data clear {TaskId}", jobId, task.Id);
+        }
+        return Accepted(new { taskId = task.Id.ToString() });
+    }
+
+    private async Task<IActionResult?> ValidateTokenAsync()
+    {
+        try
+        {
+            await antiforgery.ValidateRequestAsync(HttpContext);
+            return null;
+        }
+        catch (AntiforgeryValidationException)
+        {
+            return BadRequest(new { message = "防偽驗證失敗。請確認使用 HTTPS 且瀏覽器允許本站 Cookie。" });
+        }
+    }
+
     private async Task<bool> CanAccessAsync(long websiteId)
         => websiteId > 0 && websiteId == await user.GetWebsiteId() && await user.isSystemUser()
             && await user.CheckedWebSiteId(await user.GetUserId(), websiteId);
 
     public sealed record RestoreRequest(string[]? Selected);
+    public sealed record FullClearRequest(string? ConfirmName);
 }

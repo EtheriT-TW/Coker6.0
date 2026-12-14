@@ -120,6 +120,26 @@ internal static partial class SitePageParts
         return src.Length > 0 && Uri.TryCreate(pageUrl, src, out var url) && url.Scheme is "http" or "https" ? url : null;
     }
 
+    // 頁中區（#center）裡、內文區外的圖片：匯入只搬內文、標題圖、輪播與跑馬燈，其他區塊的圖片會被略過。
+    // 列出來寫進匯入紀錄，匯入完就看得到哪一頁漏了什麼（使用者 2026-12-14 要求，例 drhsu-biotech 聯絡我們）。
+    private const string MissedImages = "//*[@id='center']//img[not(ancestor::*[@id='cont' or @id='titleImg' or @id='bannerCont' " +
+        "or @id='road' or @id='hd_marquee' or self::noscript])]";
+
+    internal static IReadOnlyList<Uri> ReadMissedImages(HtmlDocument document, Uri pageUrl)
+    {
+        var images = new List<Uri>();
+        foreach (var image in document.DocumentNode.SelectNodes(MissedImages) ?? Enumerable.Empty<HtmlNode>())
+        {
+            var src = HtmlEntity.DeEntitize(SiteCrawlHtml.ImageSource(image)).Trim();
+            // 舊站的載入動畫與驗證碼圖不是內容。
+            if (src.Length == 0 || src.Contains("loading", StringComparison.OrdinalIgnoreCase)
+                || src.Contains("ValidateCode", StringComparison.OrdinalIgnoreCase)) continue;
+            if (Uri.TryCreate(pageUrl, src, out var url) && url.Scheme is "http" or "https" && !images.Contains(url))
+                images.Add(url);
+        }
+        return images;
+    }
+
     internal static Uri? ReadLogo(HtmlDocument document, Uri pageUrl)
     {
         // 舊站沒設 Logo 時 img#hd_logo 的 src 是空的（988job 實測），要往下找，找不到就不匯入。

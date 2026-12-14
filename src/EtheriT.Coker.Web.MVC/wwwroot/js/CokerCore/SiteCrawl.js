@@ -66,6 +66,20 @@ Coker.extend({
             restore: (websiteId, versionId, selected) => request("Restore?" + restoreQuery(websiteId, versionId), {
                 method: "POST", body: JSON.stringify({ selected })
             }, websiteId),
+            // 清除全站資料與還原全站清除：在背景執行，回傳 { taskId }，用 dataClearStatus 查進度（taskId 不給＝最近一次）。
+            fullClearPreview: websiteId => request("FullClearPreview?" + restoreQuery(websiteId, null), { cache: "no-store" }),
+            fullClear: (websiteId, confirmName) => request("FullClear?" + restoreQuery(websiteId, null), {
+                method: "POST", body: JSON.stringify({ confirmName })
+            }, websiteId),
+            fullRestorePreview: (websiteId, versionId) => request("FullRestorePreview?" + restoreQuery(websiteId, versionId), { cache: "no-store" }),
+            fullRestore: (websiteId, versionId, selected) => request("FullRestore?" + restoreQuery(websiteId, versionId), {
+                method: "POST", body: JSON.stringify({ selected })
+            }, websiteId),
+            dataClearStatus: (websiteId, taskId) => {
+                const query = new URLSearchParams({ websiteId });
+                if (taskId != null) query.set("taskId", taskId);
+                return request("DataClearStatus?" + query.toString(), { cache: "no-store" });
+            },
             cancel: (taskId, websiteId) => request("Cancel?" + taskQuery(taskId, websiteId), { method: "POST" }, websiteId)
         };
     })()

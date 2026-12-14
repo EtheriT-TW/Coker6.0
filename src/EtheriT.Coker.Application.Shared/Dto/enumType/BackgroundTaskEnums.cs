@@ -7,7 +7,9 @@ namespace EtheriT.Coker.Application.Shared.Dto.enumType
         FileCleanup = 3,
         SiteCrawl = 4,
         ArticleTemplateApply = 5,
-        ArticleImport = 6
+        ArticleImport = 6,
+        // 清除全站資料、還原全站清除。和網站爬蟲匯入共用 ActiveKey，兩者不會同時執行。
+        SiteDataClear = 7
     }
 
     public enum BackgroundTaskStatusEnum

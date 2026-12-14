@@ -16,6 +16,9 @@ public sealed class SiteGlobalCssImporter(SiteCrawlHttp http, SiteCrawlHtml html
     private const string BeginMarker = "/* ===== 網站匯入：舊站樣式（重新匯入會覆蓋此區塊） ===== */";
     private const string EndMarker = "/* ===== 網站匯入：舊站樣式結束 ===== */";
     private const long MaxStylesheetBytes = 2 * 1024 * 1024;
+    // 使用者 2026-12-14 要求：匯入網站的文字行高先統一 2rem。舊站內文區 #cont 原本就是 2rem，新站沒有 #cont，改設在內文區與頁尾讓文字繼承；
+    // 標題不套（字比 2rem 大，換行會疊在一起），新站自己的元件（按鈕等）有指定行高的也不受影響。
+    private const string TextLineHeightRule = "#main,footer{line-height:2rem;}";
     private static readonly Regex SkippedLibrary = new(@"bootstrap|font-?awesome", RegexOptions.IgnoreCase);
     private static readonly Regex PageRootRule = new(
         @"(?<=(?:^|\}|\*/)\s*)(?:html|body)(?:[.#\[:][^\s,{]*)?(?:\s*,\s*(?:html|body)(?:[.#\[:][^\s,{]*)?)*\s*\{[^{}]*\}",
@@ -31,8 +34,8 @@ public sealed class SiteGlobalCssImporter(SiteCrawlHttp http, SiteCrawlHtml html
         try
         {
             result.Logs.EnterPage(entry);
+            // 舊站沒有自訂樣式也要存，統一行高的規則才會寫進去。
             var css = await CollectAsync(entry, layout, result, checkpoint, token);
-            if (string.IsNullOrWhiteSpace(css)) return;
             await SaveAsync(css, token);
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
@@ -61,13 +64,15 @@ public sealed class SiteGlobalCssImporter(SiteCrawlHttp http, SiteCrawlHtml html
             {
                 var text = node.InnerHtml.Trim();
                 if (text.Length == 0 || footerStyles.Contains(text)) continue;
-                css.AppendLine(await html.RewriteCssUrlsAsync(StripBodyBackgrounds(StripHtmlComments(text)), reply.Url, result, checkpoint, token));
+                css.AppendLine(await html.RewriteCssUrlsAsync(
+                    SiteCrawlHtml.StripLineHeights(StripBodyBackgrounds(StripHtmlComments(text))), reply.Url, result, checkpoint, token));
                 continue;
             }
             var sheet = await ReadStylesheetAsync(node, reply.Url, result, token);
             if (sheet == null) continue;
             css.AppendLine($"/* 來源：{sheet.Value.Url.AbsolutePath} */");
-            css.AppendLine(await html.RewriteCssUrlsAsync(StripBodyBackgrounds(sheet.Value.Css), sheet.Value.Url, result, checkpoint, token));
+            css.AppendLine(await html.RewriteCssUrlsAsync(
+                SiteCrawlHtml.StripLineHeights(StripBodyBackgrounds(sheet.Value.Css)), sheet.Value.Url, result, checkpoint, token));
             result.StylesheetsImported++;
         }
         return css.ToString();
@@ -104,7 +109,7 @@ public sealed class SiteGlobalCssImporter(SiteCrawlHttp http, SiteCrawlHtml html
         var website = await db.Websites.FirstOrDefaultAsync(x => x.Id == websiteId, token)
             ?? throw new InvalidOperationException("找不到目前網站。");
         // 前台 /upload 已指向該站目錄，全站 CSS 不會再被改寫路徑，所以存前台用的網址。
-        var imported = sanitizer.SanitizePublicCss(css).Replace($"/upload/{orgName}/", "/upload/");
+        var imported = sanitizer.SanitizePublicCss(css + "\n" + TextLineHeightRule).Replace($"/upload/{orgName}/", "/upload/");
         var merged = MergeBlock(website.Css ?? "", $"{BeginMarker}\n{imported.Trim()}\n{EndMarker}");
         if (website.Css == merged) return;
         website.Css = merged;

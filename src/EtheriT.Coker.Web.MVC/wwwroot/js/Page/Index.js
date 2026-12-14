@@ -1,6 +1,7 @@
 ﻿function PageReady() {
     initializeSiteCrawl();
     initializeSiteImportHistory();
+    initializeSiteDataClear();
     var menuEditor;
     var initialStateRestored = false;
     const myOffcanvas = new bootstrap.Offcanvas('#offcanvasSite');

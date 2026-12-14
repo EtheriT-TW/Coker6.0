@@ -191,6 +191,8 @@ public sealed class SiteImportRestoreService(CokerDbContext db, LoginUserData us
         }
         else
         {
+            if (await versions.AnyAsync(x => x.Kind == SiteImportVersionKind.FullClear && x.Id >= fromVersionId, token))
+                throw new BackgroundTaskConflictException("全站清除之前的版本不能用匯入紀錄還原，請先還原全站清除。");
             var target = await versions.Where(x => x.Id == fromVersionId).Select(x => new { x.StateJson }).SingleOrDefaultAsync(token)
                 ?? throw new BackgroundTaskConflictException("找不到要還原的版本，請重新載入匯入紀錄。");
             stateJson = target.StateJson;
@@ -230,8 +232,12 @@ public sealed class SiteImportRestoreService(CokerDbContext db, LoginUserData us
         CancellationToken token)
     {
         var changes = new Dictionary<(string Name, long Id, Guid? Guid), NetChange>();
+        // 全站清除與還原的備份不是匯入的異動，由 SiteFullClearService 自己處理。
+        var fullVersions = db.SiteImportVersions.Where(x => x.FK_WebsiteId == websiteId && SiteImportHistory.FullKinds.Contains(x.Kind))
+            .Select(x => x.Id);
         await foreach (var row in db.SiteImportChanges.AsNoTracking()
-            .Where(x => x.FK_WebsiteId == websiteId && x.FK_VersionId >= from).OrderBy(x => x.Id).AsAsyncEnumerable().WithCancellation(token))
+            .Where(x => x.FK_WebsiteId == websiteId && x.FK_VersionId >= from && !fullVersions.Contains(x.FK_VersionId))
+            .OrderBy(x => x.Id).AsAsyncEnumerable().WithCancellation(token))
         {
             // 修正前的帳沒記圖片綁定的 Guid，分不出是哪一筆，略過（文章、商品的綁定改由 AddOwnedBindsAsync 處理）。
             if (row.EntityName == nameof(M.FileBind) && row.EntityGuid == null) continue;
@@ -419,6 +425,7 @@ public sealed class SiteImportRestoreService(CokerDbContext db, LoginUserData us
                 nameof(M.Advertise) => LoadAsync<M.Advertise>(chunk, token),
                 nameof(M.Html_Content) => LoadAsync<M.Html_Content>(chunk, token),
                 nameof(M.TechnicalCertificate) => LoadAsync<M.TechnicalCertificate>(chunk, token),
+                nameof(M.StoreSetDetail) => LoadAsync<M.StoreSetDetail>(chunk, token),
                 _ => throw new InvalidOperationException("不支援還原的資料類型：" + type.Name)
             }));
         return loaded;

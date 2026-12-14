@@ -7,7 +7,12 @@ namespace EtheriT.Coker.Core.Models
     {
         Import = 1,
         Clear = 2,
-        Restore = 3
+        Restore = 3,
+        // 清除全站資料：軟刪除的資料用 DeletionTime＝CreationTime、DeleterUserId＝CreatorUserId 辨識，
+        // 沒有 IsDeleted 的資料表整筆備份在 SiteImportChange.BeforeJson。
+        FullClear = 4,
+        // 還原全站清除；FK_SourceVersionId 指向被還原的 FullClear 版本。
+        FullRestore = 5
     }
 
     // 網站匯入的一個版本。清除與還原也各記一個版本，所以按錯時能再退回來。
@@ -25,6 +30,9 @@ namespace EtheriT.Coker.Core.Models
 
         // 這個版本開始前的 _crawl/import-state.json；null＝當時沒有匯入資料。
         public string? StateJson { get; set; }
+
+        // FullRestore 還原的是哪一個 FullClear 版本；其他種類為 null。
+        public long? FK_SourceVersionId { get; set; }
     }
 
     // 版本改過的一筆資料。只會往後新增，還原就是從最新的往回套用 BeforeJson。

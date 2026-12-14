@@ -84,7 +84,12 @@ internal static partial class SiteLegacyBootstrap
     {
         var columns = row.ChildNodes
             .Where(child => child.NodeType == HtmlNodeType.Element && SizeOf(child, SpanClass()) != null).ToArray();
-        if (columns.Length < 2) return;
+        // 舊版 .row／.row-fluid 自帶清除浮動，裡面 pull-left 的圖片才不會壓到下一列；新版沒有，要補 clearfix。
+        if (columns.Length < 2)
+        {
+            row.AddClass("clearfix");
+            return;
+        }
         row.AddClass("row");
         row.AddClass("g-2");
         if (row.HasClass("thumbnails")) row.AddClass("list-unstyled");

@@ -709,6 +709,20 @@ a {
         z-index: 1021;
     }
 }
+
+/* 手機／平板（側欄收起、內容滿版）：內容區太寬時只在內容區自己處理，
+   不讓整頁出現橫向捲軸、把右上角使用者選單推出畫面。
+   overflow-x: clip 不會產生捲動容器，sticky 版頭照常運作；
+   側欄、Modal、Offcanvas 是 position: fixed，不受影響。 */
+.content-area {
+    min-width: 0;
+}
+
+@media only screen and (max-width: 768px) {
+    .wrapper {
+        overflow-x: clip;
+    }
+}
 /*------------------------------------------------------------------[Table of contents]1. Header	1.1 Navbar	1.2 Notification2. User Loged in3. Top Navigation-------------------------------------------------------------------*/ /* line 13, ../../scss/basestyle/components/_header.scss */
 
 .header {
@@ -754,6 +768,23 @@ a {
 .user-logedin .dropdown-toggle:after {
     vertical-align: middle;
     margin-left: 0.5rem;
+}
+
+/* 手機：右上角圖示縮小間距、帳號名稱過長時截斷，整排維持在畫面內 */
+@media only screen and (max-width: 575.98px) {
+    .header .navbar-nav .nav-link {
+        padding-right: 0.375rem;
+        padding-left: 0.375rem;
+    }
+
+    .header .user-logedin #UserName {
+        display: inline-block;
+        max-width: 5.5rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        vertical-align: middle;
+    }
 }
 /* line 63, ../../scss/basestyle/components/_header.scss */
 

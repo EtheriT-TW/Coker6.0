@@ -162,8 +162,11 @@ a[href="https://translate.google.com"] {
     display: block;
 }
 
-#YTPreviewModal .modal-content {
-    height: 90vh;
+/* 影片彈窗：內容區照 16:9 撐高，手機與平板不會變成一長條黑底、影片縮在中間；矮螢幕最多佔 85vh。 */
+#YTPreviewModal .modal-body {
+    aspect-ratio: 16 / 9;
+    max-height: 85vh;
+    padding: 0;
 }
 
 .highlight {

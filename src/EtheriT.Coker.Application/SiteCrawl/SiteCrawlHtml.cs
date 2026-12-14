@@ -16,12 +16,17 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
     private static readonly Regex ImagePath = new(@"\.(png|jpe?g|gif|webp|svg|bmp|ico)$", RegexOptions.IgnoreCase);
     private static readonly Regex DefaultDocument = new(@"/(index|default)\.(asp|aspx|php|html?|jsp)$", RegexOptions.IgnoreCase);
     private const string PageParameter = "page";
-    private const string VideoModal = "#videoModal";
+    private const string VideoFrameClass = "YTmodal_frame";
+    private const string DefaultVideoImage = "/images/defaultImage/video.jpg";
+    private static readonly Regex YouTubeId = new(@"(?:/embed/|/shorts/|[?&]v=|youtu\.be/)(?<id>[\w-]{11})", RegexOptions.IgnoreCase);
     private static readonly Regex YouTubeHost = new(@"(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$", RegexOptions.IgnoreCase);
     private static readonly Regex EmojiImage = new(
         @"^(https?:)?//([\w.-]+\.)?(facebook\.com|fbcdn\.net)/images/emoji\.php/.*/(?<code>[0-9a-f]+(_[0-9a-f]+)*)\.png", RegexOptions.IgnoreCase);
     private static readonly Regex HeightProperty = new(@"(?<![\w-])height\s*:", RegexOptions.IgnoreCase);
     private static readonly Regex HeightValue = new(@"^\d+(\.\d+)?(px)?$", RegexOptions.IgnoreCase);
+    // 行高 0 是舊站藏文字的寫法（例 #logo_link{font-size:0;line-height:0}），保留。
+    private static readonly Regex LineHeightDeclaration = new(
+        @"(?<![\w-])line-height\s*:(?!\s*0(?:px)?\s*(?:!important\s*)?(?:;|\}|$))[^;{}]*;?", RegexOptions.IgnoreCase);
 
     // 回傳該段 HTML 用到的 CSS：<style> 原樣保留；style 屬性會被淨化器擋掉，改成 class＋規則。
     internal async Task<string> CleanAsync(HtmlNode node, Uri pageUrl, SiteLayoutResult result, bool allowIframes,
@@ -32,17 +37,40 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         var css = CollectCss(node);
         RemoveElements(node);
         await CleanElementsAsync(node, pageUrl, result, allowIframes, checkpoint, token);
-        // data-* 在清理時會全部拿掉，所以清理完才加上。
-        foreach (var (link, video) in videos)
-        {
-            link.SetAttributeValue("href", VideoModal);
-            link.SetAttributeValue("data-bs-toggle", "modal");
-            link.SetAttributeValue("data-bs-target", VideoModal);
-            link.SetAttributeValue("data-model-target", video.AbsoluteUri);
-            link.Attributes.Remove("target");
-        }
+        // data-* 在清理時會全部拿掉，所以清理完才換成系統的影片元件。
+        foreach (var (link, video) in videos) ReplaceWithVideoFrame(link, video);
         return await RewriteCssUrlsAsync(css, pageUrl, result, checkpoint, token);
     }
+
+    // 換成系統的「外嵌影片放大檢視」元件（.YTmodal_frame），前台 Frame.js 會補 YouTube 縮圖並開影片彈窗，後台編輯器也認得。
+    // 舊站連結裡有圖片就沿用當預覽圖；沒有（例 drhsu-biotech 個人化益生菌，縮圖由舊站 JS 畫）就用預設圖，否則連結是 0×0 看不到。
+    // Frame.js 一定要找得到 <img>，沒有會出錯。
+    private static void ReplaceWithVideoFrame(HtmlNode link, Uri video)
+    {
+        if (link.ParentNode is not { } parent) return;
+        var document = link.OwnerDocument;
+        var frame = document.CreateElement("div");
+        frame.AddClass(VideoFrameClass);
+        frame.SetAttributeValue("data-link", VideoEmbedUrl(video));
+        var title = link.GetAttributeValue("title", "").Trim();
+        if (title.Length == 0) title = HtmlEntity.DeEntitize(link.InnerText).Trim();
+        if (title.Length > 0) frame.SetAttributeValue("data-yt-title", title);
+
+        var image = link.Descendants("img").FirstOrDefault()?.CloneNode(true) ?? document.CreateElement("img");
+        if (string.IsNullOrWhiteSpace(image.GetAttributeValue("src", ""))) image.SetAttributeValue("src", DefaultVideoImage);
+        image.AddClass("img-fluid");
+        var button = document.CreateElement("button");
+        button.SetAttributeValue("type", "button");
+        button.AppendChild(image);
+        frame.AppendChild(button);
+        parent.ReplaceChild(frame, link);
+    }
+
+    // Frame.js 會在網址後面直接接「?&autoplay=1」，舊站網址自帶參數（例 ?autohide=1）會變成兩個「?」，所以只留影片 ID。
+    private static string VideoEmbedUrl(Uri video) =>
+        YouTubeId.Match(video.AbsoluteUri) is { Success: true } match
+            ? $"https://www.youtube.com/embed/{match.Groups["id"].Value}"
+            : video.AbsoluteUri;
 
     // 舊站影片頁（2026-12-08 一心育幼院 影音紀錄）：<a href="#window" link="https://www.youtube.com/embed/…">，由舊站 JS 開視窗。
     // YouTube 改用新站版面內建的影片彈窗；其他影片直接連過去。
@@ -64,12 +92,13 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
     {
         var css = new StringBuilder();
         foreach (var style in node.SelectNodes(".//style") ?? Enumerable.Empty<HtmlNode>())
-            css.AppendLine(style.InnerHtml.Replace("<!--", "").Replace("-->", "").Trim());
+            css.AppendLine(StripLineHeights(style.InnerHtml.Replace("<!--", "").Replace("-->", "").Trim()));
 
         var inlineRules = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var element in node.DescendantsAndSelf().Where(x => x.NodeType == HtmlNodeType.Element))
         {
-            var declarations = Regex.Replace(HtmlEntity.DeEntitize(element.GetAttributeValue("style", "")), "[{}<>]", "").Trim();
+            var declarations = StripLineHeights(
+                Regex.Replace(HtmlEntity.DeEntitize(element.GetAttributeValue("style", "")), "[{}<>]", "")).Trim();
             if (element.Name is "td" or "th" or "tr") declarations = UseMinHeight(element, declarations);
             if (declarations.Length == 0) continue;
             var name = InlineClassPrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(declarations)))[..10].ToLowerInvariant();
@@ -80,6 +109,9 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
             css.AppendLine($".{name}{{{declarations}}}");
         return css.ToString();
     }
+
+    // 匯入的文字行高統一 2rem（使用者 2026-12-14 要求，規則寫在 SiteGlobalCssImporter），舊站各處自訂的行高都拿掉，不然會蓋過統一的行高。
+    internal static string StripLineHeights(string css) => LineHeightDeclaration.Replace(css, "");
 
     // 表格的高度原意是「至少這麼高」，但前台把表格改成 flex 後會變成固定高度，文字溢出重疊（使用者 2026-12-08 決定統一改成最小高度）。
     private static string UseMinHeight(HtmlNode cell, string declarations)

@@ -194,6 +194,45 @@ public sealed partial class SiteArticleImporter
         return target with { Id = product.Id, Created = true };
     }
 
+    // 舊站商品都沒標價（使用者 2026-12-14 要求）：商品販售設定改「不開放購物且不顯示商品售價」，前台不會整排顯示「時價」。
+    // 舊站標價在 .sale_price（loadImg.js 列表卡片寫入「$120」；時價寫「$時價」沒有數字）；型錄（prodSalesType 103）不顯示價格。
+    // 只在這次匯入有新建商品時判斷：使用者事後改回別的販售設定，重新匯入不會再蓋掉。
+    // 新站已有標價的商品（非時價、價格或紅利大於 0）時不改，免得把既有商品的售價藏起來。
+    // StoreSetDetail 有記進匯入異動帳，清除匯入／還原時會跟著改回原本的設定。
+    private const string StoreBuyStateKey = "storeBuyState";
+    private const string NoPayNoShowValue = "noPayNoShow";
+    private const string SalePrice = ".//*[contains(concat(' ',normalize-space(@class),' '),' sale_price ')]";
+
+    private async Task HidePricesWhenUnpricedAsync(IEnumerable<HtmlNode?> sources, long websiteId, SiteLayoutResult result,
+        CancellationToken token)
+    {
+        if (result.ProductsCreated == 0 || sources.Any(ShowsPrice) || await HasPricedProductsAsync(websiteId, token)) return;
+        var settingId = await db.StoreSet.AsNoTracking().Where(x => x.key == StoreBuyStateKey && !x.IsDeleted)
+            .Select(x => (long?)x.Id).FirstOrDefaultAsync(token);
+        if (settingId == null) return;
+        var detail = await db.StoreSetDetail
+            .Where(x => x.FK_WebsiteId == websiteId && x.FK_StoreSetId == settingId && !x.IsDeleted)
+            .OrderBy(x => x.Id).FirstOrDefaultAsync(token);
+        if (detail?.value == NoPayNoShowValue) return;
+        if (detail == null)
+        {
+            detail = new StoreSetDetail { FK_WebsiteId = websiteId, FK_StoreSetId = settingId.Value };
+            db.StoreSetDetail.Add(detail);
+        }
+        detail.value = NoPayNoShowValue;
+        await user.SaveChanges(detail);
+        result.AddMessage("舊站商品沒有標示價格，商品販售設定已改為「不開放購物且不顯示商品售價」。");
+    }
+
+    private static bool ShowsPrice(HtmlNode? content) =>
+        content?.SelectNodes(SalePrice)?.Any(node => HtmlEntity.DeEntitize(node.InnerText).Any(char.IsDigit)) == true;
+
+    private Task<bool> HasPricedProductsAsync(long websiteId, CancellationToken token) =>
+        db.Prod_Stocks.AnyAsync(stock => !stock.IsDeleted && !stock.IsTimePrice
+            && db.Prods.Any(product => product.Id == stock.FK_Pid && !product.IsDeleted && product.FK_WebsiteId == websiteId)
+            && db.Prod_Prices.Any(price => price.FK_PSId == stock.Id && !price.IsDeleted
+                && ((price.Price ?? 0) > 0 || (price.Bonus ?? 0) > 0)), token);
+
     private async Task CreateDefaultStockAsync(long productId)
     {
         // 無規格（規格 id 0）、時價：和後台新增商品不選規格、勾「時價」存出來的資料相同。

@@ -112,7 +112,11 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
         await checkpoint();
         // 沒套樣板的頁面一律用 container 包起來（使用者 2026-12-07 要求）；樣板自己有 container，
         // 一般頁面在 BuildPageAsync 包（頁尾要留在外面），這裡只處理相簿沒套成樣板的頁面。
-        if (useGallery && !built.UsedTemplate) built = built with { Html = $"<div class=\"container\">{built.Html}</div>" };
+        if (useGallery && !built.UsedTemplate)
+        {
+            var title = PageTitleHtml(page.SubTitle);
+            built = built with { Html = $"<div class=\"container\">{title}{built.Html}</div>", Css = WithTitleCss(title, built.Css) };
+        }
         var css = ownBanner ? built.Css + "\n" + HideGlobalBanner : built.Css;
         if (!await menuContent.CanWriteAsync(websiteId, menu, write, built.Html, css, result, token, hideGlobalFooter: ownFooter)) return;
         var response = await webMenu.importConten(new MenuSaveContenDto
@@ -148,6 +152,16 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
             SiteSwiperMarkup.ConvertCarousels(banner);
             foreach (var child in banner.ChildNodes.ToArray()) container.AppendChild(child);
         }
+        // 舊站內頁的標題圖（#titleImg）在內文區外面，原本只有文章子頁會放（例 drhsu-biotech 聯絡我們上方的圖被略過）。
+        if (page.TitleImage != null)
+            container.AppendChild(HtmlNode.CreateNode(
+                $"<div class=\"text-center mb-3\"><img class=\"img-fluid\" src=\"{System.Web.HttpUtility.HtmlAttributeEncode(page.TitleImage.AbsoluteUri)}\" " +
+                $"alt=\"{System.Web.HttpUtility.HtmlAttributeEncode(page.SubTitle ?? page.Title ?? "")}\"></div>"));
+        if (page.MissedImages is { Count: > 0 } missed)
+            result.AddWarningAt(page.Url, $"舊站頁面有 {missed.Count} 張圖片不在內文區，沒有匯入，請人工確認：" +
+                string.Join("、", missed.Take(5).Select(x => Path.GetFileName(x.AbsolutePath))) + (missed.Count > 5 ? " 等" : ""));
+        var title = PageTitleHtml(page.SubTitle);
+        if (title != null) container.AppendChild(HtmlNode.CreateNode(title));
         foreach (var child in PrepareContent(page.Content!).ChildNodes.ToArray()) container.AppendChild(child.CloneNode(true));
         // 頁尾不用 container 包（使用者 2026-12-07 要求）。
         if (ownFooter && page.Footer != null) wrapper.AppendChild(PrepareFooter(page.Footer));
@@ -156,9 +170,29 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
         var css = await html.CleanAsync(wrapper, page.Url, result, allowIframes: true, checkpoint, token);
         SiteFormConverter.Restore(wrapper, forms);
         result.FormsConverted += forms.Count;
-        return HasContent(wrapper)
-            ? new SiteGalleryContent(sanitizer.SanitizePublicHtml(wrapper.InnerHtml), sanitizer.SanitizePublicCss(css), false)
+        // 只有補上的標題、舊站內文是空的：仍當空白頁處理（寫「暫無資料」）。
+        return HasContent(WithoutPageTitle(wrapper))
+            ? new SiteGalleryContent(sanitizer.SanitizePublicHtml(wrapper.InnerHtml), WithTitleCss(title, sanitizer.SanitizePublicCss(css)), false)
             : null;
+    }
+
+    // 舊站標題在 #titleBlock 的 h2#sub_title，位置在 #cont 外面，只抓 #cont 會漏掉（例 sf2 公司簡介）。
+    // 一般頁補上和文章同樣式的標題列（使用者 2026-12-14 要求）；舊站沒有 #sub_title 就不補。
+    private const string PageTitleClass = "import-article-title";
+    private const string PageTitleSelector = ".//*[contains(concat(' ',normalize-space(@class),' '),' " + PageTitleClass + " ')]";
+
+    private static string? PageTitleHtml(string? subTitle) =>
+        string.IsNullOrWhiteSpace(subTitle) ? null
+            : $"<div class=\"{PageTitleClass} mb-3\"><span class=\"d-inline-block fw-bold p-2\">{System.Net.WebUtility.HtmlEncode(subTitle.Trim())}</span></div>";
+
+    private static string WithTitleCss(string? titleHtml, string css) =>
+        titleHtml == null ? css : SiteBuiltInTemplates.ArticleTitleCss + "\n" + css;
+
+    private static HtmlNode WithoutPageTitle(HtmlNode wrapper)
+    {
+        var copy = wrapper.CloneNode(true);
+        foreach (var title in copy.SelectNodes(PageTitleSelector)?.ToArray() ?? []) title.Remove();
+        return copy;
     }
 
     private async Task HideGlobalFooterAsync(long menuId, long websiteId, CancellationToken token)
@@ -214,10 +248,12 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
     }
 
     // 舊站頁尾最外層常自帶 container（例 dingyu9989 #foot.container），拿掉讓頁尾滿版；裡面的 container 是內容排版，保留。
+    // 新站頁尾外層是置中的 flex 欄，沒有寬度會縮成內容寬，舊站用百分比寬度＋浮動排的頁尾會被擠成直排（drhsu-biotech），要補滿版。
     internal static HtmlNode PrepareFooter(HtmlNode footer)
     {
         var node = footer.CloneNode(true);
         node.RemoveClass("container");
+        node.AddClass("w-100");
         SiteLegacyBootstrap.Convert(node);
         return node;
     }

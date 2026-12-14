@@ -244,7 +244,7 @@ function FrameInit() {
             $self.find("button").attr({ "data-bs-toggle": "modal", "data-bs-target": "#YTPreviewModal" })
             if ($("body").find("#YTPreviewModal").length == 0) {
                 var html = `<div class="modal fade" id="YTPreviewModal" tabindex="-1" aria-labelledby="YTPreviewModal" aria-hidden="true">
-                                                      <div class="modal-dialog modal-xl">
+                                                      <div class="modal-dialog modal-dialog-centered modal-xl">
                                                         <div class="modal-content bg-black">
                                                             <div class="modal-header">
                                                             <button type="button" data-bs-dismiss="modal" aria-label="Close" class="bg-light btn-close rounded-circle"</button>

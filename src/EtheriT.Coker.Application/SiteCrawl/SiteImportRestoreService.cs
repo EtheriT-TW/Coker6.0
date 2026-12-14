@@ -425,6 +425,7 @@ public sealed class SiteImportRestoreService(CokerDbContext db, LoginUserData us
                 nameof(M.Advertise) => LoadAsync<M.Advertise>(chunk, token),
                 nameof(M.Html_Content) => LoadAsync<M.Html_Content>(chunk, token),
                 nameof(M.TechnicalCertificate) => LoadAsync<M.TechnicalCertificate>(chunk, token),
+                nameof(M.StoreSetDetail) => LoadAsync<M.StoreSetDetail>(chunk, token),
                 _ => throw new InvalidOperationException("不支援還原的資料類型：" + type.Name)
             }));
         return loaded;

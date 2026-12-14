@@ -17,7 +17,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
         IReadOnlySet<string>? ContentLinks = null, IReadOnlyList<string>? Breadcrumb = null,
         IReadOnlyList<SiteMarqueeItem>? Marquee = null, IReadOnlyList<SiteMenuLink>? SectionLinks = null,
         string? SubTitle = null, IReadOnlyList<Uri>? SubCategories = null, Uri? Logo = null,
-        Uri? ExternalUrl = null, Uri? TitleImage = null);
+        Uri? ExternalUrl = null, Uri? TitleImage = null, IReadOnlyList<Uri>? MissedImages = null);
     private const string Banner = "contains(@class,'banner') or contains(@class,'swiper') or contains(@class,'carousel') or contains(@class,'slider') or contains(@class,'hero') or contains(@id,'banner')";
     private const string Footer = "//*[@role='contentinfo' or @id='footer' or contains(concat(' ',normalize-space(@class),' '),' footer ')]";
     private const string LegacyFooter = "//*[ @id='foorerContent' or contains(concat(' ',normalize-space(@class),' '),' foorerContent ') or @id='footerContent' or contains(concat(' ',normalize-space(@class),' '),' footerContent ')]";
@@ -92,6 +92,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
                 {
                     Content = contentNode,
                     TitleImage = SitePageParts.ReadTitleImage(rendered ?? page, reply.Url),
+                    MissedImages = SitePageParts.ReadMissedImages(rendered ?? page, reply.Url),
                     Title = SiteArticleDetector.PageName(rendered ?? page),
                     SubTitle = SiteArticleDetector.ReadSubTitle(rendered ?? page),
                     Breadcrumb = SiteArticleDetector.ReadBreadcrumb(rendered ?? page, reply.Url, root.IdnHost),

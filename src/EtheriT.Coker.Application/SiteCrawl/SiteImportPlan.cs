@@ -38,6 +38,7 @@ internal sealed class SiteImportTarget(FullAuditedEntity entity)
         M.Advertise => "廣告",
         M.Html_Content => "內容區塊",
         M.TechnicalCertificate => "證照",
+        M.StoreSetDetail => "商店設定",
         _ => null
     };
 
@@ -50,6 +51,7 @@ internal sealed class SiteImportTarget(FullAuditedEntity entity)
         M.FooterTemplate => "網站頁尾",
         M.TemplateSections => "網站版頭與輪播",
         M.Website => "樣式、Logo 與版型",
+        M.StoreSetDetail => "商品販售設定",
         _ => $"編號 {Entity.Id}"
     };
 

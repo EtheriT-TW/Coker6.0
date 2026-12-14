@@ -109,6 +109,8 @@
                 return;
             }
 
+            // 每次登入都要跳系統公告 modal（由下一頁的 Bell.js 讀取這個記號）
+            co.Announcement.FlagLoginPopup();
             // Login API 優先使用 HttpOnly LastWebSite Cookie，沒有有效 Cookie 時才使用第一個置頂網站。
             navigateAfterLogin();
         });

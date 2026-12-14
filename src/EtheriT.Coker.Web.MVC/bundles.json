@@ -25,6 +25,7 @@
         "../EtheriT.Coker.Application.Shared/Company/AddressSelect.js",
         "wwwroot/js/CokerCore/Address.js",
         "wwwroot/js/CokerCore/Advertise.js",
+        "wwwroot/js/CokerCore/Announcement.js",
         "wwwroot/js/CokerCore/Articles.js",
         "wwwroot/js/CokerCore/AiManagement.js",
         "wwwroot/js/CokerCore/Company.js",

@@ -148,6 +148,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
         public DbSet<ProvisioningAgentStatus> ProvisioningAgentStatuses { get; set; }
         public DbSet<ProvisioningMetricSample> ProvisioningMetricSamples { get; set; }
         public DbSet<ProvisioningSiteMetricSample> ProvisioningSiteMetricSamples { get; set; }
+        public DbSet<SystemAnnouncement> SystemAnnouncements { get; set; }
 
         public CokerDbContext(DbContextOptions<CokerDbContext> options) : base(options)
         {
@@ -1087,6 +1088,14 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
                  .IsUnique()
                  .HasFilter("[IsDeleted] = 0");
                 o.HasIndex(x => x.EndDate);
+            });
+
+            modelBuilder.Entity<SystemAnnouncement>(o =>
+            {
+                // 清單與通知按鈕都依發布日期新到舊排序
+                o.HasIndex(x => x.PublishDate);
+                // 加欄位時既有公告視為已發佈，客戶後台照常看得到
+                o.Property(x => x.Status).HasDefaultValue(SystemAnnouncementStatusEnum.發佈);
             });
 
             modelBuilder.Entity<WebsiteAlternateUrl>(o =>

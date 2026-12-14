@@ -303,6 +303,7 @@
   #vendorSummary{
     margin:0px 0px 0px 50px;
     line-height:2;
+    text-align:justify;
   }
   #vendorWebsiteRow{
     margin:0.5rem 1rem 0.5rem 0px;
@@ -325,6 +326,7 @@
   }
   #vendorIntro{
     padding:10px;
+    text-align:justify;
   }
   #vendorTagsBlock{
     padding:10px;

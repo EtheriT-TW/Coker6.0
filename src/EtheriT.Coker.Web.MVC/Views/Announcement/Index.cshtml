@@ -1,0 +1,75 @@
+@using EtheriT.Coker.Application.Shared.Dto.Announcement
+@model SystemAnnouncementPageDto
+@{
+    ViewData["Title"] = "公告";
+    // 頁碼只列出目前頁前後各兩頁
+    const int pageWindow = 2;
+    var firstPage = Math.Max(1, Model.Page - pageWindow);
+    var lastPage = Math.Min(Model.TotalPages, Model.Page + pageWindow);
+    // 有分頁時最後一頁不滿一頁，用隱形佔位列補滿，換頁按鈕才不會上下跳
+    var placeholderCount = Model.TotalPages > 1 ? Math.Max(0, Model.PageSize - Model.Items.Count) : 0;
+}
+
+<div class="container-fluid py-4 announcement-page">
+    <div class="announcement-page__heading">
+        <h1 class="announcement-page__title">系統公告</h1>
+        <p class="announcement-page__desc">系統新增的功能與調整會公告在這裡，點標題查看內容。</p>
+    </div>
+
+    @if (Model.TotalCount == 0)
+    {
+        <p class="announcement-page__empty">目前沒有公告。</p>
+    }
+    else
+    {
+        <div class="list-group announcement-list" data-announcement-list-page>
+            @foreach (var item in Model.Items)
+            {
+                <a class="list-group-item list-group-item-action announcement-row"
+                   asp-action="Detail"
+                   asp-route-id="@item.Id"
+                   asp-route-page="@Model.Page"
+                   data-announcement-id="@item.Id">
+                    <span class="badge announcement-row__unread d-none" data-announcement-unread>未讀</span>
+                    <span class="announcement-row__title">@item.Title</span>
+                    <span class="announcement-row__date">@item.PublishDate.ToString("yyyy/MM/dd")</span>
+                </a>
+            }
+            @for (var i = 0; i < placeholderCount; i++)
+            {
+                <div class="list-group-item announcement-row announcement-row--placeholder" aria-hidden="true">
+                    <span class="announcement-row__title">&nbsp;</span>
+                    <span class="announcement-row__date">0000/00/00</span>
+                </div>
+            }
+        </div>
+
+        @if (Model.TotalPages > 1)
+        {
+            <nav class="announcement-pager" aria-label="公告分頁">
+                <ul class="pagination justify-content-center flex-wrap mb-0">
+                    <li class="page-item @(Model.Page <= 1 ? "disabled" : null)">
+                        <a class="page-link" asp-action="Index" asp-route-page="@(Model.Page - 1)" aria-label="上一頁">‹</a>
+                    </li>
+                    @for (var number = firstPage; number <= lastPage; number++)
+                    {
+                        <li class="page-item @(number == Model.Page ? "active" : null)">
+                            <a class="page-link"
+                               asp-action="Index"
+                               asp-route-page="@number"
+                               aria-current="@(number == Model.Page ? "page" : null)">@number</a>
+                        </li>
+                    }
+                    <li class="page-item @(Model.Page >= Model.TotalPages ? "disabled" : null)">
+                        <a class="page-link" asp-action="Index" asp-route-page="@(Model.Page + 1)" aria-label="下一頁">›</a>
+                    </li>
+                </ul>
+                <p class="announcement-pager__info">第 @Model.Page / @Model.TotalPages 頁，共 @Model.TotalCount 則</p>
+            </nav>
+        }
+    }
+</div>
+
+@section scripts {
+    <script src="~/js/Announcement/Index.min.js" asp-append-version="true"></script>
+}

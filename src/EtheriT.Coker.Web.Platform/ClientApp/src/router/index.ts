@@ -64,6 +64,24 @@ export const router = createRouter({
             meta: { title: "編輯網域", nav: "/domains" }
         },
         {
+            path: "/announcements",
+            name: "announcements",
+            component: () => import("@/views/AnnouncementsView.vue"),
+            meta: { title: "系統公告" }
+        },
+        {
+            path: "/announcements/new",
+            name: "announcement-create",
+            component: () => import("@/views/AnnouncementEditView.vue"),
+            meta: { title: "新增公告", nav: "/announcements" }
+        },
+        {
+            path: "/announcements/:id(\\d+)",
+            name: "announcement-edit",
+            component: () => import("@/views/AnnouncementEditView.vue"),
+            meta: { title: "編輯公告", nav: "/announcements" }
+        },
+        {
             path: "/licenses",
             name: "licenses",
             component: () => import("@/views/LicensesView.vue"),
@@ -132,7 +150,8 @@ router.afterEach((to, _from, failure) => {
 const LIST_GRID_STATE_KEYS: Readonly<Record<string, string>> = {
     "/companies": "platform.companies.grid",
     "/websites": "platform.websites.grid",
-    "/domains": "platform.domains.grid"
+    "/domains": "platform.domains.grid",
+    "/announcements": "platform.announcements.grid"
 };
 
 // 只有從自己的新增／編輯頁（meta.nav 指回這個清單）返回才保留搜尋條件，

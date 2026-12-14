@@ -1,0 +1,281 @@
+/* ── 導覽列通知按鈕 ── */
+.announcement-bell__toggle {
+    position: relative;
+}
+
+.announcement-bell__badge {
+    position: absolute;
+    top: 0.25rem;
+    right: 0;
+    min-width: 1.25rem;
+    height: 1.25rem;
+    padding: 0 0.3rem;
+    border-radius: 999px;
+    background-color: #dc3545;
+    color: #fff;
+    font-size: 0.7rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    text-align: center;
+}
+
+.announcement-bell__menu {
+    width: 22rem;
+    max-width: calc(100vw - 1rem);
+    overflow: hidden;
+}
+
+.announcement-bell__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid #e9ecef;
+}
+
+.announcement-bell__heading {
+    font-weight: 600;
+}
+
+.announcement-bell__read-all {
+    padding: 0;
+    font-size: 0.8125rem;
+    text-decoration: none;
+}
+
+.announcement-bell__item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid #f1f3f5;
+    white-space: normal;
+}
+
+.announcement-bell__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.announcement-bell__date {
+    color: #6c757d;
+    font-size: 0.75rem;
+}
+
+.announcement-bell__empty {
+    margin: 0;
+    padding: 1.25rem 1rem;
+    color: #6c757d;
+    text-align: center;
+}
+
+.announcement-bell__more {
+    display: block;
+    padding: 0.625rem 1rem;
+    background-color: #f8f9fa;
+    font-size: 0.875rem;
+    text-align: center;
+    text-decoration: none;
+}
+
+.announcement-bell__more:hover,
+.announcement-bell__more:focus-visible {
+    background-color: #e9ecef;
+}
+
+/* 手機：通知按鈕不在最右邊，往左展開會超出畫面，改成貼齊左右邊界 */
+@media (max-width: 575.98px) {
+    .header .navbar-nav .announcement-bell__menu {
+        position: fixed;
+        top: 3.5rem;
+        left: 0.5rem;
+        right: 0.5rem;
+        width: auto;
+        max-width: none;
+    }
+}
+
+/* ── 公告列表頁 ── */
+.announcement-page__heading {
+    margin-bottom: 1.5rem;
+}
+
+.announcement-page__title {
+    margin: 0 0 0.25rem;
+    font-size: 1.5rem;
+    font-weight: 600;
+}
+
+.announcement-page__desc,
+.announcement-page__empty {
+    margin: 0;
+    color: #6c757d;
+}
+
+.announcement-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.875rem 1rem;
+}
+
+.announcement-row__title {
+    flex: 1 1 16rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
+.announcement-row__date {
+    color: #6c757d;
+    font-size: 0.875rem;
+}
+
+.announcement-row__unread {
+    background-color: #dc3545;
+}
+
+.announcement-row.is-unread {
+    background-color: #fff8e6;
+}
+
+.announcement-row.is-unread:hover,
+.announcement-row.is-unread:focus-visible {
+    background-color: #ffefc2;
+}
+
+/* 最後一頁的佔位列：只留白色背景、框線透明（粗細仍在，高度不變），讓分頁按鈕位置固定 */
+.announcement-row--placeholder {
+    border-color: transparent;
+    pointer-events: none;
+}
+
+.announcement-row--placeholder > * {
+    visibility: hidden;
+}
+
+.announcement-pager {
+    margin-top: 1.5rem;
+}
+
+.announcement-pager__info {
+    margin: 0.5rem 0 0;
+    color: #6c757d;
+    font-size: 0.875rem;
+    text-align: center;
+}
+
+/* ── 公告詳細頁 ── */
+.announcement-detail__back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-bottom: 1rem;
+    text-decoration: none;
+}
+
+.announcement-detail {
+    padding: 1.5rem;
+    border: 1px solid #e9ecef;
+    border-radius: 0.5rem;
+    background-color: #fff;
+}
+
+.announcement-detail__header {
+    margin-bottom: 1.25rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid #e9ecef;
+}
+
+.announcement-detail__title {
+    margin: 0 0 0.375rem;
+    overflow-wrap: anywhere;
+    font-size: 1.5rem;
+    font-weight: 600;
+}
+
+.announcement-detail__date {
+    color: #6c757d;
+    font-size: 0.875rem;
+}
+
+.announcement-detail__content {
+    overflow-wrap: anywhere;
+}
+
+/* 公告 HTML 可能有很寬的表格，改成可以左右捲動，不撐破版面 */
+.announcement-detail__content table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.announcement-detail__content > :last-child {
+    margin-bottom: 0;
+}
+
+@media (max-width: 575.98px) {
+    .announcement-row__date {
+        flex-basis: 100%;
+        order: 3;
+    }
+
+    .announcement-detail {
+        padding: 1rem;
+    }
+
+    .announcement-detail__title {
+        font-size: 1.25rem;
+    }
+}
+
+/* ── 登入後公告 modal ── */
+.announcement-login__title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.announcement-login__summary {
+    margin: 0;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid #e9ecef;
+    color: #495057;
+}
+
+.announcement-login__item {
+    color: inherit;
+    text-decoration: none;
+}
+
+.announcement-login__item:hover,
+.announcement-login__item:focus {
+    background-color: #f8f9fa;
+    color: inherit;
+}
+
+.announcement-login__item:last-child {
+    border-bottom: 0;
+}
+
+.announcement-login__more {
+    margin-right: auto;
+    text-decoration: none;
+}
+
+@media (max-width: 575.98px) {
+    .announcement-login__footer {
+        flex-wrap: wrap;
+    }
+
+    .announcement-login__footer > .btn {
+        flex: 1 1 100%;
+        margin: 0.25rem 0;
+    }
+}

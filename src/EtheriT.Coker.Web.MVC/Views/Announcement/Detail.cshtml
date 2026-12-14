@@ -1,0 +1,27 @@
+@using EtheriT.Coker.Application.Shared.Dto.Announcement
+@model SystemAnnouncementDetailDto
+@{
+    // 維持左側選單「公告」為選取狀態
+    ViewData["Title"] = "公告";
+    var returnPage = ViewData["ReturnPage"] as int? ?? 1;
+}
+
+<div class="container-fluid py-4 announcement-page">
+    <a class="announcement-detail__back" asp-action="Index" asp-route-page="@returnPage">
+        <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+        返回公告列表
+    </a>
+
+    <article class="announcement-detail" data-announcement-detail data-announcement-id="@Model.Id">
+        <header class="announcement-detail__header">
+            <h1 class="announcement-detail__title">@Model.Title</h1>
+            <time class="announcement-detail__date" datetime="@Model.PublishDate.ToString("yyyy-MM-dd")">@Model.PublishDate.ToString("yyyy/MM/dd")</time>
+        </header>
+        @* 內容已在 Platform 存檔時以 HtmlSanitizer 清理 *@
+        <div class="announcement-detail__content">@Html.Raw(Model.Content)</div>
+    </article>
+</div>
+
+@section scripts {
+    <script src="~/js/Announcement/Index.min.js" asp-append-version="true"></script>
+}

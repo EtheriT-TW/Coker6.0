@@ -13,6 +13,11 @@
 </nav>
 <nav class="navigation">
 	<ul>
+		<li class="@(ViewData["Title"]?.ToString() == "公告" ? "active" : "")">
+			<a title="公告" asp-controller="Announcement" asp-action="Index">
+				<span class="nav-icon material-symbols-outlined">campaign</span>公告
+			</a>
+		</li>
 		@{
 			string PageName;
 			foreach (var item in Model.Jobs)

@@ -111,6 +111,10 @@ namespace EtheriT.Coker.Web.MVC.Middleware
             bool isWelcomeController =
                 string.Equals(controllerName, "Welcome", StringComparison.OrdinalIgnoreCase);
 
+            // 系統公告：所有後台使用者都看得到，不走頁面權限（也不列在權限控制頁）
+            bool isAnnouncementController =
+                string.Equals(controllerName, "Announcement", StringComparison.OrdinalIgnoreCase);
+
             // Account 全部放行：
             // Index / Register / Forget / NewPassword / Privacy / Error
             // 不在 Middleware 裡面重新導頁，避免影響 token 更新或登入頁流程
@@ -160,8 +164,8 @@ namespace EtheriT.Coker.Web.MVC.Middleware
             context.Items[CokerContextKeys.NavigationSite] = site;
 
 
-            // Welcome 有 Sidebar，但不需要檢查目前頁面的選單權限
-            if (isWelcomeController)
+            // Welcome、系統公告有 Sidebar，但不需要檢查目前頁面的選單權限
+            if (isWelcomeController || isAnnouncementController)
             {
                 await _next(context);
                 return;

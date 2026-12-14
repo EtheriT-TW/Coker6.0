@@ -22,26 +22,26 @@
                 </i>
             </a>
         </li>
-        <li class="nav-item notification d-none">
-            <a href="#" id="notificationDropdown" class="nav-link" data-bs-toggle="dropdown" aria-expanded="false">
-                <span class="material-symbols-outlined align-middle">notifications_none</span>
+        <li class="nav-item dropdown announcement-bell" data-announcement-bell>
+            <a href="#"
+               id="announcementDropdown"
+               class="nav-link announcement-bell__toggle"
+               data-announcement-toggle
+               data-bs-toggle="dropdown"
+               data-bs-auto-close="outside"
+               aria-expanded="false"
+               aria-label="系統公告">
+                <span class="material-symbols-outlined align-middle" aria-hidden="true">campaign</span>
+                <span class="announcement-bell__badge d-none" data-announcement-badge aria-hidden="true"></span>
             </a>
-            <div class="dropdown-menu p-0 dropdown-lg notificationDropdown dropdown-menu-end" aria-labelledby="notificationDropdown">
-                <a class="dropdown-item py-3 border-bottom" href="#">
-                    <p class="text-muted mb-1"><small>John Doe Application</small></p>
-                    <div class="progress" style="height:8px;">
-                        <div class="progress-bar bg-success" role="progressbar" style="width: 25%" aria-valuenow="25" aria-valuemin="0" aria-valuemax="100"></div>
-                    </div>
-                </a>
-                <a class="dropdown-item py-3 border-bottom" href="#">
-                    <p class="text-muted mb-1"><small>Akshay Application</small></p>
-                    <div class="progress" style="height:8px;">
-                        <div class="progress-bar bg-warning" role="progressbar" style="width: 75%" aria-valuenow="75" aria-valuemin="0" aria-valuemax="100"></div>
-                    </div>
-                </a>
-                <a class="dropdown-item whitespace-normal py-3 border-bottom" href="#">
-                    <div class="media"><img class="me-3 rounded" width="26" src="/images/user.png"><div class="media-body"><h6 class="m-0 weight-400">Media heading</h6><small class="text-muted">Cras sit amet nibh libero, in gravida nulla. Nulla vel metus scelerisque ante.</small></div></div>
-                </a><a class="dropdown-item py-3 border-bottom" href="#"><p class="text-muted mb-1"><small>Uploading Documents</small></p><div class="progress" style="height:8px;"><div class="progress-bar-animated bg-primary progress-bar-striped" role="progressbar" style="width: 40%" aria-valuenow="10" aria-valuemin="0" aria-valuemax="100"></div></div></a><a class="dropdown-item py-3 border-bottom" href="#"><span class="badge badge-pill badge-danger me-2">Warning</span><small class="text-muted">Somthing went wrong !</small></a><button type="button" class="btn btn-light btn-sm btn-block">View All</button>
+            <div class="dropdown-menu dropdown-menu-end p-0 announcement-bell__menu" aria-labelledby="announcementDropdown">
+                <div class="announcement-bell__header">
+                    <span class="announcement-bell__heading">系統公告</span>
+                    <button type="button" class="btn btn-link btn-sm announcement-bell__read-all d-none" data-announcement-read-all>全部標為已讀</button>
+                </div>
+                <div class="announcement-bell__list" data-announcement-list></div>
+                <p class="announcement-bell__empty d-none" data-announcement-empty>沒有未讀公告</p>
+                <a class="announcement-bell__more" asp-controller="Announcement" asp-action="Index">查看全部公告</a>
             </div>
         </li>
         <li class="nav-item ml-sm-3 user-logedin dropdown">
@@ -57,3 +57,32 @@
         </li>
     </ul>
 </nav>
+
+@* 登入後跳出的系統公告（由 Bell.js 控制，沒有未讀就不跳） *@
+<div class="modal fade announcement-login"
+     id="announcementLoginModal"
+     tabindex="-1"
+     aria-labelledby="announcementLoginTitle"
+     aria-hidden="true"
+     data-announcement-login-modal>
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title announcement-login__title" id="announcementLoginTitle">
+                    <span class="material-symbols-outlined" aria-hidden="true">campaign</span>
+                    系統公告
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+            </div>
+            <div class="modal-body p-0">
+                <p class="announcement-login__summary" data-announcement-login-summary></p>
+                <div class="announcement-login__list" data-announcement-login-list></div>
+            </div>
+            <div class="modal-footer announcement-login__footer">
+                <a class="btn btn-link announcement-login__more" asp-controller="Announcement" asp-action="Index">查看全部公告</a>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">稍後再看</button>
+                <button type="button" class="btn btn-primary" data-announcement-login-read-all>全部標為已讀</button>
+            </div>
+        </div>
+    </div>
+</div>

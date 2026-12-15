@@ -133,7 +133,15 @@
     line-height: 1.6;
 }
 
-/* 箭頭圓鈕就是連結；::before 撐滿整個門片，讓整塊都能點 */
+/* 箭頭圓鈕就是連結；::before 撐滿整個門片，讓整塊都能點
+ * 連結本身必須維持 position:static，::before 才會以門片／元件為基準撐滿；
+ * 網站共用樣式有 a:focus { position:relative }，按下滑鼠時連結取得焦點就會把 ::before 縮回箭頭大小，
+ * 放開滑鼠時落在門片上，點擊就不會觸發連結，所以 :focus 也要壓回 static */
+.split_door_link,
+.split_door_link:focus {
+    position: static;
+}
+
 .split_door_link {
     grid-column: 2;
     grid-row: 1 / span 2;

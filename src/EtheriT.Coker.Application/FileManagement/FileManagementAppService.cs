@@ -412,12 +412,14 @@ namespace EtheriT.Coker.Application.FileManagement
             var files = await _dbContext.FileUploads
                 .Where(item => familyIds.Contains(item.Id))
                 .ToListAsync();
+            // 外部連結沒有實體檔，照樣記進資源回收桶（不搬檔），之後才能從回收桶或全站還原拿回來。
             var existingFiles = files
-                .Where(item => !string.IsNullOrWhiteSpace(item.DownloadFileName)
-                    && File.Exists(FileRecycleStorage.GetStoredRecyclePath(
-                        _uploadPathResolver,
-                        orgName,
-                        item.DownloadFileName!)))
+                .Where(item => FileRecycleStorage.IsExternalUrl(item.DownloadFileName)
+                    || (!string.IsNullOrWhiteSpace(item.DownloadFileName)
+                        && File.Exists(FileRecycleStorage.GetStoredRecyclePath(
+                            _uploadPathResolver,
+                            orgName,
+                            item.DownloadFileName!))))
                 .ToList();
             var existingIds = existingFiles.Select(item => item.Id).ToHashSet();
             var missingFiles = files.Where(item => !existingIds.Contains(item.Id)).ToList();
@@ -565,8 +567,10 @@ namespace EtheriT.Coker.Application.FileManagement
                 bindings,
                 bindingGuids);
 
+            // 外部連結不佔實體路徑，同一個網址有其他資料也能還原。
             var restorePaths = files
-                .Where(item => !string.IsNullOrWhiteSpace(item.DownloadFileName))
+                .Where(item => !string.IsNullOrWhiteSpace(item.DownloadFileName)
+                    && !FileRecycleStorage.IsExternalUrl(item.DownloadFileName))
                 .Select(item => item.DownloadFileName!)
                 .ToList();
             var pathConflict = await _dbContext.FileUploads

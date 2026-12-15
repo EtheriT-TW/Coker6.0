@@ -109,7 +109,7 @@ namespace EtheriT.Coker.Application
 
             if (p.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                 p.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                throw new Exception("外部 URL 無法轉換為實體檔案路徑");
+                throw new InvalidOperationException("外部 URL 無法轉換為實體檔案路徑");
 
             const string uploadRoot = "/upload/";
             string relativePath;

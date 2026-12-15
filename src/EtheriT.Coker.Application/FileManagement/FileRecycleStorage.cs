@@ -10,6 +10,15 @@ namespace EtheriT.Coker.Application.FileManagement
     {
         public const string DirectoryName = "_Remove";
 
+        // 外嵌影片、Excel 匯入的圖片連結只存網址、沒有實體檔：移入、還原、永久刪除都只處理資料，不搬檔。
+        public static bool IsExternalUrl(string? downloadFileName)
+        {
+            var path = downloadFileName?.Trim();
+            return path != null
+                && (path.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                    || path.StartsWith("https://", StringComparison.OrdinalIgnoreCase));
+        }
+
         public static IReadOnlyList<FileRecycleMove> MoveToRecycleBin(
             IUploadPathResolver uploadPathResolver,
             string orgName,
@@ -20,7 +29,7 @@ namespace EtheriT.Coker.Application.FileManagement
             {
                 foreach (var file in files)
                 {
-                    if (string.IsNullOrWhiteSpace(file.DownloadFileName))
+                    if (string.IsNullOrWhiteSpace(file.DownloadFileName) || IsExternalUrl(file.DownloadFileName))
                         continue;
 
                     var originalPath = uploadPathResolver
@@ -63,7 +72,7 @@ namespace EtheriT.Coker.Application.FileManagement
             {
                 foreach (var file in files)
                 {
-                    if (string.IsNullOrWhiteSpace(file.DownloadFileName))
+                    if (string.IsNullOrWhiteSpace(file.DownloadFileName) || IsExternalUrl(file.DownloadFileName))
                         continue;
 
                     var originalPath = uploadPathResolver
@@ -115,6 +124,9 @@ namespace EtheriT.Coker.Application.FileManagement
             string orgName,
             string downloadFileName)
         {
+            if (IsExternalUrl(downloadFileName))
+                return;
+
             var recyclePath = GetRecyclePath(uploadPathResolver, orgName, downloadFileName);
             if (File.Exists(recyclePath))
             {

@@ -1,3 +1,9 @@
+## 2026-12-15 資安誤報、結案與 Platform 公告分離
+
+保留 SecurityMonitoring.Index.contracts → sandbox/security-monitoring，新增固定資料斷言：MSRC FixedBuild／KB、Windows 不匹配 Linux／Mac OS、Server／Server Core、20348.6019 已達 20348.5622 門檻、同分支版本比較、待重啟／缺必要資訊／缺修補版本不關閉、Runtime 實際與宣告版區別、兩主機同 CVE 合併目前提醒、修補關閉與重新出現事件、來源失敗或未回報主機不自動關閉、完整 OSV 回應不再受影響時結案；Platform 一般公告讀取與編輯共用政策排除所有資安提醒。只使用獨立 InMemory 與假 HTTP handler，不接觸客戶 DB 或主機。
+
+新增 FindingHistory 子頁來源與明確歸屬 Index 的排除說明；一般角色拒絕、關閉歷程、分頁篩選、待重啟、舊 Worker、Platform GET／PUT、MVC 鈴鐺及重新通知列入原 browser 內部人工規格，不列自動通過數。需使用者產生 ReconcileSecurityFindings Migration，完整指令與檔案對照見 docs/SECURITY_MONITORING.md 的 2026-12-15 修訂。本次僅靜態、JSON／來源／diff 檢查，未編譯、執行測試／隔離案例、Migration、實際 HTTP、SQL 或瀏覽器驗收。沒有 bundle 變更。
+
 ## 2026-12-14 指定站台短期頁面耗時觀測
 
 新增預設關閉的PageDiagnostics：僅設定網域、有效最長一小時及最多100次GET／HEAD請求啟用；其他站台不建立計時器或明細、不寫檔，關閉時不掛SQL攔截器。以請求專屬Feature保存最多128筆，追蹤Controller／Razor、站台前置、選單、舊內容修復、清洗、SEO、目錄預載、發布資源與產物讀取／等待／重建／寫入。SQL只沿用EF既有執行時間，不記命令或參數。

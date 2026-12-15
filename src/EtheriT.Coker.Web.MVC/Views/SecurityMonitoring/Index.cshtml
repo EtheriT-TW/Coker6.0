@@ -10,8 +10,8 @@
 <div class="container-fluid py-4">
     <h1>資安監控紀錄</h1>
     <p class="text-muted">時間以台灣時間（UTC+8）顯示。</p>
-    <p>每日台灣時間凌晨 2 點集中檢查 Microsoft 安全公告與部署 NuGet 套件公告。中風險以上的相關項目以系統公告提醒系統管理者。</p>
-    <div class="alert alert-info">本階段不安裝更新、不核驗 Windows KB 修補完成狀態。產品符合公告範圍仍需核對適用條件；未知等級不代表低風險。DB Server 尚未納入盤點，未回報及檢查失敗均不代表安全。</div>
+    <p>每日台灣時間凌晨 2 點集中檢查安全公告；中風險以上的相關項目彙整成資安提醒，僅供系統管理者查看。</p>
+    <div class="alert alert-info">依官方產品、作業系統、安裝型態與修補組建／Runtime 版本比對，不執行更新安裝。缺少修補依據、待重啟或盤點資訊不足時保留待確認；來源失敗不因沒有命中就關閉風險。DB Server 尚未納入盤點。</div>
     @if (TempData["SecurityMessage"] is string message) { <div class="alert alert-info" role="status">@message</div> }
     <form asp-action="Check" method="post" class="mb-4">
         <button class="btn btn-primary" type="submit">立即檢查資安公告</button>
@@ -28,6 +28,7 @@
             @if (row != null && snapshot != null)
             {
                 <p class="mt-2">@snapshot.OsName ／ @snapshot.OsBuild<br />最後成功回報：@Time(row.LastReportedAtUtc == default ? null : row.LastReportedAtUtc)</p>
+                <p>安裝型態：@(snapshot.InstallationType ?? "尚未回報") ／ 架構：@(snapshot.Architecture ?? "尚未回報") ／ 重啟狀態：@(snapshot.RebootPending == true ? "待重新啟動" : snapshot.RebootPending == false ? "未回報待重啟" : "尚未回報，需更新 Worker")</p>
                 @if (row.LastError != null) { <p class="text-danger">@row.LastError</p> }
                 <div class="table-responsive"><table class="table table-sm"><thead><tr><th>產品</th><th>版本</th><th>來源</th></tr></thead><tbody>
                 @foreach (var product in snapshot.Products) { <tr><td>@product.Name</td><td>@product.Version</td><td>@Usage(product.Usage)</td></tr> }
@@ -43,12 +44,14 @@
     { <tr><td>@Time(scan.RequestedAtUtc)</td><td>@(scan.RequestedBy.HasValue ? "管理者手動檢查" : "每日排程")</td><td>@Time(scan.StartedAtUtc)<br />@Time(scan.CompletedAtUtc)</td><td>@Status(scan.Status)</td><td>@scan.Summary</td></tr> }
     </tbody></table></div>
     <h2 class="h4 mt-4">漏洞與更新提醒</h2>
-    <p>下列保留歷史發現；上次發現時間不等於已修補時間，未再次命中也不自動標為已修補。Windows、.NET Framework 與 .NET 的比對屬產品範圍提示；套件依部署版本查詢受影響範圍。未收錄的產品、未讀取的程序與非 NuGet 套件不在本階段完整覆蓋範圍。</p>
-    <div class="table-responsive"><table class="table"><thead><tr><th>主機／產品</th><th>漏洞</th><th>風險</th><th>影響判定</th><th>公告更新／最後發現／通知時間</th></tr></thead><tbody>
+    <p>預設只列追蹤中的項目。已確認不適用或符合修補門檻的風險會關閉並保留歷程；之後重新出現會恢復追蹤。未收錄的產品及無法完整讀取的版本不代表安全。</p>
+    <p><a asp-action="Index" asp-route-showClosed="false">追蹤中</a> ／ <a asp-action="Index" asp-route-showClosed="true">包含已關閉</a></p>
+    <div class="table-responsive"><table class="table"><thead><tr><th>主機／產品</th><th>漏洞</th><th>風險／狀態</th><th>判定依據與修補資訊</th><th>公告更新／最後確認／通知時間</th></tr></thead><tbody>
     @foreach (var finding in Model.Findings)
-    { <tr><td>@finding.ServerId<br />@finding.Product</td><td><a href="@finding.SourceUrl" target="_blank" rel="noopener noreferrer">@finding.Cve</a><br />@finding.Title</td><td>@SecurityMonitoringJob.SeverityLabel(finding.Severity)</td><td>@finding.Assessment</td><td>@Time(finding.SourceUpdatedAtUtc)<br />@Time(finding.LastSeenAtUtc)<br />@Time(finding.NotifiedAtUtc)</td></tr> }
+    { <tr><td>@finding.ServerId<br />@finding.Product</td><td><a href="@finding.SourceUrl" target="_blank" rel="noopener noreferrer">@finding.Cve</a><br />@finding.Title<br /><a asp-action="FindingHistory" asp-route-id="@finding.Id">查看處理歷程</a></td><td>@SecurityMonitoringJob.SeverityLabel(finding.Severity)<br />@(finding.IsClosed ? "已關閉" : "追蹤中")</td><td>@finding.Assessment<br />修補版本：@(string.IsNullOrEmpty(finding.FixedVersions) ? "官方未提供可比對版本" : finding.FixedVersions)<br />相關更新：@(string.IsNullOrEmpty(finding.FixKnowledgeBases) ? "無可確認的 KB" : finding.FixKnowledgeBases)
+    @if (finding.IsClosed) { <p>關閉時間：@Time(finding.ClosedAtUtc)</p> }</td><td>@Time(finding.SourceUpdatedAtUtc)<br />@Time(finding.EvaluatedAtUtc)<br />@Time(finding.NotifiedAtUtc)</td></tr> }
     </tbody></table></div>
     <p>共 @Model.Total 項，第 @Model.Page 頁</p>
-    @if (Model.Page > 1) { <a asp-action="Index" asp-route-page="@(Model.Page - 1)" class="btn btn-outline-secondary">上一頁</a> }
-    @if (Model.Page * 50 < Model.Total) { <a asp-action="Index" asp-route-page="@(Model.Page + 1)" class="btn btn-outline-secondary">下一頁</a> }
+    @if (Model.Page > 1) { <a asp-action="Index" asp-route-page="@(Model.Page - 1)" asp-route-showClosed="@Model.ShowClosed" class="btn btn-outline-secondary">上一頁</a> }
+    @if (Model.Page * 50 < Model.Total) { <a asp-action="Index" asp-route-page="@(Model.Page + 1)" asp-route-showClosed="@Model.ShowClosed" class="btn btn-outline-secondary">下一頁</a> }
 </div>

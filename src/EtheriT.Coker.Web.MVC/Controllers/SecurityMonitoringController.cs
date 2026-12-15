@@ -12,19 +12,20 @@ namespace EtheriT.Coker.Web.MVC.Controllers;
 public sealed class SecurityMonitoringController(LoginUserData user, CokerDbContext db, SecurityMonitoringJob job) : Controller
 {
     [HttpGet]
-    public async Task<IActionResult> Index(int page = 1, CancellationToken token = default)
+    public async Task<IActionResult> Index(int page = 1, CancellationToken token = default, bool showClosed = false)
     {
         if (!await user.isSystemUser()) return Forbid();
         ViewData["Title"] = "SecurityMonitoring";
         var inventories = await db.SecurityInventories.AsNoTracking().ToListAsync(token);
         var hosts = await db.ProvisioningAgentStatuses.AsNoTracking().Select(x => x.ServerId).ToListAsync(token);
-        var total = await db.SecurityFindings.CountAsync(token);
+        var query = db.SecurityFindings.AsNoTracking().Where(x => showClosed || !x.IsClosed);
+        var total = await query.CountAsync(token);
         page = Math.Clamp(page, 1, Math.Max(1, (total + 49) / 50));
         return View(new SecurityMonitoringPage(
             inventories.GroupBy(x => x.ServerId).Select(x => x.OrderByDescending(r => r.CollectedAtUtc).ThenByDescending(r => r.Id).First()).ToArray(),
             hosts, await db.SecurityScans.AsNoTracking().OrderByDescending(x => x.Id).Take(30).ToListAsync(token),
-            await db.SecurityFindings.AsNoTracking().OrderByDescending(x => x.LastSeenAtUtc).ThenByDescending(x => x.Id)
-                .Skip((page - 1) * 50).Take(50).ToListAsync(token), page, total));
+            await query.OrderByDescending(x => x.EvaluatedAtUtc).ThenByDescending(x => x.Id)
+                .Skip((page - 1) * 50).Take(50).ToListAsync(token), page, total, showClosed));
     }
 
     [HttpPost, ValidateAntiForgeryToken]
@@ -48,5 +49,16 @@ public sealed class SecurityMonitoringController(LoginUserData user, CokerDbCont
         ViewData["Title"] = "SecurityMonitoring";
         return View(await db.SecurityInventories.AsNoTracking().Where(x => x.ServerId == serverId)
             .OrderByDescending(x => x.CollectedAtUtc).ThenByDescending(x => x.Id).Take(100).ToListAsync(token));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> FindingHistory(long id, CancellationToken token)
+    {
+        if (!await user.isSystemUser()) return Forbid();
+        ViewData["Title"] = "SecurityMonitoring";
+        var finding = await db.SecurityFindings.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, token);
+        if (finding == null) return NotFound();
+        return View(new SecurityFindingHistory(finding, await db.SecurityFindingEvents.AsNoTracking().Where(x => x.FindingId == id)
+            .OrderByDescending(x => x.Id).Take(100).ToListAsync(token)));
     }
 }

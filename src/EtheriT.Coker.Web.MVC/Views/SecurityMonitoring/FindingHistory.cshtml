@@ -1,0 +1,11 @@
+@model EtheriT.Coker.Web.MVC.Services.Security.SecurityFindingHistory
+<div class="container-fluid py-4">
+    <h1>資安風險處理歷程</h1>
+    <p>@Model.Finding.Cve ／ @Model.Finding.ServerId ／ @Model.Finding.Product</p>
+    <a asp-action="Index" asp-route-showClosed="true">返回資安監控紀錄</a>
+    <div class="table-responsive"><table class="table"><thead><tr><th>台灣時間</th><th>狀態</th><th>判定依據</th></tr></thead><tbody>
+    @foreach (var entry in Model.Events)
+    { <tr><td>@entry.AtUtc.AddHours(8).ToString("yyyy/MM/dd HH:mm:ss")</td><td>@(entry.IsClosed ? "已關閉" : "追蹤中")</td><td>@entry.Reason</td></tr> }
+    </tbody></table></div>
+    <p>顯示最近 100 筆變更；升級前的紀錄未補造歷程。</p>
+</div>

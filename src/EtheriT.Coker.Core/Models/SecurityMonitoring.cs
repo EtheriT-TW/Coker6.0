@@ -28,6 +28,13 @@ public sealed class SecurityScan
 
 public sealed class SecurityFinding
 {
+    public bool IsClosed { get; set; }
+    public DateTime? ClosedAtUtc { get; set; }
+    public string? CloseReason { get; set; }
+    public DateTime? EvaluatedAtUtc { get; set; }
+    public string? FixedVersions { get; set; }
+    public string? FixKnowledgeBases { get; set; }
+    public bool NotificationEligible { get; set; }
     public long Id { get; set; }
     [MaxLength(64)] public string FindingKey { get; set; } = "";
     [MaxLength(100)] public string ServerId { get; set; } = "";
@@ -42,6 +49,17 @@ public sealed class SecurityFinding
     public DateTime? NotifiedAtUtc { get; set; }
     public long ScanId { get; set; }
     public string Revision { get; set; } = "";
+}
+
+public sealed class SecurityFindingEvent
+{
+    public long Id { get; set; }
+    public long FindingId { get; set; }
+    public SecurityFinding Finding { get; set; } = null!;
+    public long ScanId { get; set; }
+    public DateTime AtUtc { get; set; }
+    public bool IsClosed { get; set; }
+    public string Reason { get; set; } = "";
 }
 
 public sealed class SecuritySourceDocument

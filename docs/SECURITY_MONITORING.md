@@ -1,4 +1,49 @@
-# 第一階段資安監控
+# 資安監控
+
+## 2026-12-15 誤報、風險關閉與 Platform 公告分離
+
+本節為目前有效行為，取代下方第一階段原始規格中的「僅依產品範圍、不關閉歷史發現、每主機產品各發一則公告、Platform 系統管理者可看資安公告」。
+
+- Worker 盤點新增 OsFamily、Architecture、InstallationType、RebootPending 與 PackageInventoryComplete，仍沿用原心跳，不增加 appsettings。需更新 AP 的 Worker，舊版資訊不足時保留待確認，不能假裝已修補。盤點指紋包含上述欄位，資訊改變會新增歷程。
+- Windows 與 .NET 公告先比對 OS、產品發行版、架構及 Server／Server Core；Windows 不再命中 Linux／Mac OS。產品未提供明確適用條件或主機未回報必要欄位時保持未知，不以猜測判定不適用。
+- 解析 MSRC 各產品的 Remediations Type=2、FixedBuild 及 KB。Windows 僅比較同一 major/minor/build 分支的組建修訂；後續累積更新可涵蓋舊修補，不以找不到舊 KB 判定有漏洞。程式沒有硬編碼任何 CVE 或 KB。
+- Windows 達官方修補組建且無待重啟資訊時才關閉；待重啟保持追蹤，未回報重啟狀態保持待確認。Runtime 以同 major/minor 的已安裝、載入與應用程式內含版本核對，宣告的 framework 版本不能作為已修補證據。ASP.NET 公告優先檢查 ASP.NET Runtime；.NET Framework 缺乏可比較的檔案版本時維持待確認。
+- 已存在項目經正面證據判定修補或不適用後關閉；成功且完整的 OSV 版本查詢不再列出該漏洞，或完整部署盤點已無該版本時也可關閉。來源失敗、部分查詢、離線、過期、舊 Worker 或缺少修補門檻，不因「沒有再次命中」就關閉。
+- 新增 IsClosed／ClosedAtUtc／CloseReason／EvaluatedAtUtc／FixedVersions／FixKnowledgeBases／NotificationEligible，預設只列追蹤中；「包含已關閉」及「查看處理歷程」可查證據、關閉時間及重新出現。SecurityFindingEvents 保留建立、判定變化、關閉與重新開啟，不刪歷史。
+- 資安提醒按 CVE 彙整跨主機與產品，保留一則目前提醒。重大修訂、受影響範圍改變或風險重新出現可產生新提醒；舊提醒保留為非發佈歷史。全部相關風險已確認關閉時停用該提醒，MVC 鈴鐺／列表／直接內容也不再顯示已關閉 CVE 的目前提醒。
+- 資安提醒仍沿用 MVC 現有提醒傳遞機制與系統維護資格，但不屬於 Platform 的通用公告管理。Platform 列表、詳細 GET 與 PUT 統一使用 SystemAnnouncementVisibility.Platform；舊的 SystemAdministratorsOnly 資安資料也一律排除，系統管理者不能從一般公告管理編輯或重新發佈。
+- 舊版通報不刪除、不透過本輪 SQL 清除。部署、主機回報與重新掃描後才依證據關閉既有誤報；未完整驗證的舊通報保留追蹤。沒有直接修改執行環境資料。
+
+### 本次檔案變更
+
+| 檔案（src 下，省略 EtheriT.Coker. 前綴） | 內容與理由 |
+|---|---|
+| Application.Shared/Common/SecurityInventory.cs、Provisioning.Worker/Monitoring/SecurityInventoryCollector.cs | 回報主機平台、安裝型態、架構、待重啟及盤點完整度，避免跨平台與安裝型態誤報。 |
+| EntityFrameworkCore/EntityFrameworkCore/SecurityInventoryRecorder.cs | 驗證及指紋納入新增盤點資訊。 |
+| Web.MVC/Services/Security/SecurityAdvisories.cs | 官方修補組建／KB 解析及適用、修補、未知、待重啟判定。 |
+| Web.MVC/Services/Security/SecurityFindingLifecycle.cs | 關閉、重新開啟與判定歷程，不以失敗或缺資料當成修補。 |
+| Web.MVC/Services/Security/SecurityMonitoringJob.cs | 項目重新評估、完整套件查詢後關閉、CVE 提醒彙整、舊提醒退役。 |
+| Core/Models/SecurityMonitoring.cs、Core/Models/SystemAnnouncement.cs、EntityFrameworkCore/EntityFrameworkCore/CokerDbContext.cs | 關閉欄位、事件表、提醒 CVE／指紋、關聯與併發控制；Platform 通用公告範圍政策。 |
+| Application/Announcement/SystemAnnouncementAppService.cs、Web.Platform/Controllers/Api/AnnouncementsController.cs | MVC 排除已結案的目前提醒；Platform 一般公告 API 全面排除資安提醒。 |
+| Web.MVC/Controllers/SecurityMonitoringController.cs、Services/Security/SecurityMonitoringPage.cs、Views/SecurityMonitoring/Index.cshtml、Views/SecurityMonitoring/FindingHistory.cshtml、Middleware/AuthenticationMiddleware.cs | 追蹤中／已關閉、修補依據與處理歷程，子頁沿用系統維護權限。 |
+| Web.MVC/Diagnostics/BackofficeSandboxSecurityChecks.cs、Diagnostics/backoffice-cases.json、docs/BACKOFFICE_FUNCTION_TESTS.md | 保留原案例 ID，擴充誤報與生命週期隔離斷言及內部人工規格。 |
+
+### 使用者 Migration 與驗證
+
+建議新增 Migration：`ReconcileSecurityFindings`。本次未建立／套用，也沒有手寫 Migration、Designer 或 Snapshot。
+
+```powershell
+dotnet ef migrations add ReconcileSecurityFindings --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+dotnet ef database update ReconcileSecurityFindings --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+```
+
+建立命令可能編譯與還原套件，寫入 bin／obj 並產生 Migration／Designer／Snapshot；套用命令會新增歷程表、FK／索引與風險／提醒欄位，也可能套用先前待執行的 Migration。舊風險預設未關閉，舊公告的 CVE／指紋為 null，後續重新掃描才重整，不預先宣稱舊風險均已修補。需先檢查 Migration 及連線目標。時間依編譯、資料量與資料庫環境，可能較久，無法預先保證。
+
+編譯指令沿下方三個專案；先由使用者套用經檢查的 Migration，再更新 Platform／MVC 與 AP Worker，等主機回報新欄位後重新掃描。無 JavaScript 或 generated asset 變更，不需 create-bundles。
+
+新增隔離斷言已實作但未執行：Windows／Linux／Mac OS、Server Core、20348.6019 對 20348.5622、KB 取代覆蓋、Runtime 修補版與宣告版、待重啟／舊 Worker／缺修補資料、同 CVE 兩主機只一則目前提醒、關閉／重新開啟事件、來源失敗與未回報主機不關閉、完整 OSV 結果關閉，以及 Platform 共用政策不包含資安資料。人工另驗證 Platform GET／PUT、MVC 計數與直接內容、追蹤中／已關閉分頁、歷程拒絕與實際 Worker 待重啟。未執行 build、test、隔離案例、實際來源查詢、瀏覽器、Migration 或 SQL 寫入；不能宣稱已編譯或通過 SQL／主機驗證。
+
+## 原始第一階段規格（上述修訂優先）
 
 入口：MVC「系統檢測 → 資安監控紀錄」。授權沿用 `LoginUserData.isSystemUser()`，即有效的「系統維護」角色；一般站台管理者、只有平台 Administrator 的帳號都不因此取得權限。資料為全平台主機資訊，系統維護者切換站台仍查看同一批資料，不能由客戶網站功能授權擴大存取。
 

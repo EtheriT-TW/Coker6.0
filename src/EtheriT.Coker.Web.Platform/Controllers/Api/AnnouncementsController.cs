@@ -20,10 +20,9 @@ public sealed class AnnouncementsController(CokerDbContext db, PlatformAuditor a
     [HttpGet]
     public async Task<List<AnnouncementListItemDto>> GetList()
     {
-        var systemUser = await IsSystemUserAsync();
         return await db.SystemAnnouncements
             .AsNoTracking()
-            .Where(item => !item.IsDeleted && (!item.SystemAdministratorsOnly || systemUser))
+            .Where(SystemAnnouncementVisibility.Platform)
             .OrderByDescending(item => item.PublishDate)
             .ThenByDescending(item => item.Id)
             .Select(item => new AnnouncementListItemDto(
@@ -39,10 +38,9 @@ public sealed class AnnouncementsController(CokerDbContext db, PlatformAuditor a
     [HttpGet("{id:long}")]
     public async Task<ActionResult<AnnouncementDetailDto>> GetDetail(long id)
     {
-        var systemUser = await IsSystemUserAsync();
         var detail = await db.SystemAnnouncements
             .AsNoTracking()
-            .Where(item => item.Id == id && !item.IsDeleted && (!item.SystemAdministratorsOnly || systemUser))
+            .Where(SystemAnnouncementVisibility.Platform).Where(item => item.Id == id)
             .Select(item => new AnnouncementDetailDto(item.Id, item.Title, item.Content, item.PublishDate, item.Status, item.UseHtmlSource))
             .FirstOrDefaultAsync(HttpContext.RequestAborted);
 
@@ -71,10 +69,9 @@ public sealed class AnnouncementsController(CokerDbContext db, PlatformAuditor a
     public async Task<ActionResult<AnnouncementDetailDto>> Update(long id, AnnouncementSaveRequest request)
     {
         var announcement = await db.SystemAnnouncements
-            .FirstOrDefaultAsync(item => item.Id == id && !item.IsDeleted, HttpContext.RequestAborted);
+            .Where(SystemAnnouncementVisibility.Platform).FirstOrDefaultAsync(item => item.Id == id, HttpContext.RequestAborted);
         if (announcement is null)
             return NotFound();
-        if (announcement.SystemAdministratorsOnly && !await IsSystemUserAsync()) return Forbid();
 
         var content = ValidateContent(request);
         if (!ModelState.IsValid)
@@ -108,12 +105,4 @@ public sealed class AnnouncementsController(CokerDbContext db, PlatformAuditor a
         new(announcement.Id, announcement.Title, announcement.Content, announcement.PublishDate, announcement.Status,
             announcement.UseHtmlSource);
 
-    private async Task<bool> IsSystemUserAsync()
-    {
-        var userId = await auditor.GetCurrentUserIdAsync(HttpContext.RequestAborted);
-        return await db.MappingUserAndRoles.AnyAsync(x => x.UserId == userId && !x.IsDeleted
-            && x.Role != null && !x.Role.IsDeleted
-            && x.Role.Type == EtheriT.Coker.Application.Shared.Dto.enumType.RoleTypeEnum.系統維護,
-            HttpContext.RequestAborted);
-    }
 }

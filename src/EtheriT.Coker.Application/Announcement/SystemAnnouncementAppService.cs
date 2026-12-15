@@ -88,7 +88,9 @@ namespace EtheriT.Coker.Application.Announcement
             return db.SystemAnnouncements
                 .AsNoTracking()
                 .Where(item => !item.IsDeleted && item.Status == SystemAnnouncementStatusEnum.發佈
-                    && (!item.SystemAdministratorsOnly || systemUser));
+                    && ((!item.SystemAdministratorsOnly && item.SecurityCve == null)
+                        || systemUser && (item.SystemAdministratorsOnly || item.SecurityCve != null)
+                            && (item.SecurityCve == null || db.SecurityFindings.Any(f => f.Cve == item.SecurityCve && !f.IsClosed))));
         }
 
         private async Task<IQueryable<SystemAnnouncement>> Ordered()

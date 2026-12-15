@@ -8210,18 +8210,40 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("CloseReason")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ClosedAtUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Cve")
                         .IsRequired()
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime?>("EvaluatedAtUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("FindingKey")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<string>("FixKnowledgeBases")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("FixedVersions")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsClosed")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bit");
+
                     b.Property<DateTime>("LastSeenAtUtc")
                         .HasColumnType("datetime2");
+
+                    b.Property<bool>("NotificationEligible")
+                        .HasColumnType("bit");
 
                     b.Property<DateTime?>("NotifiedAtUtc")
                         .HasColumnType("datetime2");
@@ -8264,6 +8286,37 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                         .IsUnique();
 
                     b.ToTable("SecurityFindings");
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.SecurityFindingEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("FindingId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsClosed")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long>("ScanId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FindingId", "AtUtc");
+
+                    b.ToTable("SecurityFindingEvents");
                 });
 
             modelBuilder.Entity("EtheriT.Coker.Core.Models.SecurityInventoryRecord", b =>
@@ -9557,6 +9610,14 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
 
                     b.Property<DateTime>("PublishDate")
                         .HasColumnType("datetime2");
+
+                    b.Property<string>("SecurityCve")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("SecurityFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
 
                     b.Property<int>("Status")
                         .ValueGeneratedOnAdd()
@@ -12987,6 +13048,17 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                         .IsRequired();
 
                     b.Navigation("Company");
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.SecurityFindingEvent", b =>
+                {
+                    b.HasOne("EtheriT.Coker.Core.Models.SecurityFinding", "Finding")
+                        .WithMany()
+                        .HasForeignKey("FindingId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Finding");
                 });
 
             modelBuilder.Entity("EtheriT.Coker.Core.Models.ShoppingCart", b =>

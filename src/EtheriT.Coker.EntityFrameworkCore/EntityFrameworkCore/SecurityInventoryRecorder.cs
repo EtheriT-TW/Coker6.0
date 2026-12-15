@@ -14,6 +14,7 @@ public static class SecurityInventoryRecorder
         if (snapshot.Products is null || snapshot.Products.Count > 2000 || serverId.Length > 100
             || string.IsNullOrWhiteSpace(snapshot.OsName) || snapshot.OsName.Length > 300
             || snapshot.OsBuild is null || snapshot.OsBuild.Length > 100
+            || snapshot.OsFamily?.Length > 30 || snapshot.Architecture?.Length > 30 || snapshot.InstallationType?.Length > 50
             || snapshot.Products.Any(x => x is null || string.IsNullOrWhiteSpace(x.Name) || x.Name.Length > 300
                 || string.IsNullOrWhiteSpace(x.Version) || x.Version.Length > 150 || x.Usage is null || x.Usage.Length > 50)
             || snapshot.CollectedAtUtc > DateTime.UtcNow.AddMinutes(5))
@@ -35,7 +36,9 @@ public static class SecurityInventoryRecorder
         }
         var products = snapshot.Products.OrderBy(x => x.Name, StringComparer.Ordinal).ThenBy(x => x.Version, StringComparer.Ordinal)
             .ThenBy(x => x.Usage, StringComparer.Ordinal).ToArray();
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { snapshot.OsName, snapshot.OsBuild, Products = products }))));
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { snapshot.OsName, snapshot.OsBuild,
+            snapshot.OsFamily, snapshot.Architecture, snapshot.InstallationType, snapshot.RebootPending,
+            snapshot.PackageInventoryComplete, Products = products }))));
         if (latest?.Fingerprint == hash)
         {
             latest.LastReportedAtUtc = snapshot.CollectedAtUtc;

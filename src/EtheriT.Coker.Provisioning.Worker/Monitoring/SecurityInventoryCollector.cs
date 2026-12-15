@@ -18,6 +18,8 @@ public sealed class SecurityInventoryCollector
         var products = new List<SecurityProduct>();
         var errors = new List<string>();
         string os = RuntimeInformation.OSDescription, build = Environment.OSVersion.Version.ToString();
+        string? installationType = null;
+        bool? rebootPending = null;
         try
         {
             if (OperatingSystem.IsWindows())
@@ -25,6 +27,10 @@ public sealed class SecurityInventoryCollector
                 using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
                 os = key?.GetValue("ProductName")?.ToString() ?? os;
                 build = $"{key?.GetValue("CurrentBuildNumber")}.{key?.GetValue("UBR")}";
+                installationType = key?.GetValue("InstallationType")?.ToString();
+                using var cbs = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending");
+                using var wu = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired");
+                rebootPending = cbs != null || wu != null;
                 using var framework = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full");
                 if (framework?.GetValue("Version") is string version)
                     products.Add(new(".NET Framework", version, "Installed"));
@@ -46,7 +52,7 @@ public sealed class SecurityInventoryCollector
             }
             foreach (var root in roots)
             {
-                if (!Directory.Exists(root)) continue;
+                if (!Directory.Exists(root)) { errors.Add("部分已設定應用程式目錄不存在或無法讀取"); continue; }
                 try
                 {
                     // Only deployed application manifests, never source trees or configuration secrets.
@@ -96,7 +102,9 @@ public sealed class SecurityInventoryCollector
         var distinct = products.Distinct().ToArray();
         if (distinct.Length > 2000) errors.Add("盤點超過可回報上限，尚未完整收錄");
         cached = new(DateTime.UtcNow, os, build, distinct.Take(2000).ToArray(),
-            errors.Count == 0 ? null : string.Join("；", errors.Distinct()));
+            errors.Count == 0 ? null : string.Join("；", errors.Distinct()),
+            OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : OperatingSystem.IsMacOS() ? "MacOS" : "Unknown",
+            RuntimeInformation.OSArchitecture.ToString(), installationType, rebootPending, errors.Count == 0);
         return cached;
 
         void AddFramework(JsonElement f, string usage)

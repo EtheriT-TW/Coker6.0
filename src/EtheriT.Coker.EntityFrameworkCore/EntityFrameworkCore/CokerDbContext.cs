@@ -152,6 +152,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
         public DbSet<SecurityInventoryRecord> SecurityInventories { get; set; }
         public DbSet<SecurityScan> SecurityScans { get; set; }
         public DbSet<SecurityFinding> SecurityFindings { get; set; }
+        public DbSet<SecurityFindingEvent> SecurityFindingEvents { get; set; }
         public DbSet<SecuritySourceDocument> SecuritySourceDocuments { get; set; }
 
         public CokerDbContext(DbContextOptions<CokerDbContext> options) : base(options)
@@ -182,6 +183,10 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
             modelBuilder.Entity<SecurityScan>().Property(x => x.Status).IsConcurrencyToken();
             modelBuilder.Entity<SecurityFinding>().HasIndex(x => x.FindingKey).IsUnique();
             modelBuilder.Entity<SecurityFinding>().Property(x => x.Revision).IsConcurrencyToken();
+            modelBuilder.Entity<SecurityFinding>().Property(x => x.IsClosed).IsConcurrencyToken();
+            modelBuilder.Entity<SecurityFindingEvent>().HasOne(x => x.Finding).WithMany()
+                .HasForeignKey(x => x.FindingId).OnDelete(DeleteBehavior.Restrict);
+            modelBuilder.Entity<SecurityFindingEvent>().HasIndex(x => new { x.FindingId, x.AtUtc });
             modelBuilder.Entity<SecuritySourceDocument>().HasKey(x => x.Id);
             modelBuilder.ApplyConfiguration(new AssistantChatConversationConfiguration());
             modelBuilder.ApplyConfiguration(new AssistantProductOperationConfiguration());

@@ -78,10 +78,13 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
                 inventories.Add((row.ServerId, JsonSerializer.Deserialize<SecurityInventory>(row.SnapshotJson)!));
             }
             if (inventories.Count == 0) throw new InvalidOperationException("No current inventory");
+            var knownKeys = (await db.SecurityFindings.AsNoTracking().Select(x => x.FindingKey).ToListAsync(workToken)).ToHashSet(StringComparer.Ordinal);
             using var client = clients.CreateClient(ClientName);
+            var msrcComplete = true;
             try
             {
                 var updates = await ReadMsrcIndexAsync(client, workToken);
+                var processedAdvisories = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var update in updates.OrderByDescending(x => SecurityAdvisories.UtcDate(x.GetProperty("CurrentReleaseDate"))))
                 {
                     var id = update.GetProperty("ID").GetString() ?? "";
@@ -101,35 +104,67 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
                             source.RevisionAtUtc = revision; source.Json = json;
                             await db.SaveChangesAsync(workToken);
                         }
-                        foreach (var advisory in SecurityAdvisories.ParseMsrc(json, revision))
-                            foreach (var host in inventories.Where(x => SecurityAdvisories.Matches(advisory.Product, x.Snapshot)))
-                                await SaveFindingAsync(host.ServerId, advisory, scan.Id, false, notifications, workToken);
+                        foreach (var advisory in SecurityAdvisories.ParseMsrc(json, revision).Where(x => MonitoredProduct(x.Product)))
+                        {
+                            if (!processedAdvisories.Add(advisory.Cve + "|" + advisory.Product)) continue;
+                            foreach (var host in inventories)
+                            {
+                                var applicable = SecurityAdvisories.Applicable(advisory.Product, host.Snapshot);
+                                var assessment = SecurityAdvisories.Assess(advisory, host.Snapshot);
+                                var key = SecurityAdvisories.Hash(host.ServerId + "|" + advisory.Cve + "|" + advisory.Product);
+                                if ((applicable != true || assessment.IsClosed) && !knownKeys.Contains(key)) continue;
+                                await SaveFindingAsync(host.ServerId, advisory, scan.Id, false, notifications, workToken,
+                                    assessment, applicable == true);
+                            }
+                        }
                         await db.SaveChangesAsync(workToken);
                         db.Entry(source!).State = EntityState.Detached;
                     }
                     catch (Exception ex) when (!workToken.IsCancellationRequested && ex is not DbUpdateException)
-                    { problems.Add("部分 Microsoft 公告取得或解析失敗"); logger.LogWarning("Security document {Document} failed: {Type}", id, ex.GetType().Name); }
+                    { msrcComplete = false; problems.Add("部分 Microsoft 公告取得或解析失敗"); logger.LogWarning("Security document {Document} failed: {Type}", id, ex.GetType().Name); }
                 }
             }
             catch (Exception ex) when (!workToken.IsCancellationRequested && ex is not DbUpdateException)
-            { problems.Add("Microsoft 公告來源檢查失敗"); logger.LogWarning("MSRC scan failed: {Type}", ex.GetType().Name); }
+            { msrcComplete = false; problems.Add("Microsoft 公告來源檢查失敗"); logger.LogWarning("MSRC scan failed: {Type}", ex.GetType().Name); }
+
+            if (msrcComplete)
+                foreach (var host in inventories)
+                    foreach (var prior in await db.SecurityFindings.Where(x => x.ServerId == host.ServerId && !x.IsClosed
+                        && x.SourceUrl.StartsWith("https://msrc.microsoft.com/")).ToListAsync(workToken))
+                        if (SecurityAdvisories.Applicable(prior.Product, host.Snapshot) == false)
+                            SecurityFindingLifecycle.Apply(db, prior, new("NotApplicable", "重新盤點確認作業系統、安裝型態、架構或版本不適用"), scan.Id);
 
             // Exact deployed NuGet versions; OSV does not receive machine names, paths or credentials.
             var packages = inventories.SelectMany(x => x.Snapshot.Products).Where(x => x.Usage == "NuGet").Distinct().ToArray();
+            var packagesComplete = true;
             foreach (var package in packages)
             {
                 try
                 {
-                    foreach (var advisory in await ReadPackageAsync(client, package, workToken))
+                    var advisories = await ReadPackageAsync(client, package, workToken);
+                    foreach (var advisory in advisories)
                         foreach (var host in inventories.Where(x => x.Snapshot.Products.Contains(package)))
                             await SaveFindingAsync(host.ServerId, advisory, scan.Id, true, notifications, workToken);
+                    foreach (var host in inventories.Where(x => x.Snapshot.Products.Contains(package)))
+                        await ReconcilePackageAsync(host.ServerId, package, advisories, scan.Id, workToken);
                     await db.SaveChangesAsync(workToken);
                 }
                 catch (Exception ex) when (!workToken.IsCancellationRequested && ex is not DbUpdateException)
-                { problems.Add("部分 NuGet 套件公告查詢失敗"); logger.LogWarning("NuGet advisory query failed: {Type}", ex.GetType().Name); }
+                { packagesComplete = false; problems.Add("部分 NuGet 套件公告查詢失敗"); logger.LogWarning("NuGet advisory query failed: {Type}", ex.GetType().Name); }
             }
+            if (packagesComplete)
+                foreach (var host in inventories.Where(x => x.Snapshot.PackageInventoryComplete))
+                {
+                    var current = host.Snapshot.Products.Where(x => x.Usage == "NuGet").Select(x => x.Name + " " + x.Version).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    foreach (var prior in await db.SecurityFindings.Where(x => x.ServerId == host.ServerId && !x.IsClosed
+                        && x.SourceUrl.StartsWith("https://osv.dev/")).ToListAsync(workToken))
+                        if (!current.Contains(prior.Product)) SecurityFindingLifecycle.Apply(db, prior,
+                            new("NotApplicable", "完整部署盤點已無此受影響套件版本"), scan.Id);
+                }
+            await db.SaveChangesAsync(workToken);
+            var noticeCount = await PublishNotificationsAsync(workToken);
             scan.Status = problems.Count == 0 ? "Completed" : "Partial";
-            scan.Summary = $"比對 {inventories.Count} 台主機、{packages.Length} 個套件；本次新增或更新 {notifications.Count} 項中風險以上提醒。"
+            scan.Summary = $"比對 {inventories.Count} 台主機、{packages.Length} 個套件；本次新增或更新 {noticeCount} 則資安提醒。"
                 + string.Join("；", problems.Distinct());
         }
         catch (Exception ex)
@@ -149,7 +184,7 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
     }
 
     internal async Task SaveFindingAsync(string server, SecurityAdvisory advisory, long scanId, bool exactPackage,
-        List<SecurityFinding> notifications, CancellationToken token)
+        List<SecurityFinding> notifications, CancellationToken token, SecurityAssessment? assessment = null, bool allowCreate = true)
     {
         var key = SecurityAdvisories.Hash(server + "|" + advisory.Cve + "|" + advisory.Product);
         var finding = db.SecurityFindings.Local.FirstOrDefault(x => x.FindingKey == key)
@@ -157,27 +192,69 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
         if (finding != null && advisory.UpdatedAtUtc < finding.SourceUpdatedAtUtc) return;
         if (finding == null)
         {
+            if (!allowCreate || assessment?.IsClosed == true) return;
             finding = new SecurityFinding { FindingKey = key, ServerId = server, Cve = advisory.Cve, Product = advisory.Product };
             db.SecurityFindings.Add(finding);
         }
-        var changed = finding.Revision != advisory.Revision;
+        var changed = finding.Revision != advisory.Revision || finding.IsClosed;
         finding.Title = advisory.Title; finding.Severity = advisory.Severity; finding.SourceUrl = advisory.Url;
         finding.SourceUpdatedAtUtc = advisory.UpdatedAtUtc; finding.LastSeenAtUtc = DateTime.UtcNow;
         finding.ScanId = scanId; finding.Revision = advisory.Revision;
-        finding.Assessment = exactPackage ? "版本符合公告受影響範圍，需評估使用條件及修補" : "待確認：產品符合公告範圍，尚未核對 KB 與修補狀態";
-        if (!changed || !SecurityAdvisories.Notifiable(advisory.Severity)) return;
-        var now = DateTime.UtcNow;
-        finding.NotifiedAtUtc = now;
-        // Announcement and deduplication marker commit together. Retrying cannot create a second announcement.
-        static string E(string value) => WebUtility.HtmlEncode(value);
-        var title = $"【資安更新】{advisory.Cve}（{SeverityLabel(advisory.Severity)}）";
-        db.SystemAnnouncements.Add(new SystemAnnouncement { Title = title[..Math.Min(100, title.Length)],
-            Content = $"<p>主機：{E(server)}</p><p>{E(advisory.Title)}</p><p>產品：{E(advisory.Product)}</p><p>{E(finding.Assessment)}</p>"
-                + $"<p>建議依官方公告核對適用條件、修補版本及服務影響。</p><p><a href=\"{E(advisory.Url)}\" rel=\"noopener noreferrer\">查看原始公告</a></p>"
-                + "<p><a href=\"/SecurityMonitoring/Index\">查看資安監控紀錄</a></p>",
-            SystemAdministratorsOnly = true, PublishDate = now.AddHours(8).Date, CreationTime = DateTime.Now,
-            Status = SystemAnnouncementStatusEnum.發佈 });
-        notifications.Add(finding);
+        finding.FixedVersions = string.Join(", ", (advisory.Fixes ?? []).Select(x => x.Version).Distinct());
+        finding.FixKnowledgeBases = string.Join(", ", (advisory.Fixes ?? []).Select(x => x.KnowledgeBase).Where(x => x != null).Distinct());
+        SecurityFindingLifecycle.Apply(db, finding, assessment ?? new("Affected", exactPackage
+            ? "部署版本符合公告受影響範圍" : "產品符合公告範圍，尚待核對修補版本", true), scanId);
+        if (changed && finding.NotificationEligible) notifications.Add(finding);
+    }
+
+    private static bool MonitoredProduct(string product) => product.StartsWith("Windows ", StringComparison.OrdinalIgnoreCase)
+        || product.StartsWith(".NET ", StringComparison.OrdinalIgnoreCase) || product.StartsWith("ASP.NET Core ", StringComparison.OrdinalIgnoreCase)
+        || product.Contains(".NET Framework", StringComparison.OrdinalIgnoreCase);
+
+    internal async Task ReconcilePackageAsync(string server, SecurityProduct package, IReadOnlyList<SecurityAdvisory> advisories, long scanId, CancellationToken token)
+    {
+        var product = package.Name + " " + package.Version;
+        var ids = advisories.Select(x => x.Cve).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var prior in await db.SecurityFindings.Where(x => x.ServerId == server && x.Product == product && !x.IsClosed
+            && x.SourceUrl.StartsWith("https://osv.dev/")).ToListAsync(token))
+            if (!ids.Contains(prior.Cve)) SecurityFindingLifecycle.Apply(db, prior,
+                new("NotApplicable", "完整套件公告查詢已不再將目前版本列為受影響"), scanId);
+    }
+
+    internal async Task<int> PublishNotificationsAsync(CancellationToken token)
+    {
+        var notices = await db.SystemAnnouncements.Where(x => x.SystemAdministratorsOnly && !x.IsDeleted).ToListAsync(token);
+        var findingsByCve = await db.SecurityFindings.AsNoTracking().ToListAsync(token);
+        var active = await db.SecurityFindings.Where(x => !x.IsClosed && x.NotificationEligible).ToListAsync(token);
+        var count = 0;
+        var groups = active.GroupBy(x => x.Cve).ToDictionary(x => x.Key, x => x.OrderBy(r => r.ServerId).ThenBy(r => r.Product).ToArray());
+        foreach (var old in notices.Where(x => x.Status == SystemAnnouncementStatusEnum.發佈))
+        {
+            var cve = old.SecurityCve ?? Regex.Match(old.Title, @"(?:CVE-\d{4}-\d+|GHSA-[\w-]+)").Value;
+            var known = findingsByCve.Where(x => x.Cve == cve).ToArray();
+            if (old.SecurityCve == null && groups.ContainsKey(cve) || known.Length > 0 && known.All(x => x.IsClosed))
+                old.Status = SystemAnnouncementStatusEnum.草稿;
+        }
+        foreach (var (cve, findings) in groups)
+        {
+            var fingerprint = SecurityAdvisories.Hash(string.Join("|", findings.Select(x => x.ServerId + x.Product + x.Revision + x.Assessment)));
+            var prior = notices.Where(x => x.SecurityCve == cve).OrderByDescending(x => x.Id).FirstOrDefault();
+            if (prior?.SecurityFingerprint == fingerprint && prior.Status == SystemAnnouncementStatusEnum.發佈) continue;
+            foreach (var old in notices.Where(x => x.SecurityCve == cve)) old.Status = SystemAnnouncementStatusEnum.草稿;
+            static string E(string value) => WebUtility.HtmlEncode(value);
+            var now = DateTime.UtcNow;
+            var severity = findings.OrderByDescending(x => x.Severity switch { "Critical" => 3, "High" => 2, _ => 1 }).First().Severity;
+            db.SystemAnnouncements.Add(new SystemAnnouncement { SystemAdministratorsOnly = true, SecurityCve = cve,
+                SecurityFingerprint = fingerprint, Status = SystemAnnouncementStatusEnum.發佈, CreationTime = DateTime.Now,
+                PublishDate = now.AddHours(8).Date, Title = $"【資安提醒】{cve}（{SeverityLabel(severity)}）",
+                Content = $"<p>{E(findings[0].Title)}</p><ul>" + string.Join("", findings.Select(x =>
+                    $"<li>{E(x.ServerId)}：{E(x.Product)} — {E(x.Assessment)}</li>"))
+                    + "</ul><p><a href=\"/SecurityMonitoring/Index\">查看資安監控紀錄</a></p>" });
+            foreach (var finding in findings) finding.NotifiedAtUtc = now;
+            count++;
+        }
+        await db.SaveChangesAsync(token);
+        return count;
     }
 
     public static string SeverityLabel(string severity) => severity switch

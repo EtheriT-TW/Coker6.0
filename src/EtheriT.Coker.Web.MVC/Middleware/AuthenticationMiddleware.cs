@@ -210,7 +210,8 @@ namespace EtheriT.Coker.Web.MVC.Middleware
         internal static string? ResolvePermissionAction(string? controller, string? action) =>
             string.Equals(controller, "SecurityMonitoring", StringComparison.OrdinalIgnoreCase)
                 && (string.Equals(action, "Check", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(action, "InventoryHistory", StringComparison.OrdinalIgnoreCase)) ? "Index" :
+                    || string.Equals(action, "InventoryHistory", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(action, "FindingHistory", StringComparison.OrdinalIgnoreCase)) ? "Index" :
             string.Equals(controller, "AiManagement", StringComparison.OrdinalIgnoreCase) &&
             (string.Equals(action, "RefreshKnowledge", StringComparison.OrdinalIgnoreCase) ||
              string.Equals(action, "ReviewKnowledge", StringComparison.OrdinalIgnoreCase) ||

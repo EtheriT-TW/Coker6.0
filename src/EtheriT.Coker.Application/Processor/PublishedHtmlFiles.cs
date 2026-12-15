@@ -43,8 +43,9 @@ internal static class PublishedHtmlFiles
 
     public static async Task<Result> GetAsync(IUploadPathResolver paths, string orgName,
         long websiteId, int sourceType, long sourceId, string contentKey, string policy, string html,
-        Action<Exception> reportStorageFailure)
+        Action<Exception> reportStorageFailure, Microsoft.AspNetCore.Http.HttpContext? timingContext = null)
     {
+        using var timing = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(timingContext, "published-files");
         var root = Path.GetFullPath(paths.GetRootPath(orgName));
         var identity = Hash($"{websiteId}\n{sourceType}\n{sourceId}\n{contentKey}\n{policy}");
         var directory = Path.Combine(root, "_html", websiteId.ToString(), sourceType.ToString(), sourceId.ToString());
@@ -53,6 +54,7 @@ internal static class PublishedHtmlFiles
         var inputHash = Hash(html);
         async Task<(Manifest? Manifest, Result? Content)> ReadAsync()
         {
+            using var readTiming = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(timingContext, "published-read-validate");
             Manifest? previous = null;
             if (File.Exists(manifestPath))
             {
@@ -90,12 +92,14 @@ internal static class PublishedHtmlFiles
         var read = await ReadAsync();
         if (read.Content != null) return read.Content;
         var gate = Gates[(int)(Convert.ToUInt32(identity[..8], 16) % (uint)Gates.Length)];
-        await gate.WaitAsync();
+        using (EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(timingContext, "published-lock"))
+            await gate.WaitAsync();
         try
         {
             read = await ReadAsync();
             if (read.Content != null) return read.Content;
             var previous = read.Manifest;
+            using var buildTiming = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(timingContext, "published-rebuild");
             var document = new HtmlDocument();
             document.LoadHtml(html);
             // 與原 GetFrontConten 的第一張 img 語意一致；缺 src 時保留 null。
@@ -173,6 +177,7 @@ internal static class PublishedHtmlFiles
             };
             try
             {
+                using var writeTiming = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(timingContext, "published-write");
                 System.IO.Directory.CreateDirectory(directory);
                 await WriteAtomicAsync(file, output);
                 await WriteAtomicAsync(manifestPath, JsonSerializer.Serialize(manifest));

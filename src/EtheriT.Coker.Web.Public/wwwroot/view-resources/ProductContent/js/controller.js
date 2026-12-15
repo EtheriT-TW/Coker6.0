@@ -171,16 +171,16 @@
         }
 
         bindStaticEvents() {
+            // 燈箱一律由這裡開，不用 data-bs-toggle="modal"：
+            // Bootstrap 的 data-api 掛在 document 的捕獲階段，會比 Swiper／inline 360 的「拖曳後擋 click」更早執行，
+            // 導致拖曳小圖也會開燈箱，而且因為這裡被擋掉沒載入媒體，只剩一個空的黑底燈箱。
             this.$pageRoot.off('click.productContent', '.pro_display').on('click.productContent', '.pro_display', (e) => {
                 const index = normalizeNullableInt($(e.currentTarget).data('index'), -1);
+                const shown = index >= 0
+                    ? this.mediaViewer.showByIndex(index)
+                    : this.mediaViewer.showById($(e.currentTarget).data('id'));
 
-                if (index >= 0) {
-                    this.mediaViewer.showByIndex(index);
-                    return;
-                }
-
-                const id = $(e.currentTarget).data('id');
-                this.mediaViewer.showById(id);
+                if (shown) this.mediaViewer.open();
             });
 
             this.$pageRoot.off('click.productContent', '.PreviewSwiper img').on('click.productContent', '.PreviewSwiper img', (e) => {

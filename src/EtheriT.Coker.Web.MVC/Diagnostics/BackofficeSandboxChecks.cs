@@ -79,6 +79,7 @@ public static partial class BackofficeSandboxChecks
         , ["sandbox/website-code-redirect"] = "Page.Index"
         , ["sandbox/menu-content-cache"] = "Page.Index"
         , ["sandbox/menu-inline-images"] = "Page.Index"
+        , ["sandbox/page-request-timing"] = "Page.Index"
         , ["sandbox/article-crud"] = "ContentManagement.Article"
         , ["sandbox/article-inline-images"] = "ContentManagement.Article"
         , ["sandbox/article-image-cleanup"] = "ContentManagement.Article"
@@ -181,6 +182,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/website-code-redirect": await WebsiteCodeRedirect(sandbox); break;
             case "sandbox/menu-content-cache": await MenuPublishedContentCache(sandbox); break;
             case "sandbox/menu-inline-images": await MenuInlineImages(sandbox); break;
+            case "sandbox/page-request-timing": PageTimingIsolation(); break;
             case "sandbox/article-crud": await ArticleCrud(sandbox); break;
             case "sandbox/article-inline-images": await ArticleInlineImages(sandbox); break;
             case "sandbox/article-image-cleanup": await ArticleImageCleanup(sandbox); break;

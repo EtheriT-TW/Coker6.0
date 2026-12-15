@@ -59,6 +59,7 @@ using System.Web;
 namespace EtheriT.Coker.Web.Public.Controllers
 {
     [AutoValidateAntiforgeryToken]
+    [ServiceFilter(typeof(PageTimingFilter))]
     public class PageController : Controller
     {
         private readonly ILogger<PageController> _logger;
@@ -210,7 +211,9 @@ namespace EtheriT.Coker.Web.Public.Controllers
                 search = EtheriT.Coker.Application.Shared.Search.SearchKeywordCodec.Decode(search);
             long id = detailId ?? 0;
             var rootSiteId = Configuration.GetValue<long>("WebConfig:SiteId");
-            var defaultData = await websiteApplication.GetDefaultData(rootSiteId, website);
+            EtheriT.Coker.Application.Shared.Dto.Webs.DefaultDataDto defaultData;
+            using (PageRequestTiming.Begin(HttpContext, "site-data"))
+                defaultData = await websiteApplication.GetDefaultData(rootSiteId, website);
             if ((HttpMethods.IsGet(Request.Method) || HttpMethods.IsHead(Request.Method)) &&
                 defaultData.Id == rootSiteId && !string.IsNullOrEmpty(website) &&
                 !string.Equals(website, defaultData.OrgName, StringComparison.OrdinalIgnoreCase))
@@ -223,6 +226,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
             }
             if (website != defaultData.OrgName) website = defaultData.OrgName;
             var siteId = defaultData.Id;
+            using var setupTiming = PageRequestTiming.Begin(HttpContext, "page-setup");
             // 服務已回傳當次查詢建立的 DTO 清單，直接重用，避免 JSON 字串與第二份物件配置。
             var freight = (List<FreightDisplayDto>)(await freightAppService.GetDisplay()).Value!;
             var payment = (List<PaymentTypeItemOutputDto>)(await thirdPartyAppService.GetDisplayPayment()).Value!;
@@ -350,6 +354,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
             ViewBag.RouterName = ViewBag.option;
             ViewBag.membershipTerms = model.storeSet.membershipTerms;
             Console.WriteLine($"hasMembershipTerms：{(membershipTerms != null && membershipTerms.value != null)}");
+            setupTiming.Dispose();
             GetFrontContenOutputDto? PageData =  null;
             ProductSeoDataDto? productSeoData = null;
             if (string.IsNullOrEmpty(option)) option = "";
@@ -802,6 +807,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                 ? resolvedPageTitle
                 : $"{resolvedPageTitle} - 【{resolvedSiteName}】";
             ViewBag.PageTagNameName = HttpUtility.HtmlAttributeEncode(pageTagTitle);
+            using var seoTiming = PageRequestTiming.Begin(HttpContext, "seo-description");
             var seoDescription = await SeoMetaDescription.BuildAsync(
                 htmlProcessor,
                 model.PageData.Description,
@@ -817,8 +823,10 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     $"seo/{(int)model.HtmlSanitizeSourceType}/{model.HtmlSanitizeSourceId}/{model.locale}",
                     [model.SafeHtml, resolvedPageTitle, model.locale], () => Task.FromResult(analyze()),
                     cached => cached.TextParts != null && cached.DirectoryIds != null));
+            seoTiming.Dispose();
             ViewData["Description"] = seoDescription;
-            ViewBag.CatalogPrefill = await BuildCatalogPrefillAsync(model, view, siteId, defaultData.OrgName);
+            using (PageRequestTiming.Begin(HttpContext, "catalog-prefill"))
+                ViewBag.CatalogPrefill = await BuildCatalogPrefillAsync(model, view, siteId, defaultData.OrgName);
             ViewBag.GA4 = model.storeSet.GA4;
             ViewBag.GTM = model.storeSet.GTM;
             ViewBag.GoogleAds = model.storeSet.GoogleAds;

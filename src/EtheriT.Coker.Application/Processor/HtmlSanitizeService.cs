@@ -39,6 +39,7 @@ namespace EtheriT.Coker.Application.Processor
 
         public async Task<HtmlSanitizeResult> EnsurePublicContentAsync(HtmlSanitizeInput input)
         {
+            using var timing = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(contextAccessor.HttpContext, "html-sanitize");
             if (input == null)
                 throw new ArgumentNullException(nameof(input));
 
@@ -83,6 +84,7 @@ namespace EtheriT.Coker.Application.Processor
 
             if (isCurrent)
             {
+                using var hit = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(contextAccessor.HttpContext, "sanitize-hit");
                 var published = await GetPublishedHtmlAsync(input, input.Html);
                 return Remember(new HtmlSanitizeResult
                 {
@@ -98,8 +100,13 @@ namespace EtheriT.Coker.Application.Processor
                 });
             }
 
-            var cleanHtml = htmlSanitizer.SanitizePublicHtml(input.Html ?? "");
-            var cleanCss = htmlSanitizer.SanitizePublicCss(input.Css ?? "");
+            string cleanHtml;
+            string cleanCss;
+            using (EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(contextAccessor.HttpContext, "sanitize-rebuild"))
+            {
+                cleanHtml = htmlSanitizer.SanitizePublicHtml(input.Html ?? "");
+                cleanCss = htmlSanitizer.SanitizePublicCss(input.Css ?? "");
+            }
 
             var cleanHash = ComputeContentHash(
                 cleanHtml,
@@ -132,6 +139,7 @@ namespace EtheriT.Coker.Application.Processor
 
         private async Task<PublishedHtmlFiles.Result> GetPublishedHtmlAsync(HtmlSanitizeInput input, string html)
         {
+            using var timing = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(contextAccessor.HttpContext, "published-assets");
             if (input.WebsiteId <= 0 || input.SourceId <= 0 || string.IsNullOrWhiteSpace(html))
                 return new(html, null, false);
 
@@ -145,7 +153,7 @@ namespace EtheriT.Coker.Application.Processor
                     (int)input.SourceType, input.SourceId, input.ContentKey, input.SanitizePolicy, html,
                     ex => logger.LogWarning(ex,
                         "已發布 HTML 儲存／資源讀取失敗，使用本次產生結果：Website={WebsiteId}, Source={SourceType}/{SourceId}",
-                        input.WebsiteId, input.SourceType, input.SourceId));
+                        input.WebsiteId, input.SourceType, input.SourceId), contextAccessor.HttpContext);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
                 or System.Security.SecurityException or NotSupportedException

@@ -904,6 +904,7 @@ namespace EtheriT.Coker.Application
         }
         public async Task<GetFrontContenOutputDto> GetFrontConten(GetFrontContenInputDto dto)
         {
+            using var timing = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(httpContextAccessor.HttpContext, "menu-read");
             if (dto.siteId == null)
             {
                 dto.siteId = Configuration.GetValue<long>("WebConfig:SiteId");
@@ -1072,8 +1073,11 @@ namespace EtheriT.Coker.Application
 
         private async Task<HtmlSanitizeResult> EnsureMenuDisplayContentSanitizedAsync(WebMenu menu)
         {
+            using var timing = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(httpContextAccessor.HttpContext, "menu-prepare");
             var publishedHtml = stringHandler.HtmlDecode(menu.Html ?? "");
-            var restoredHtml = htmlSanitizeService.RepairLegacyPublishedHtml(
+            string restoredHtml;
+            using (EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(httpContextAccessor.HttpContext, "legacy-repair"))
+                restoredHtml = htmlSanitizeService.RepairLegacyPublishedHtml(
                 publishedHtml,
                 stringHandler.HtmlDecode(menu.SaveHtml ?? "")
             );

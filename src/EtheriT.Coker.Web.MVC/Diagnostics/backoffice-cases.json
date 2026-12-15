@@ -1343,7 +1343,16 @@
         "Diagnostics/BackofficeSandboxChecks.cs",
         "../EtheriT.Coker.Application/WebMenu/WebMenuApplication.cs",
         "../EtheriT.Coker.Application/FileUpload/InlineImageSources.cs",
-        "Diagnostics/BackofficeSandboxInlineImageChecks.cs"
+        "Diagnostics/BackofficeSandboxInlineImageChecks.cs",
+        "../EtheriT.Coker.Application.Shared/Common/PageRequestTiming.cs",
+        "../EtheriT.Coker.Application.Shared/Common/PageTimingCapturePolicy.cs",
+        "../EtheriT.Coker.Web.Public/Middlewares/PageTimingMiddleware.cs",
+        "../EtheriT.Coker.Web.Public/Services/PageTimingFilter.cs",
+        "../EtheriT.Coker.Web.Public/Services/PageTimingSqlInterceptor.cs",
+        "../EtheriT.Coker.Web.Public/Services/PageArtifactStore.cs",
+        "../EtheriT.Coker.Web.Public/Controllers/PageController.cs",
+        "../EtheriT.Coker.Web.Public/Program.cs",
+        "Diagnostics/BackofficeSandboxPageTimingChecks.cs"
       ],
       "cases": [
         {
@@ -1539,6 +1548,21 @@
           "title": "客製首頁、頁尾與主選單版面",
           "steps": "環境：隔離測試站與對應客製版型，完整取代舊版全站 CSS 並重新匯入頁尾。以桌面、992px 上下及手機開啟首頁與一般內頁。展開主選單、切換同層項目、點擊可導覽連結與手機第三層選單，核對頁尾背景與內容寬度及水平捲動。",
           "expected": "首頁元件樣式不影響系統選單；桌面第二層頂端對齊，系統指定 d-lg-none 的第三層保持隱藏，手機可使用；選單連結與收合保留。頁尾背景滿版，內容維持最多 1320px 並於窄版縮排，不產生水平溢出，內頁頁尾可回首頁區塊。客製檔案人工驗收，無 executor、尚未執行。",
+          "mode": "external"
+        },
+        {
+          "id": "Page.Index.request-timing",
+          "title": "頁面耗時觀測的隔離與限額",
+          "steps": "環境：獨立記憶體環境，不連外、不使用客戶資料庫。呼叫實際採樣政策與請求計時器，檢查關閉、錯誤網域、缺失／過期／超時截止時間、正確網域、額度耗盡及並行；比對未啟用狀態、跨請求隔離、階段完成與明細上限。",
+          "expected": "預設關閉及異站不建立觀測；期限與請求額度限定採樣，並行不超額，未啟用不配置計時狀態。回應起始只標記一次，完成範圍不重複，最多128筆並回報省略數。本項為政策／記憶體斷言，尚未執行，不代表HTTP、SQL或瀏覽器通過。",
+          "mode": "isolated",
+          "executor": "sandbox/page-request-timing"
+        },
+        {
+          "id": "Page.Index.request-timing-browser",
+          "title": "指定站台的短期載入耗時紀錄",
+          "steps": "環境：使用者已編譯更新的Public測試部署及可讀取私有紀錄的維運人員。比較關閉、指定網域、另一網域、到期與額度用完；比較無頁中內容、首次有內容與重訪。核對回應起始／完成、Controller、Razor、SQL、清洗及產物讀取／重建明細與追蹤碼。另測唯讀紀錄目錄、錯誤、中斷及外部/App_Data存取。",
+          "expected": "只在指定網域與限期額度內產生標頭及私有紀錄，其他站台不計時／寫檔。可藉頁面key與追蹤碼定位階段；不記SQL／參數、HTML、Base64、Query、Cookie或帳號。寫檔失敗不破壞頁面，外部不可讀App_Data。回應起始不冒充包含IIS／網路的瀏覽器TTFB，巢狀階段不相加；中斷可能無完成紀錄。人工規格未綁executor、尚未執行。",
           "mode": "external"
         },
         {

@@ -522,18 +522,18 @@
                 normalizeNullableInt(x.id) === normalizeNullableInt(id)
             );
 
-            if (index < 0) return;
+            if (index < 0) return false;
 
-            this.showByIndex(index);
+            return this.showByIndex(index);
         }
 
         showByIndex(index) {
             index = normalizeNullableInt(index, -1);
 
-            if (index < 0 || index >= this.items.length) return;
+            if (index < 0 || index >= this.items.length) return false;
 
             const item = this.items[index];
-            if (!item) return;
+            if (!item) return false;
 
             this.$modal.data('id', item.id);
             this.$modal.data('index', index);
@@ -548,6 +548,15 @@
                         : 'image';
 
             this.render(item, type);
+            return true;
+        }
+
+        // 只在媒體確定載入後才打開燈箱，避免出現沒有內容的空燈箱
+        open() {
+            const modalElement = this.$modal.get(0);
+            if (!modalElement || typeof bootstrap === 'undefined') return;
+
+            bootstrap.Modal.getOrCreateInstance(modalElement).show();
         }
 
         render(item, type) {

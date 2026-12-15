@@ -1,0 +1,276 @@
+/* 左右分割入口（畫布元件）
+ * 結構：.split_doors > .split_door--left / .split_door--right
+ * 比例：根元素掛 .split-ratio-34 ～ .split-ratio-66（每 2% 一段），由 class 決定 --split，不寫 inline style
+ * 桌機：門片不設定位，圖片與整塊點擊區以根元素為基準，再由門片的 clip-path 切出形狀；
+ *       這樣拖曳時圖片尺寸固定，只有邊緣移動
+ * 手機（≤760px）：上下堆疊、不顯示把手
+ * 斷點只能用 @media（GrapesJS 會吃掉 @supports，clean-css 會弄壞 @container）
+ */
+.split_doors {
+    --split: 50%;
+    --split-slant: clamp(54px, 6vw, 112px);
+    --split-serif: "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+    --split-inset: clamp(20px, 4vw, 64px);
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, var(--split)) minmax(0, 1fr);
+    min-height: clamp(420px, 70vh, 760px);
+    overflow: hidden;
+    background: #403a32;
+}
+
+.split_doors.split-ratio-34 { --split: 34%; }
+.split_doors.split-ratio-36 { --split: 36%; }
+.split_doors.split-ratio-38 { --split: 38%; }
+.split_doors.split-ratio-40 { --split: 40%; }
+.split_doors.split-ratio-42 { --split: 42%; }
+.split_doors.split-ratio-44 { --split: 44%; }
+.split_doors.split-ratio-46 { --split: 46%; }
+.split_doors.split-ratio-48 { --split: 48%; }
+.split_doors.split-ratio-50 { --split: 50%; }
+.split_doors.split-ratio-52 { --split: 52%; }
+.split_doors.split-ratio-54 { --split: 54%; }
+.split_doors.split-ratio-56 { --split: 56%; }
+.split_doors.split-ratio-58 { --split: 58%; }
+.split_doors.split-ratio-60 { --split: 60%; }
+.split_doors.split-ratio-62 { --split: 62%; }
+.split_doors.split-ratio-64 { --split: 64%; }
+.split_doors.split-ratio-66 { --split: 66%; }
+
+/* 中間的斜線 */
+.split_doors::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: #f3e9d7;
+    clip-path: polygon(
+        calc(var(--split) + var(--split-slant) - .65px) 0,
+        calc(var(--split) + var(--split-slant) + .65px) 0,
+        calc(var(--split) - var(--split-slant) + .65px) 100%,
+        calc(var(--split) - var(--split-slant) - .65px) 100%
+    );
+}
+
+.split_door {
+    display: flex;
+    align-items: flex-end;
+    min-width: 0;
+    color: #fff;
+    background: #403a32;
+}
+
+.split_door--left {
+    margin-right: calc(-1 * var(--split-slant));
+    clip-path: polygon(0 0, 100% 0, calc(100% - 2 * var(--split-slant)) 100%, 0 100%);
+}
+
+.split_door--right {
+    justify-content: flex-end;
+    margin-left: calc(-1 * var(--split-slant));
+    clip-path: polygon(calc(2 * var(--split-slant)) 0, 100% 0, 100% 100%, 0 100%);
+}
+
+/* 圖片寬度＝最寬時的門片寬度，拖曳時圖片不縮放 */
+.split_door_img {
+    position: absolute;
+    top: 0;
+    z-index: -2;
+    width: calc(100% - max(34%, 310px) + var(--split-slant));
+    max-width: none;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 55%;
+}
+
+.split_door--left .split_door_img { left: 0; }
+.split_door--right .split_door_img { right: 0; }
+
+/* 底部漸層 */
+.split_door::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(0deg, #15130fed, #15130f9c 23%, transparent 65%);
+}
+
+.split_door_label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 7px 14px;
+    width: 100%;
+    max-width: calc(410px + var(--split-inset) + 2 * var(--split-slant) + 14px);
+    padding-block: 28px clamp(28px, 5vw, 70px);
+}
+
+.split_door--left .split_door_label {
+    padding-left: var(--split-inset);
+    padding-right: calc(2 * var(--split-slant) + 14px);
+}
+
+.split_door--right .split_door_label {
+    padding-left: calc(2 * var(--split-slant) + 14px);
+    padding-right: var(--split-inset);
+}
+
+.split_door_title {
+    margin: 0;
+    color: inherit;
+    font-family: var(--split-serif);
+    font-size: clamp(1.9rem, 3.1vw, 3.3rem);
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: .055em;
+}
+
+.split_door_desc {
+    margin: 0;
+    color: inherit;
+    line-height: 1.6;
+}
+
+/* 箭頭圓鈕就是連結；::before 撐滿整個門片，讓整塊都能點 */
+.split_door_link {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border: 1px solid #fff;
+    border-radius: 50%;
+    color: #fff;
+    font-size: 24px;
+    line-height: 1;
+    text-decoration: none;
+    transition: background-color .2s, color .2s;
+}
+
+.split_door_link::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+.split_door_link:hover,
+.split_door_link:focus-visible,
+.split_door:hover .split_door_link {
+    background: #fff;
+    color: #292723;
+}
+
+.split_door_link:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 4px;
+}
+
+/* 拖曳把手：由 SplitDoors.js 在前台產生，畫布裡不會出現 */
+.split_divider {
+    display: none;
+    position: absolute;
+    z-index: 2;
+    top: 50%;
+    left: var(--split);
+    transform: translate(-50%, -50%);
+    width: 64px;
+    height: 44px;
+    border: 1px solid #b5aa99;
+    border-radius: 999px;
+    background: #f8f6f1;
+    box-shadow: 0 3px 16px #18150f38;
+    color: #292723;
+    font: 400 25px/1 sans-serif;
+    cursor: ew-resize;
+    touch-action: none;
+    user-select: none;
+}
+
+.split_divider:hover,
+.split_doors.is-dragging .split_divider {
+    background: #e9e0d1;
+}
+
+.split_divider:focus-visible {
+    outline: 3px solid #292723;
+    outline-offset: 3px;
+}
+
+.split_doors.is-dragging {
+    cursor: ew-resize;
+    user-select: none;
+}
+
+.split_doors.is-dragging .split_door {
+    pointer-events: none;
+}
+
+/* 畫布裡：整塊點擊區會擋住選取圖片、文字，關掉 */
+.split_door_link[data-gjs-type]::before {
+    display: none;
+}
+
+@media (min-width: 761px) {
+    .split_doors.is-ready .split_divider {
+        display: grid;
+        place-items: center;
+    }
+}
+
+@media (max-width: 760px) {
+    .split_doors {
+        --split-mobile-slant: 42px;
+        grid-template-columns: 1fr;
+        min-height: 0;
+    }
+
+    .split_doors::after {
+        display: none;
+    }
+
+    .split_door--left,
+    .split_door--right {
+        position: relative;
+        justify-content: flex-start;
+        margin-inline: 0;
+        min-height: clamp(310px, 82vw, 440px);
+    }
+
+    .split_door--left {
+        z-index: 1;
+        clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--split-mobile-slant)), 0 100%);
+    }
+
+    .split_door--right {
+        margin-top: calc(-1 * var(--split-mobile-slant));
+        clip-path: polygon(0 var(--split-mobile-slant), 100% 0, 100% 100%, 0 100%);
+    }
+
+    .split_door_img {
+        width: 100%;
+    }
+
+    .split_door--left .split_door_label,
+    .split_door--right .split_door_label {
+        max-width: none;
+        padding-inline: clamp(20px, 5vw, 40px);
+    }
+
+    .split_door--left .split_door_label {
+        padding-bottom: calc(var(--split-mobile-slant) + 14px);
+    }
+
+    .split_door_link {
+        width: 42px;
+        height: 42px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .split_door_link {
+        transition: none;
+    }
+}

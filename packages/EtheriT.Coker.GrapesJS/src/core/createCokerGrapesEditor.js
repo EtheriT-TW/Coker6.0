@@ -8,6 +8,7 @@ import { faqComponentPlugin } from '../plugins/faq/faqComponentPlugin.js';
 import { linkComponentPlugin } from '../plugins/link/linkComponentPlugin.js';
 import { fileComponentPlugin } from '../plugins/file/fileComponentPlugin.js';
 import { imageListPlugin } from '../plugins/imageList/imageListPlugin.js';
+import { splitDoorsPlugin } from '../plugins/splitDoors/splitDoorsPlugin.js';
 import { externalAssetImportPlugin } from '../plugins/externalAssets/externalAssetImportPlugin.js';
 import { richTextProviderPlugin } from '../plugins/richText/Index.js';
 import { createOfficialPlugins } from '../plugins/officialPlugins.js';
@@ -88,6 +89,7 @@ export function createCokerGrapesEditor(options = {}) {
             // bundle still present on the page.
             grapesjs.usePlugin(fileComponentPlugin),
             grapesjs.usePlugin(imageListPlugin),
+            grapesjs.usePlugin(splitDoorsPlugin),
             grapesjs.usePlugin(swiperPlugin, {
                 adapter
             }),

@@ -96,6 +96,7 @@
         "wwwroot/Shared/js/LazyImage.js",
         "wwwroot/Shared/js/ShareBlock.js",
         "wwwroot/Shared/js/Sitemap.js",
+        "wwwroot/Shared/js/SplitDoors.js",
         "wwwroot/Shared/js/Swiper.js",
         "wwwroot/Shared/js/ViewTypeChange.js"
       ]
@@ -257,6 +258,7 @@
         "wwwroot/Shared/css/Frame.css",
         "wwwroot/Shared/css/HoverEffect.css",
         "wwwroot/Shared/css/LinkWithIcon.css",
+        "wwwroot/Shared/css/SplitDoors.css",
         "wwwroot/Shared/css/Swiper.css"
       ]
     },

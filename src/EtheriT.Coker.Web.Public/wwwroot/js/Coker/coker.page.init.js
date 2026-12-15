@@ -171,6 +171,16 @@
                 }
             },
             {
+                name: "splitDoors",
+                key: "coker_inited_splitDoors",
+                test: function ($root) {
+                    return has($root, ".split_doors");
+                },
+                run: function ($root) {
+                    if (isFn(w.SplitDoorsInit)) w.SplitDoorsInit($root);
+                }
+            },
+            {
                 name: "anchorPoint",
                 key: "coker_inited_anchorPoint",
                 test: function ($root) {

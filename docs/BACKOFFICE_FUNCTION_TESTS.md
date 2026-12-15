@@ -1,3 +1,11 @@
+## 2026-12-14 指定站台短期頁面耗時觀測
+
+新增預設關閉的PageDiagnostics：僅設定網域、有效最長一小時及最多100次GET／HEAD請求啟用；其他站台不建立計時器或明細、不寫檔，關閉時不掛SQL攔截器。以請求專屬Feature保存最多128筆，追蹤Controller／Razor、站台前置、選單、舊內容修復、清洗、SEO、目錄預載、發布資源與產物讀取／等待／重建／寫入。SQL只沿用EF既有執行時間，不記命令或參數。
+
+以Server-Timing／X-Page-Trace及完成後的私有App_Data JSONL與ILogger對照；回應起始近似伺服器TTFB，不包含IIS／代理／網路，巢狀階段不可相加。紀錄無Query／Cookie／帳號／HTML／Base64，寫檔拒絕不阻斷頁面。未修改清洗、快取或資料庫行為，尚未定位線上catalog的實際瓶頸。
+
+新增Page.Index.request-timing綁sandbox/page-request-timing，實作獨立記憶體的關閉、網域／期限／額度與並行、無狀態配置、請求隔離與上限斷言；另記request-timing-browser人工規格，不計自動通過。設定、檔案對照及限制見docs/PAGE_TIMING_DIAGNOSTICS.md。尚未編譯或執行案例、SQL、HTTP與瀏覽器驗收，也未改部署設定。使用者手動編譯Public與MVC可能還原套件、寫bin／obj且耗時較久；此次不需bundle／Migration。
+
 ## 2026-12-14 選單畫布內嵌圖片轉存與客製版型回歸
 
 WebMenuApplication.SaveContenInternal 在確認本站、未刪除選單、登入者與 CanEditMenuAsync 後，沿用 NormalizeInlineImageSourcesAsync 轉存 HTML src 中的內嵌圖片，並使用既有檔案引用寫入器。importConten 僅在草稿成功後，以轉換後的 dto 建立正式內容；草稿失敗立即停止，不發布原始 data URI。修正修改人與時間於 SaveChangesAsync 之前設定。沿用原圖格式、大小、去重與暫存來源拒絕限制，不處理 CSS 背景與 blob 上傳。

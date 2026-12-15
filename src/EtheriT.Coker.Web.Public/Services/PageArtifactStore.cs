@@ -6,7 +6,8 @@ using System.Text;
 namespace EtheriT.Coker.Web.Public.Services;
 
 /// <summary>僅儲存可共用的衍生資料，不儲存 request、會員、nonce 或防偽 Token。</summary>
-public sealed class PageArtifactStore(IUploadPathResolver paths, IConfiguration configuration, ILogger<PageArtifactStore> logger)
+public sealed class PageArtifactStore(IUploadPathResolver paths, IConfiguration configuration, ILogger<PageArtifactStore> logger,
+    IHttpContextAccessor? contextAccessor = null)
 {
     // 修改處理規則時必須升版。固定鎖數，不保留跨請求的頁面／檔案記憶體快取。
     private const string Version = "public-prepared-v1";
@@ -34,6 +35,8 @@ public sealed class PageArtifactStore(IUploadPathResolver paths, IConfiguration 
         IEnumerable<string?> dependencies, Func<Task<T>> create, Func<T, bool>? validate = null)
     {
         if (websiteId <= 0) return await create();
+        using var timing = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(contextAccessor?.HttpContext,
+            slot.StartsWith("seo/", StringComparison.Ordinal) ? "seo-artifact" : "render-artifact");
         string file;
         var slotHash = Fingerprint([websiteId.ToString(), orgName, slot]);
         try
@@ -52,6 +55,7 @@ public sealed class PageArtifactStore(IUploadPathResolver paths, IConfiguration 
         var fingerprint = Fingerprint(dependencies);
         async Task<Entry<T>?> ReadAsync()
         {
+            using var readTiming = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(contextAccessor?.HttpContext, "artifact-read");
             try
             {
                 if (!File.Exists(file)) return null;
@@ -69,18 +73,22 @@ public sealed class PageArtifactStore(IUploadPathResolver paths, IConfiguration 
         var hit = await ReadAsync();
         if (hit != null) return hit.Value;
         var gate = Gates[(int)(Convert.ToUInt32(slotHash[..8], 16) % (uint)Gates.Length)];
-        await gate.WaitAsync();
+        using (EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(contextAccessor?.HttpContext, "artifact-lock"))
+            await gate.WaitAsync();
         try
         {
             hit = await ReadAsync();
             if (hit != null) return hit.Value;
 
             // 只有版本不符／缺檔才執行處理。每個 slot 覆寫原檔，不隨內容版本累積檔案。
-            var value = await create();
+            T value;
+            using (EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(contextAccessor?.HttpContext, "artifact-build"))
+                value = await create();
             if (validate != null && !validate(value)) return value;
             var temporary = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
+                using var writeTiming = EtheriT.Coker.Application.Shared.Common.PageRequestTiming.Begin(contextAccessor?.HttpContext, "artifact-write");
                 System.IO.Directory.CreateDirectory(Path.GetDirectoryName(file)!);
                 await File.WriteAllTextAsync(temporary,
                     JsonConvert.SerializeObject(new Entry<T> { Fingerprint = fingerprint, Value = value }, JsonSettings),

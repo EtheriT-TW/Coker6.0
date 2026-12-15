@@ -147,15 +147,19 @@ builder.Services.AddMemoryCache()
         });
     });
 
-builder.Services.AddDbContext<CokerDbContext>(item =>
+builder.Services.AddSingleton<PageTimingSqlInterceptor>();
+builder.Services.AddDbContext<CokerDbContext>((services, item) =>
+{
     item.UseSqlServer(configuration.GetConnectionString("Default"), sqlServerOptionsAction: sqlOptions =>
     {
         sqlOptions.EnableRetryOnFailure();
         var migrationCommandTimeout = configuration.GetValue<int?>("DatabaseMigrationCommandTimeout");
         if (migrationCommandTimeout.HasValue)
             sqlOptions.CommandTimeout(migrationCommandTimeout.Value);
-    })
-);
+    });
+    if (configuration.GetValue<bool>("PageDiagnostics:Enabled"))
+        item.AddInterceptors(services.GetRequiredService<PageTimingSqlInterceptor>());
+});
 
 builder.Services.AddMvc(options =>
 {
@@ -224,6 +228,7 @@ builder.Services.AddScoped<IProductDisplayPriceService, ProductDisplayPriceServi
 builder.Services.AddScoped<IHtmlSanitizeService, HtmlSanitizeService>();
 builder.Services.AddScoped<IHtmlSanitizer, HtmlSanitizer>();
 builder.Services.AddScoped<PageArtifactStore>();
+builder.Services.AddScoped<PageTimingFilter>();
 builder.Services.AddScoped<EtheriT.Coker.Web.Public.Helpers.PreparedHtmlContent>();
 builder.Services.AddAutoMapper(cfg => { cfg.AddProfile<CustomDtoMapper>();});
 builder.Services.AddScoped<IMarketingAppService, MarketingAppService>();
@@ -292,6 +297,7 @@ builder.Host.UseSerilog();
 */
 
 var app = builder.Build();
+app.UseMiddleware<PageTimingMiddleware>();
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/App_Data", StringComparison.OrdinalIgnoreCase))

@@ -1,3 +1,21 @@
+## 2026-12-15 誤報清單排除與重掃去重
+
+沿用 SecurityMonitoring.Index.contracts → sandbox/security-monitoring：新增正式 Query／Job／Lifecycle 的獨立 InMemory 斷言，NotApplicable 從追蹤與含已關閉兩種清單／風險計數排除但保留單一 ID 供去重；相同判定不重複事件，Unknown 不重開已排除或已修補項目，有正面受影響證據才重開同 ID，Fixed 歷史仍保留。browser 內部人工規格同步驗收兩次掃描的明細／通知、排除與修補區別。案例已實作未執行，不列通過。
+
+新增 AssessmentKind 持久欄位及 DB 預設值；須使用者產生並套用 ClassifySecurityFindingAssessments Migration，完整 CLI／PMC 指令、資料相容性、副作用及可能耗時見 SECURITY_MONITORING.md 最新段落。本輪未執行 build、test、Migration、SQL 或部署；沒有 bundle。
+
+## 2026-12-15 資安明細分頁與重掃整理
+
+沿用 SecurityMonitoring.Index.contracts → sandbox/security-monitoring，增加獨立 InMemory 的正式 SecurityFindingQuery 斷言：空清單、51 筆追蹤／1 筆關閉、每頁 50 筆與連續項次、不同 CVE 計數、超界校正、評估時間改變不重排。正式掃描假 HTTP 情境追加來源失敗仍依有效 Windows 盤點關閉舊 Linux 誤報，未回報主機仍保留。既有 browser 人工規格補 pageNumber、篩選及重掃計數驗收。案例尚未執行。
+
+本輪 MVC 加入目前篩選、追蹤／已關閉、不同漏洞數及頁面範圍；重掃紀錄顯示新增、關閉、重新開啟、仍追蹤及未重新判定筆數。既有明細預載字典避免逐筆查詢。只關閉有正面盤點依據的誤報，不以來源缺項或失敗當成安全；保留歷史，不需清資料。本輪不需新增 Migration 或 bundle。僅做靜態、JSON 與 diff 檢查，未執行 build、test、SQL 或部署。
+
+## 2026-12-15 已停止站台與部分盤點失敗
+
+沿用 SecurityMonitoring.Index.contracts → sandbox/security-monitoring，新增正式共用 SecurityInventoryScope 的 XML／即時站台狀態斷言：ksp、epluse、ar-game 停止時不收集根目錄；啟用站台只取每個 application 的 '/' vdir，排除 /.well-known 與 upload 等輔助 vdir，保留真實子應用；不以 serverAutoStart 推測即時狀態，未知與格式缺失保留不完整。另用獨立 InMemory 呼叫正式 Recorder／Assess／掃描流程，驗證應用盤點失敗仍保存新 OS 與必要欄位、Runtime／套件不完整不因缺項關閉舊風險、真正 OS 失敗保留最後有效資料。未執行。
+
+Worker 沿用既有 IisMetricsCollector 的 SiteBindings.State，不執行停止／啟動 IIS；成功每小時盤點，未完整每五分鐘重試。畫面區分整體失敗沿用舊資料與 OS 已更新但元件未完整，不再把舊資料缺欄位一律說成 Worker 未更新。實際目錄問題只寫內部 Logger，使用者畫面不顯示原始碼／實體路徑。此修改只新增 JSON 契約欄位，沒有新增 DB schema、Migration、套件或 generated assets；無需為本輪再建 Migration 或 bundle。詳見 SECURITY_MONITORING.md 的同日修訂，仍需更新 MVC／Platform／Worker 並由使用者編譯、驗收，可能還原套件與寫入 bin／obj，耗時依環境。未執行 build、test、IIS 操作、實際 HTTP、資料庫寫入或部署。
+
 ## 2026-12-15 資安誤報、結案與 Platform 公告分離
 
 保留 SecurityMonitoring.Index.contracts → sandbox/security-monitoring，新增固定資料斷言：MSRC FixedBuild／KB、Windows 不匹配 Linux／Mac OS、Server／Server Core、20348.6019 已達 20348.5622 門檻、同分支版本比較、待重啟／缺必要資訊／缺修補版本不關閉、Runtime 實際與宣告版區別、兩主機同 CVE 合併目前提醒、修補關閉與重新出現事件、來源失敗或未回報主機不自動關閉、完整 OSV 回應不再受影響時結案；Platform 一般公告讀取與編輯共用政策排除所有資安提醒。只使用獨立 InMemory 與假 HTTP handler，不接觸客戶 DB 或主機。

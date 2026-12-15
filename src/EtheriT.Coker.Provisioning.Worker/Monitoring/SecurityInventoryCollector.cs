@@ -7,12 +7,12 @@ using EtheriT.Coker.Application.Shared.Common;
 
 namespace EtheriT.Coker.Provisioning.Worker;
 
-public sealed class SecurityInventoryCollector
+public sealed class SecurityInventoryCollector(ILogger<SecurityInventoryCollector> logger)
 {
     private SecurityInventory? cached;
     private DateTime next;
 
-    public SecurityInventory Collect()
+    public SecurityInventory Collect(IReadOnlyList<IisApplicationPoolMetrics>? pools = null)
     {
         if (cached != null && DateTime.UtcNow < next) return cached;
         var products = new List<SecurityProduct>();
@@ -20,6 +20,7 @@ public sealed class SecurityInventoryCollector
         string os = RuntimeInformation.OSDescription, build = Environment.OSVersion.Version.ToString();
         string? installationType = null;
         bool? rebootPending = null;
+        var osComplete = !OperatingSystem.IsWindows();
         try
         {
             if (OperatingSystem.IsWindows())
@@ -31,6 +32,8 @@ public sealed class SecurityInventoryCollector
                 using var cbs = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending");
                 using var wu = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired");
                 rebootPending = cbs != null || wu != null;
+                osComplete = key != null && !string.IsNullOrWhiteSpace(installationType)
+                    && key.GetValue("CurrentBuildNumber") != null && key.GetValue("UBR") != null;
                 using var framework = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full");
                 if (framework?.GetValue("Version") is string version)
                     products.Add(new(".NET Framework", version, "Installed"));
@@ -38,9 +41,14 @@ public sealed class SecurityInventoryCollector
             var roots = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { AppContext.BaseDirectory };
             var config = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "inetsrv", "config", "applicationHost.config");
             if (File.Exists(config))
-                foreach (var dir in XDocument.Load(config).Descendants("virtualDirectory"))
-                    if ((string?)dir.Attribute("physicalPath") is { } path)
-                        roots.Add(Environment.ExpandEnvironmentVariables(path));
+            {
+                var states = (pools ?? []).SelectMany(x => x.SiteBindings ?? []).GroupBy(x => x.SiteName, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(x => x.Key, x => x.Select(s => s.State).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1
+                        ? x.First().State : "Unknown", StringComparer.OrdinalIgnoreCase);
+                var scope = SecurityInventoryScope.Select(XDocument.Load(config), states);
+                roots.UnionWith(scope.Roots);
+                errors.AddRange(scope.Warnings);
+            }
             foreach (var baseDir in new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
                 Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }.Distinct())
             {
@@ -52,7 +60,12 @@ public sealed class SecurityInventoryCollector
             }
             foreach (var root in roots)
             {
-                if (!Directory.Exists(root)) { errors.Add("部分已設定應用程式目錄不存在或無法讀取"); continue; }
+                if (!Directory.Exists(root))
+                {
+                    errors.Add("部分啟用應用程式根目錄不存在或無法讀取");
+                    logger.LogWarning("Security inventory application root is unavailable: {Root}", root);
+                    continue;
+                }
                 try
                 {
                     // Only deployed application manifests, never source trees or configuration secrets.
@@ -77,7 +90,11 @@ public sealed class SecurityInventoryCollector
                         }
                     }
                 }
-                catch { errors.Add("部分應用程式版本清單讀取失敗"); }
+                catch (Exception ex)
+                {
+                    errors.Add("部分應用程式版本清單讀取失敗");
+                    logger.LogWarning("Security inventory manifest read failed: {Root}, {ErrorType}", root, ex.GetType().Name);
+                }
             }
             // Actual loaded CLR, including self-contained applications; do not claim requested framework = loaded runtime.
             foreach (var process in Process.GetProcesses())
@@ -98,13 +115,15 @@ public sealed class SecurityInventoryCollector
             }
         }
         catch { errors.Add("主機版本盤點未完整完成"); }
-        next = DateTime.UtcNow.AddHours(1);
+        if (!osComplete) errors.Add("主機作業系統資訊未完整取得");
+        next = DateTime.UtcNow.Add(errors.Count == 0 ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(5));
         var distinct = products.Distinct().ToArray();
         if (distinct.Length > 2000) errors.Add("盤點超過可回報上限，尚未完整收錄");
         cached = new(DateTime.UtcNow, os, build, distinct.Take(2000).ToArray(),
             errors.Count == 0 ? null : string.Join("；", errors.Distinct()),
             OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : OperatingSystem.IsMacOS() ? "MacOS" : "Unknown",
-            RuntimeInformation.OSArchitecture.ToString(), installationType, rebootPending, errors.Count == 0);
+            RuntimeInformation.OSArchitecture.ToString(), installationType, rebootPending, errors.Count == 0,
+            osComplete, osComplete && errors.Count == 0);
         return cached;
 
         void AddFramework(JsonElement f, string usage)

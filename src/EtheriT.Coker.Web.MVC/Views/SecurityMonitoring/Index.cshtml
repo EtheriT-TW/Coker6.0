@@ -6,6 +6,7 @@
     string Time(DateTime? value) => value?.AddHours(8).ToString("yyyy/MM/dd HH:mm:ss") ?? "尚無紀錄";
     string Status(string value) => value switch { "Queued" => "排隊中", "Running" => "執行中", "Completed" => "完成", "Partial" => "部分完成", _ => "失敗" };
     string Usage(string value) => value switch { "Installed" => "已安裝", "Loaded" => "執行中載入", "NuGet" => "部署套件", "BundledRuntime" => "應用程式內含 Runtime", _ => "應用程式宣告" };
+    var listing = Model.Listing;
 }
 <div class="container-fluid py-4">
     <h1>資安監控紀錄</h1>
@@ -18,18 +19,18 @@
         <a asp-action="Index" class="btn btn-outline-secondary">重新整理</a>
     </form>
     <h2 class="h4">主機版本盤點</h2>
-    <p>Worker 啟動及每小時盤點，沿用既有伺服器識別；盤點失敗保留最後成功資料。</p>
+    <p>Worker 啟動及每小時盤點，只納入啟用網站的應用程式根目錄及 Worker。應用程式盤點未完成時仍更新有效的主機資訊；缺少的元件不當成已移除，未完成項目每五分鐘重試。</p>
     @foreach (var host in Model.Hosts.Union(Model.Inventories.Select(x => x.ServerId)))
     {
         var row = Model.Inventories.FirstOrDefault(x => x.ServerId == host);
         var snapshot = row == null ? null : JsonSerializer.Deserialize<SecurityInventory>(row.SnapshotJson);
         <details class="card mb-2 p-3">
-            <summary>@host — @(row == null || row.Fingerprint.Length == 0 ? "尚未成功盤點" : row.LastError != null ? "盤點失敗，顯示先前資料" : row.LastReportedAtUtc < DateTime.UtcNow.AddHours(-24) ? "資料已過期" : "已有盤點資料")</summary>
+            <summary>@host — @(row == null || row.Fingerprint.Length == 0 ? "尚未成功盤點" : row.LastError != null ? "本次盤點未完成，顯示最後有效資料" : row.LastReportedAtUtc < DateTime.UtcNow.AddHours(-24) ? "資料已過期" : snapshot?.Error != null ? "主機資訊已更新，部分應用程式尚未完成盤點" : "已有盤點資料")</summary>
             @if (row != null && snapshot != null)
             {
-                <p class="mt-2">@snapshot.OsName ／ @snapshot.OsBuild<br />最後成功回報：@Time(row.LastReportedAtUtc == default ? null : row.LastReportedAtUtc)</p>
-                <p>安裝型態：@(snapshot.InstallationType ?? "尚未回報") ／ 架構：@(snapshot.Architecture ?? "尚未回報") ／ 重啟狀態：@(snapshot.RebootPending == true ? "待重新啟動" : snapshot.RebootPending == false ? "未回報待重啟" : "尚未回報，需更新 Worker")</p>
-                @if (row.LastError != null) { <p class="text-danger">@row.LastError</p> }
+                <p class="mt-2">@snapshot.OsName ／ @snapshot.OsBuild<br />最後有效回報：@Time(row.LastReportedAtUtc == default ? null : row.LastReportedAtUtc)</p>
+                <p>安裝型態：@(snapshot.InstallationType ?? "此份資料尚未包含") ／ 架構：@(snapshot.Architecture ?? "此份資料尚未包含") ／ 重啟狀態：@(snapshot.RebootPending == true ? "待重新啟動" : snapshot.RebootPending == false ? "未回報待重啟" : "此份資料尚未包含")</p>
+                @if (row.LastError != null || snapshot.Error != null) { <p class="text-danger">@(row.LastError ?? snapshot.Error)</p> }
                 <div class="table-responsive"><table class="table table-sm"><thead><tr><th>產品</th><th>版本</th><th>來源</th></tr></thead><tbody>
                 @foreach (var product in snapshot.Products) { <tr><td>@product.Name</td><td>@product.Version</td><td>@Usage(product.Usage)</td></tr> }
                 </tbody></table></div>
@@ -44,14 +45,16 @@
     { <tr><td>@Time(scan.RequestedAtUtc)</td><td>@(scan.RequestedBy.HasValue ? "管理者手動檢查" : "每日排程")</td><td>@Time(scan.StartedAtUtc)<br />@Time(scan.CompletedAtUtc)</td><td>@Status(scan.Status)</td><td>@scan.Summary</td></tr> }
     </tbody></table></div>
     <h2 class="h4 mt-4">漏洞與更新提醒</h2>
-    <p>預設只列追蹤中的項目。已確認不適用或符合修補門檻的風險會關閉並保留歷程；之後重新出現會恢復追蹤。未收錄的產品及無法完整讀取的版本不代表安全。</p>
+    <p><strong>目前篩選：@(Model.ShowClosed ? "全部（含已關閉）" : "追蹤中")</strong>。追蹤中 @listing.OpenCount 筆、已關閉 @listing.ClosedCount 筆；目前篩選含 @listing.DistinctCves 個不同漏洞。每筆明細代表一台主機的一個產品，不等於一個不同漏洞。</p>
+    @if (Model.Scans.Any(x => x.Status is "Running" or "Queued")) { <p class="text-warning">檢查尚在進行，明細與數量可能更新；完成後請重新整理核對結果。</p> }
+    <p>已排除 @listing.ExcludedCount 筆不適用項目，不列入風險及已關閉列表；保留排除依據以避免重複通報。修補完成的風險保留關閉歷史，只有重新確認受影響才恢復追蹤，資訊不足不會自動重開。未收錄的產品及無法完整讀取的版本不代表安全。</p>
     <p><a asp-action="Index" asp-route-showClosed="false">追蹤中</a> ／ <a asp-action="Index" asp-route-showClosed="true">包含已關閉</a></p>
-    <div class="table-responsive"><table class="table"><thead><tr><th>主機／產品</th><th>漏洞</th><th>風險／狀態</th><th>判定依據與修補資訊</th><th>公告更新／最後確認／通知時間</th></tr></thead><tbody>
-    @foreach (var finding in Model.Findings)
-    { <tr><td>@finding.ServerId<br />@finding.Product</td><td><a href="@finding.SourceUrl" target="_blank" rel="noopener noreferrer">@finding.Cve</a><br />@finding.Title<br /><a asp-action="FindingHistory" asp-route-id="@finding.Id">查看處理歷程</a></td><td>@SecurityMonitoringJob.SeverityLabel(finding.Severity)<br />@(finding.IsClosed ? "已關閉" : "追蹤中")</td><td>@finding.Assessment<br />修補版本：@(string.IsNullOrEmpty(finding.FixedVersions) ? "官方未提供可比對版本" : finding.FixedVersions)<br />相關更新：@(string.IsNullOrEmpty(finding.FixKnowledgeBases) ? "無可確認的 KB" : finding.FixKnowledgeBases)
+    <div class="table-responsive"><table class="table"><thead><tr><th>項次</th><th>主機／產品</th><th>漏洞</th><th>風險／狀態</th><th>判定依據與修補資訊</th><th>公告更新／最後確認／通知時間</th></tr></thead><tbody>
+    @for (var index = 0; index < listing.Items.Count; index++)
+    { var finding = listing.Items[index]; <tr><td>@(listing.FirstItem + index)</td><td>@finding.ServerId<br />@finding.Product</td><td><a href="@finding.SourceUrl" target="_blank" rel="noopener noreferrer">@finding.Cve</a><br />@finding.Title<br /><a asp-action="FindingHistory" asp-route-id="@finding.Id">查看處理歷程</a></td><td>@SecurityMonitoringJob.SeverityLabel(finding.Severity)<br />@(finding.IsClosed ? "已關閉" : "追蹤中")</td><td>@finding.Assessment<br />修補版本：@(string.IsNullOrEmpty(finding.FixedVersions) ? "官方未提供可比對版本" : finding.FixedVersions)<br />相關更新：@(string.IsNullOrEmpty(finding.FixKnowledgeBases) ? "無可確認的 KB" : finding.FixKnowledgeBases)
     @if (finding.IsClosed) { <p>關閉時間：@Time(finding.ClosedAtUtc)</p> }</td><td>@Time(finding.SourceUpdatedAtUtc)<br />@Time(finding.EvaluatedAtUtc)<br />@Time(finding.NotifiedAtUtc)</td></tr> }
     </tbody></table></div>
-    <p>共 @Model.Total 項，第 @Model.Page 頁</p>
-    @if (Model.Page > 1) { <a asp-action="Index" asp-route-page="@(Model.Page - 1)" asp-route-showClosed="@Model.ShowClosed" class="btn btn-outline-secondary">上一頁</a> }
-    @if (Model.Page * 50 < Model.Total) { <a asp-action="Index" asp-route-page="@(Model.Page + 1)" asp-route-showClosed="@Model.ShowClosed" class="btn btn-outline-secondary">下一頁</a> }
+    <p>顯示第 @(listing.FirstItem)–@(listing.LastItem) 筆，共 @listing.Total 筆明細；第 @(listing.Page)／@(listing.TotalPages) 頁，每頁 @SecurityFindingList.PageSize 筆。</p>
+    @if (listing.Page > 1) { <a asp-action="Index" asp-route-pageNumber="@(listing.Page - 1)" asp-route-showClosed="@Model.ShowClosed" class="btn btn-outline-secondary">上一頁</a> }
+    @if (listing.Page < listing.TotalPages) { <a asp-action="Index" asp-route-pageNumber="@(listing.Page + 1)" asp-route-showClosed="@Model.ShowClosed" class="btn btn-outline-secondary">下一頁</a> }
 </div>

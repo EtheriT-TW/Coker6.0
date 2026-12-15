@@ -182,6 +182,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
             modelBuilder.Entity<SecurityScan>().HasIndex(x => x.ActiveKey).IsUnique().HasFilter("[ActiveKey] IS NOT NULL");
             modelBuilder.Entity<SecurityScan>().Property(x => x.Status).IsConcurrencyToken();
             modelBuilder.Entity<SecurityFinding>().HasIndex(x => x.FindingKey).IsUnique();
+            modelBuilder.Entity<SecurityFinding>().Property(x => x.AssessmentKind).HasDefaultValue("");
             modelBuilder.Entity<SecurityFinding>().Property(x => x.Revision).IsConcurrencyToken();
             modelBuilder.Entity<SecurityFinding>().Property(x => x.IsClosed).IsConcurrencyToken();
             modelBuilder.Entity<SecurityFindingEvent>().HasOne(x => x.Finding).WithMany()

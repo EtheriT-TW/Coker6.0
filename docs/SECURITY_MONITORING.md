@@ -1,4 +1,43 @@
+## 2026-12-15 誤報排除與重複判定修訂
+
+本節取代前節「不需新增 Migration」的結論。本輪新增 SecurityFinding.AssessmentKind（最長 30、舊資料預設空字串），由 CokerDbContext 設定預設值。正式 Lifecycle 區分 NotApplicable／Fixed／Affected／Unknown；NotApplicable 保留單一身份及事件作為去重／稽核依據，但不列入風險清單，包括「包含已關閉」與其計數。Fixed 仍保留風險歷史。不是刪除資料後下次重新新增；同一主機／CVE／產品仍使用既有 FindingKey 唯一索引。
+
+SecurityFindingQuery 與 Index.cshtml 顯示獨立已排除數。SecurityMonitoringJob 將舊已關閉但無分類的已知不適用紀錄補分類，掃描結果分開統計排除與關閉；SaveFinding／Lifecycle 對已關閉項目收到 Unknown 不自動重開，有確定受影響或待重啟等證據時才更新同一筆。相同判定不重複加事件；原有 CVE 公告指紋防重通知保持使用。舊資料需有效主機盤點與重新掃描才能排除，離線或缺必要資訊不猜測安全。
+
+修改檔案：Core/Models/SecurityMonitoring.cs（持久分類）、EntityFrameworkCore/EntityFrameworkCore/CokerDbContext.cs（預設值）、MVC Services/Security/SecurityFindingLifecycle.cs（判定與事件）、SecurityMonitoringJob.cs（沿用同一身份及關閉保護）、SecurityFindingQuery.cs（排除與計數）、Views/SecurityMonitoring/Index.cshtml（說明及已排除數）。BackofficeSandboxSecurityChecks.cs 沿既有 sandbox/security-monitoring 實作排除、兩種列表不可見、重掃單一 ID、同判定事件不增加、Unknown 不重開、真實再次受影響重開同 ID、Fixed 保留的獨立 InMemory 斷言；backoffice-cases.json 與 BACKOFFICE_FUNCTION_TESTS.md 同步維護。均未執行案例。
+
+建議 Migration 名稱：ClassifySecurityFindingAssessments。由使用者在 Repository 根目錄執行，以下每條各為一行：
+
+```powershell
+dotnet ef migrations add ClassifySecurityFindingAssessments --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+dotnet ef database update ClassifySecurityFindingAssessments --project "src/EtheriT.Coker.EntityFrameworkCore/EtheriT.Coker.EntityFrameworkCore.csproj" --startup-project "src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj" --context CokerDbContext
+```
+
+或 Visual Studio 套件管理器主控台（PM>，每條完整貼上一行，不加反斜線或換行）：
+
+```powershell
+Add-Migration ClassifySecurityFindingAssessments -Project EtheriT.Coker.EntityFrameworkCore -StartupProject EtheriT.Coker.Web.MVC -Context CokerDbContext
+Update-Database ClassifySecurityFindingAssessments -Project EtheriT.Coker.EntityFrameworkCore -StartupProject EtheriT.Coker.Web.MVC -Context CokerDbContext
+```
+
+建立命令可能編譯、還原套件，產生 Migration／Designer／Snapshot 與 bin／obj；套用命令會新增欄位，也可能套用前置 Migration，先核對產物及連線目標。舊資料不刪除，以空分類等待重新判斷；新程式讀取此欄位前須先套用 Migration。耗時依編譯、資料量及環境，可能較久。此次未建立或套用 Migration、未手寫產物、未執行 SQL／build／test／部署，也不需 bundle。
+
+人工驗收：套用檢查後的 Migration 並更新 MVC，主機回報後連續掃描兩次；已排除項目從兩種風險列表消失、排除數增加，第二次不新增相同明細／事件／通知。確認真實修補歷史仍在，盤點不完整／來源不足不重新通報已排除／已修補項目；在隔離資料模擬版本退回或環境變更，有受影響證據時才重開同 ID。未宣稱已通過 SQL 或瀏覽器驗證。
+
 # 資安監控
+
+## 2026-12-15 已停止站台與部分盤點處理
+
+本節補充同日誤報修訂。已定位 .30 的缺失路徑為停止站台的 /.well-known 輔助虛擬目錄；不是應用程式根目錄，也不能據此推論 Worker 沒更新。
+
+- 新增 Application.Shared/Common/SecurityInventoryScope.cs，由 Worker 連結同一份來源。依既有 IIS 監聽 SiteBindings.State 判定 Started／Stopped，只收集 Started 站台內各 application 的 '/' 根 vdir，包含真實子應用，不收集 /.well-known／upload 等輔助 vdir。serverAutoStart 不代表即時狀態，未知站台狀態與無法解析的設定均標成範圍不完整。
+- Provisioning.Worker/Monitoring/SystemMonitoringWorker.cs 將既有即時 IIS 資料傳給 SecurityInventoryCollector.cs；不新增設定，不對 IIS 執行任何狀態異動。成功盤點每小時更新，未完整時五分鐘重試。
+- SecurityInventory JSON 新增 OsInventoryComplete／RuntimeInventoryComplete，無 DB schema 變更。Recorder 在新版明確證明 OS 盤點成功時可以保存部分結果，LastError 保留給整體／OS 失敗；元件警告保存在該次 Snapshot.Error。指紋包含分區完整度及警告，舊 Worker 的未知狀態仍採原保守規則。
+- SecurityMonitoringJob 可以繼續用有效 OS 組建評估 Windows，但應用／Runtime 不完整的項目保持未知。只有 PackageInventoryComplete 的主機才參加 NuGet 比對與缺項結案；不能用另一台的成功查詢替部分盤點的主機結案。停止站台的套件退出本次啟用應用範圍，若日後重新啟動而再次命中，沿既有流程重新開啟。
+- Index.cshtml 改顯示「最後有效回報」，分清楚舊資料與目前部分結果，缺少欄位不再一律提示需要更新 Worker。已啟用根目錄真正缺失時，實體路徑僅寫 Worker Logger，不放到使用者畫面。
+- 擴充原 sandbox/security-monitoring 隔離執行器，實際呼叫共用範圍選擇、Recorder、Assess 與假 HTTP 掃描流程；涵蓋停止站台、輔助 vdir、子應用、未知即時狀態、部分結果保存與防止錯誤結案。尚未執行，也沒有宣稱真實 IIS／SQL／Windows 主機驗證通過。
+
+本輪需更新 Worker、Platform 與 MVC，編譯指令沿下方三個專案，可能還原套件及寫入 bin／obj，耗時依環境。本輪不需新增 Migration 或重跑 bundle；前一節 ReconcileSecurityFindings 若仍未套用，仍需依其原流程處理。本次未執行 build、test、Migration、IIS 操作、部署或資料庫寫入。請人工在隔離環境確認停止站台殘留路徑不影響盤點、啟用站台根目錄失敗仍有警告、未知站台狀態不被假裝完整、OS 欄位可更新且舊套件風險不會誤關閉。
 
 ## 2026-12-15 誤報、風險關閉與 Platform 公告分離
 
@@ -119,3 +158,10 @@ dotnet build src/EtheriT.Coker.Web.MVC/EtheriT.Coker.Web.MVC.csproj
 人工規格 `SecurityMonitoring.Index.browser` 不列入自動通過數。需在隔離環境驗收兩 AP 同時派送、工作中止／服務重啟、每日台灣 02:00、真實來源格式／分頁／限流、Worker 版本讀取權限、改版歷程、一般及平台帳號無資安資訊、撤權與缺防偽拒絕，以及一般公告保持可用。DB Server 與 Windows 修補安裝留至第二階段。
 
 來源契約：[Microsoft MSRC CVRF API](https://github.com/microsoft/MSRC-Microsoft-Security-Updates-API/blob/main/docs/swagger.json)、[OSV 版本查詢](https://google.github.io/osv.dev/post-v1-query/)。來源公布的受影響範圍仍需配合環境條件核對。
+# 2026-12-15 分頁及既有誤報整理修訂
+
+本輪修改 MVC 的 SecurityMonitoringController／SecurityMonitoringPage／Index.cshtml，新增 SecurityFindingQuery：使用 pageNumber 保留舊 page 查詢相容，每頁 50 筆、校正超界、顯示連續項次與總頁數。明細是主機 × 公告產品 × 漏洞，與不同 CVE 數分開顯示；以固定 Id 排序，不因重新判定時間移動既有項目，掃描中新建／關閉仍會改變目前篩選結果。
+
+SecurityMonitoringJob 在遠端來源查詢前，先依有效且未過期主機盤點關閉可確認不適用的既有 Microsoft 明細，不再等待所有歷史公告查詢成功。缺必要資料、主機離線或不完整元件盤點仍保留待確認；已修補仍需官方修補版本證據，不靠舊 KB 不存在推斷。預載有效主機既有明細字典，避免每筆查 DB。完成／部分完成結果列新增、關閉、重開、追蹤及未重新判定筆數；歷史保留，預設隱藏已關閉，總歷史筆數不會因關閉減少。不要以清空資料取代重判。
+
+功能檢測清單與 BackofficeSandboxSecurityChecks 已補分頁及來源失敗仍排除平台誤報的執行器斷言，尚未執行。本輪僅需更新 MVC，不新增 schema、Migration 或前端 bundle；前輪尚未部署的 Worker／Platform 修正仍須更新。請使用者於 Visual Studio 編譯 MVC，再核對兩頁連續項次、包含已關閉與重掃結果計數。編譯可能還原套件及寫入 bin／obj，耗時依環境；本次未自行編譯、執行案例、SQL 或部署。

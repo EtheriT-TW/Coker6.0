@@ -7,7 +7,11 @@ internal static class SecurityFindingLifecycle
 {
     public static void Apply(CokerDbContext db, SecurityFinding finding, SecurityAssessment assessment, long scanId)
     {
-        var changed = finding.EvaluatedAtUtc == null || finding.IsClosed != assessment.IsClosed || finding.Assessment != assessment.Reason;
+        // Missing evidence must not revive a finding that was positively ruled out or repaired.
+        if (finding.IsClosed && assessment.Kind == "Unknown") return;
+        var changed = finding.EvaluatedAtUtc == null || finding.IsClosed != assessment.IsClosed
+            || finding.AssessmentKind != assessment.Kind || finding.Assessment != assessment.Reason;
+        finding.AssessmentKind = assessment.Kind;
         finding.IsClosed = assessment.IsClosed;
         finding.CloseReason = assessment.IsClosed ? assessment.Reason : null;
         finding.ClosedAtUtc = assessment.IsClosed ? finding.ClosedAtUtc ?? DateTime.UtcNow : null;

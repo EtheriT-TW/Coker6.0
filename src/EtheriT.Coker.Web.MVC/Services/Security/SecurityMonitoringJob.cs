@@ -16,6 +16,7 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
     JobStorage storage, ILogger<SecurityMonitoringJob> logger)
 {
     public const string ClientName = "SecurityAdvisories";
+    private Dictionary<string, SecurityFinding>? findings;
 
     public async Task<long> RequestAsync(long? userId, CancellationToken token)
     {
@@ -72,15 +73,30 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
             var inventories = new List<(string ServerId, SecurityInventory Snapshot)>();
             foreach (var row in latest)
             {
+                var snapshot = JsonSerializer.Deserialize<SecurityInventory>(row.SnapshotJson)!;
                 if (row.Fingerprint.Length == 0 || row.LastReportedAtUtc < DateTime.UtcNow.AddHours(-24) || row.LastError != null
+                    || snapshot.OsInventoryComplete == false
                     || !states.Any(x => x.ServerId == row.ServerId && x.LastSeenAtUtc > DateTime.UtcNow.AddMinutes(-10)))
                 { problems.Add("部分主機離線、盤點失敗或資料過期，結果待確認"); continue; }
-                inventories.Add((row.ServerId, JsonSerializer.Deserialize<SecurityInventory>(row.SnapshotJson)!));
+                if (snapshot.Error != null) problems.Add("部分主機的作業系統資訊已更新，但應用程式盤點尚未完整");
+                inventories.Add((row.ServerId, snapshot));
             }
             if (inventories.Count == 0) throw new InvalidOperationException("No current inventory");
-            var knownKeys = (await db.SecurityFindings.AsNoTracking().Select(x => x.FindingKey).ToListAsync(workToken)).ToHashSet(StringComparer.Ordinal);
+            var before = await db.SecurityFindings.AsNoTracking().Select(x => new { x.Id, x.IsClosed, x.AssessmentKind })
+                .ToDictionaryAsync(x => x.Id, x => x, workToken);
+            var servers = inventories.Select(x => x.ServerId).ToArray();
+            findings = (await db.SecurityFindings.Where(x => servers.Contains(x.ServerId)).ToListAsync(workToken))
+                .ToDictionary(x => x.FindingKey, StringComparer.Ordinal);
+            var knownKeys = findings.Keys.ToHashSet(StringComparer.Ordinal);
+            // Host facts can prove a legacy platform mismatch even when the remote source is unavailable.
+            foreach (var host in inventories)
+                foreach (var prior in findings.Values.Where(x => x.ServerId == host.ServerId
+                    && (!x.IsClosed || x.AssessmentKind == "")
+                    && x.SourceUrl.StartsWith("https://msrc.microsoft.com/", StringComparison.OrdinalIgnoreCase)))
+                    if (SecurityAdvisories.Applicable(prior.Product, host.Snapshot) == false)
+                        SecurityFindingLifecycle.Apply(db, prior, new("NotApplicable", "重新盤點確認作業系統、安裝型態、架構或版本不適用"), scan.Id);
+            await db.SaveChangesAsync(workToken);
             using var client = clients.CreateClient(ClientName);
-            var msrcComplete = true;
             try
             {
                 var updates = await ReadMsrcIndexAsync(client, workToken);
@@ -121,21 +137,15 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
                         db.Entry(source!).State = EntityState.Detached;
                     }
                     catch (Exception ex) when (!workToken.IsCancellationRequested && ex is not DbUpdateException)
-                    { msrcComplete = false; problems.Add("部分 Microsoft 公告取得或解析失敗"); logger.LogWarning("Security document {Document} failed: {Type}", id, ex.GetType().Name); }
+                    { problems.Add("部分 Microsoft 公告取得或解析失敗"); logger.LogWarning("Security document {Document} failed: {Type}", id, ex.GetType().Name); }
                 }
             }
             catch (Exception ex) when (!workToken.IsCancellationRequested && ex is not DbUpdateException)
-            { msrcComplete = false; problems.Add("Microsoft 公告來源檢查失敗"); logger.LogWarning("MSRC scan failed: {Type}", ex.GetType().Name); }
-
-            if (msrcComplete)
-                foreach (var host in inventories)
-                    foreach (var prior in await db.SecurityFindings.Where(x => x.ServerId == host.ServerId && !x.IsClosed
-                        && x.SourceUrl.StartsWith("https://msrc.microsoft.com/")).ToListAsync(workToken))
-                        if (SecurityAdvisories.Applicable(prior.Product, host.Snapshot) == false)
-                            SecurityFindingLifecycle.Apply(db, prior, new("NotApplicable", "重新盤點確認作業系統、安裝型態、架構或版本不適用"), scan.Id);
+            { problems.Add("Microsoft 公告來源檢查失敗"); logger.LogWarning("MSRC scan failed: {Type}", ex.GetType().Name); }
 
             // Exact deployed NuGet versions; OSV does not receive machine names, paths or credentials.
-            var packages = inventories.SelectMany(x => x.Snapshot.Products).Where(x => x.Usage == "NuGet").Distinct().ToArray();
+            var packageHosts = inventories.Where(x => x.Snapshot.PackageInventoryComplete).ToArray();
+            var packages = packageHosts.SelectMany(x => x.Snapshot.Products).Where(x => x.Usage == "NuGet").Distinct().ToArray();
             var packagesComplete = true;
             foreach (var package in packages)
             {
@@ -143,9 +153,9 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
                 {
                     var advisories = await ReadPackageAsync(client, package, workToken);
                     foreach (var advisory in advisories)
-                        foreach (var host in inventories.Where(x => x.Snapshot.Products.Contains(package)))
+                        foreach (var host in packageHosts.Where(x => x.Snapshot.Products.Contains(package)))
                             await SaveFindingAsync(host.ServerId, advisory, scan.Id, true, notifications, workToken);
-                    foreach (var host in inventories.Where(x => x.Snapshot.Products.Contains(package)))
+                    foreach (var host in packageHosts.Where(x => x.Snapshot.Products.Contains(package)))
                         await ReconcilePackageAsync(host.ServerId, package, advisories, scan.Id, workToken);
                     await db.SaveChangesAsync(workToken);
                 }
@@ -159,12 +169,14 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
                     foreach (var prior in await db.SecurityFindings.Where(x => x.ServerId == host.ServerId && !x.IsClosed
                         && x.SourceUrl.StartsWith("https://osv.dev/")).ToListAsync(workToken))
                         if (!current.Contains(prior.Product)) SecurityFindingLifecycle.Apply(db, prior,
-                            new("NotApplicable", "完整部署盤點已無此受影響套件版本"), scan.Id);
+                            new("NotApplicable", "目前啟用應用程式的完整盤點已無此受影響套件版本"), scan.Id);
                 }
             await db.SaveChangesAsync(workToken);
             var noticeCount = await PublishNotificationsAsync(workToken);
+            var after = await db.SecurityFindings.AsNoTracking().Select(x => new { x.Id, x.IsClosed, x.ScanId, x.AssessmentKind }).ToListAsync(workToken);
             scan.Status = problems.Count == 0 ? "Completed" : "Partial";
-            scan.Summary = $"比對 {inventories.Count} 台主機、{packages.Length} 個套件；本次新增或更新 {noticeCount} 則資安提醒。"
+            scan.Summary = $"比對 {inventories.Count} 台主機、{packages.Length} 個套件；新增 {after.Count(x => !before.ContainsKey(x.Id))} 筆明細、排除 {after.Count(x => x.IsClosed && x.AssessmentKind == "NotApplicable" && before.TryGetValue(x.Id, out var prior) && (!prior.IsClosed || prior.AssessmentKind != "NotApplicable"))} 筆、關閉 {after.Count(x => x.IsClosed && x.AssessmentKind != "NotApplicable" && before.TryGetValue(x.Id, out var prior) && !prior.IsClosed)} 筆、重新開啟 {after.Count(x => !x.IsClosed && before.TryGetValue(x.Id, out var prior) && prior.IsClosed)} 筆；"
+                + $"仍追蹤 {after.Count(x => !x.IsClosed)} 筆（其中 {after.Count(x => !x.IsClosed && x.ScanId != scan.Id)} 筆本次未重新判定）；新增或更新 {noticeCount} 則資安提醒。"
                 + string.Join("；", problems.Distinct());
         }
         catch (Exception ex)
@@ -175,6 +187,7 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
         }
         finally
         {
+            findings = null;
             // A failed SQL batch must not be committed accidentally while recording the failed run.
             foreach (var entry in db.ChangeTracker.Entries().Where(x => !ReferenceEquals(x.Entity, scan)).ToArray())
                 entry.State = EntityState.Detached;
@@ -187,14 +200,17 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
         List<SecurityFinding> notifications, CancellationToken token, SecurityAssessment? assessment = null, bool allowCreate = true)
     {
         var key = SecurityAdvisories.Hash(server + "|" + advisory.Cve + "|" + advisory.Product);
-        var finding = db.SecurityFindings.Local.FirstOrDefault(x => x.FindingKey == key)
-            ?? await db.SecurityFindings.SingleOrDefaultAsync(x => x.FindingKey == key, token);
+        var finding = findings != null ? findings.GetValueOrDefault(key)
+            : db.SecurityFindings.Local.FirstOrDefault(x => x.FindingKey == key)
+                ?? await db.SecurityFindings.SingleOrDefaultAsync(x => x.FindingKey == key, token);
         if (finding != null && advisory.UpdatedAtUtc < finding.SourceUpdatedAtUtc) return;
+        if (finding?.IsClosed == true && assessment?.Kind == "Unknown") return;
         if (finding == null)
         {
             if (!allowCreate || assessment?.IsClosed == true) return;
             finding = new SecurityFinding { FindingKey = key, ServerId = server, Cve = advisory.Cve, Product = advisory.Product };
             db.SecurityFindings.Add(finding);
+            findings?.Add(key, finding);
         }
         var changed = finding.Revision != advisory.Revision || finding.IsClosed;
         finding.Title = advisory.Title; finding.Severity = advisory.Severity; finding.SourceUrl = advisory.Url;

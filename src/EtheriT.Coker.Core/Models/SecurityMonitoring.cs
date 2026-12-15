@@ -28,6 +28,7 @@ public sealed class SecurityScan
 
 public sealed class SecurityFinding
 {
+    [MaxLength(30)] public string AssessmentKind { get; set; } = "";
     public bool IsClosed { get; set; }
     public DateTime? ClosedAtUtc { get; set; }
     public string? CloseReason { get; set; }

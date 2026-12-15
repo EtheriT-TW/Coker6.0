@@ -45,10 +45,10 @@ public static class SecurityAdvisories
                 : product.Contains("32-bit", StringComparison.OrdinalIgnoreCase) ? "X86" : "X64";
             if (!target.Equals(inventory.Architecture, StringComparison.OrdinalIgnoreCase)) return false;
         }
-        var release = Regex.Match(product, @"Windows (?:Server )?\d{2,4}(?: R2)?", RegexOptions.IgnoreCase).Value;
+        var release = WindowsRelease(product);
         if (release.Length > 0)
         {
-            var hostRelease = Regex.Match(inventory.OsName, @"Windows (?:Server )?\d{2,4}(?: R2)?", RegexOptions.IgnoreCase).Value;
+            var hostRelease = WindowsRelease(inventory.OsName);
             if (hostRelease.Length == 0) return null;
             if (!release.Equals(hostRelease, StringComparison.OrdinalIgnoreCase)) return false;
             if (product.Contains("Server", StringComparison.OrdinalIgnoreCase))
@@ -61,8 +61,8 @@ public static class SecurityAdvisories
             }
         }
         if (product.StartsWith("Windows ", StringComparison.OrdinalIgnoreCase)) return release.Length > 0 ? true : null;
-        if (product.Contains(".NET Framework", StringComparison.OrdinalIgnoreCase))
-            return inventory.Products.Any(x => x.Name == ".NET Framework") ? true : inventory.PackageInventoryComplete ? false : null;
+        if ((inventory.RuntimeInventoryComplete ?? inventory.PackageInventoryComplete) == false) return null;
+        if (product.Contains(".NET Framework", StringComparison.OrdinalIgnoreCase)) return FrameworkApplicable(product, inventory);
         if (product.StartsWith(".NET ", StringComparison.OrdinalIgnoreCase)
             || product.StartsWith(".NET Core ", StringComparison.OrdinalIgnoreCase)
             || product.StartsWith("ASP.NET Core ", StringComparison.OrdinalIgnoreCase))
@@ -74,6 +74,26 @@ public static class SecurityAdvisories
             return present ? true : inventory.PackageInventoryComplete ? false : null;
         }
         return null;
+    }
+
+    // MSRC names every Windows platform (Vista, XP, 7, 8.1, RT 8.1, 10, Server 2008 R2, "Server 2022, 23H2 Edition", "Server, version 1903"),
+    // so a platform the pattern cannot name must not silently skip the host OS comparison.
+    internal static string WindowsRelease(string text) => Regex.Match(text,
+        @"Windows (?:Server(?: \d{4}(?: R2)?(?:, \w+ Edition)?|,? version \w+)|Vista|XP|RT(?: 8\.1)?|\d+(?:\.\d+)?)\b",
+        RegexOptions.IgnoreCase).Value;
+
+    // .NET Framework 4.x updates in place, so only the one installed 4.x line can be affected (4.6/4.7 rows do not apply to a 4.8 host).
+    // 3.5 is not inventoried, so rows naming only other lines stay unknown instead of being counted as risk.
+    private static bool? FrameworkApplicable(string product, SecurityInventory inventory)
+    {
+        var installed = inventory.Products.Where(x => x.Name == ".NET Framework" && x.Usage == "Installed")
+            .Select(x => ParseVersion(x.Version)).OfType<Version>().FirstOrDefault(x => x.Major == 4);
+        if (installed == null)
+            return inventory.Products.Any(x => x.Name == ".NET Framework") ? true : inventory.PackageInventoryComplete ? false : null;
+        var named = Regex.Matches(Regex.Split(product, @"\s+on\s+", RegexOptions.IgnoreCase)[0], @"\b(\d+)\.(\d+)")
+            .Select(x => (Major: int.Parse(x.Groups[1].Value), Minor: int.Parse(x.Groups[2].Value))).ToArray();
+        if (named.Length == 0 || named.Any(x => x.Major == 4 && x.Minor == installed.Minor)) return true;
+        return named.All(x => x.Major == 4) ? false : null;
     }
 
     public static SecurityAssessment Assess(SecurityAdvisory advisory, SecurityInventory inventory)

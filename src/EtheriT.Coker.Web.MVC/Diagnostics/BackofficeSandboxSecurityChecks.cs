@@ -18,6 +18,8 @@ public static partial class BackofficeSandboxChecks
 {
     private static async Task SecurityMonitoringContracts(BackofficeSandbox box)
     {
+        SecurityInventoryScopeContracts();
+        await SecurityPaginationContracts();
         var db = box.Db;
         var now = DateTime.UtcNow;
         var snapshot = new SecurityInventory(now, "Windows Server 2022 Standard", "20348.1",
@@ -160,6 +162,17 @@ public static partial class BackofficeSandboxChecks
             "Runtime patch versions and target OS must both be respected.");
         Require(!SecurityAdvisories.Assess(net, updatedRuntime with { Products = [new("Microsoft.NETCore.App", "10.0.16", "ApplicationManifest")] }).IsClosed,
             "Requested framework declarations cannot prove the actual runtime was updated.");
+        var framework = advisory with { Product = "Microsoft .NET Framework 4.8 on Windows Server 2022", Title = "Framework fixture", Fixes = [] };
+        var framework48 = patched with { Products = [new(".NET Framework", "4.8.04161", "Installed")] };
+        Require(SecurityAdvisories.Applicable(framework.Product, framework48) == true
+            && SecurityAdvisories.Applicable("Microsoft .NET Framework 3.5 AND 4.8 on Windows Server 2022", framework48) == true
+            && SecurityAdvisories.Applicable("Microsoft .NET Framework 4.6 on Windows Vista Service Pack 2", framework48) == false
+            && SecurityAdvisories.Applicable("Microsoft .NET Framework 4.5.2 on Windows 7 for x64-based Systems Service Pack 1", framework48) == false
+            && SecurityAdvisories.Applicable("Microsoft .NET Framework 4.8 on Windows 8.1 for x64-based systems", framework48) == false
+            && SecurityAdvisories.Applicable("Microsoft .NET Framework 4.8 on Windows Server 2022, 23H2 Edition (Server Core installation)", framework48 with { InstallationType = "Server Core" }) == false
+            && SecurityAdvisories.Applicable("Microsoft .NET Framework 4.6/4.6.1/4.6.2/4.7/4.7.1/4.7.2 on Windows Server 2022", framework48) == false
+            && SecurityAdvisories.Assess(framework with { Product = "Microsoft .NET Framework 4.6 on Windows Vista x64 Edition Service Pack 2" }, framework48).Kind == "NotApplicable",
+            "Framework rows must match the host Windows release and the single in-place 4.x line, not just the product name.");
 
         var notifications = new List<SecurityFinding>();
         await job.SaveFindingAsync("AP-Fix", advisory, 10, false, notifications, default, SecurityAdvisories.Assess(advisory, snapshot));
@@ -181,8 +194,12 @@ public static partial class BackofficeSandboxChecks
         Require(!reopened.IsClosed && events.Select(x => x.IsClosed).SequenceEqual(new[] { false, true, false }),
             "Reappearance must reopen the same finding and retain open/close/reopen events.");
         var failed = new SecurityScan { RequestedAtUtc = now, ActiveKey = "security-monitoring" };
+        var legacy = advisory with { Cve = "CVE-fixture-platform", Product = ".NET 10.0 runtime installed on Linux" };
+        await job.SaveFindingAsync("AP-B", legacy, 12, false, notifications, default);
         db.SecurityScans.Add(failed); await db.SaveChangesAsync(); clients.Fail = true;
         await job.RunAsync(failed.Id, default);
+        Require(await db.SecurityFindings.Where(x => x.ServerId == "AP-B" && x.Cve == legacy.Cve).AllAsync(x => x.IsClosed),
+            "Fresh Windows inventory must close a legacy Linux mismatch even when Microsoft sources fail.");
         Require(!await db.SecurityFindings.Where(x => x.Id == reopened.Id).Select(x => x.IsClosed).SingleAsync(),
             "Source failure or an unreported host must not close a prior finding.");
         var packageAdvisory = new SecurityAdvisory("GHSA-regression", "package fixture", "Example.Package 1.0.0", "High",
@@ -194,6 +211,116 @@ public static partial class BackofficeSandboxChecks
         await db.SaveChangesAsync();
         Require(await db.SecurityFindings.Where(x => x.ServerId == "AP-B" && x.SourceUrl.StartsWith("https://osv.dev/")).AllAsync(x => x.IsClosed),
             "Successful complete package queries may close advisories that no longer affect that exact version.");
+        var full = snapshot with { OsInventoryComplete = true, RuntimeInventoryComplete = true };
+        await SecurityInventoryRecorder.RecordAsync(db, "AP-Partial", full, default);
+        await db.SaveChangesAsync();
+        await job.SaveFindingAsync("AP-Partial", packageAdvisory, 15, true, notifications, default);
+        await db.SaveChangesAsync();
+        var partial = patched with { CollectedAtUtc = now.AddSeconds(1), Products = [], Error = "fixture active application unavailable",
+            OsInventoryComplete = true, RuntimeInventoryComplete = false, PackageInventoryComplete = false };
+        await SecurityInventoryRecorder.RecordAsync(db, "AP-Partial", partial, default);
+        await db.SaveChangesAsync();
+        var current = await db.SecurityInventories.Where(x => x.ServerId == "AP-Partial").OrderByDescending(x => x.Id).FirstAsync();
+        Require(current.LastError == null && JsonSerializer.Deserialize<SecurityInventory>(current.SnapshotJson)!.OsBuild == "20348.6019",
+            "Partial application failure must persist the fresh OS inventory, not leave old metadata displayed.");
+        Require(SecurityAdvisories.Assess(advisory, partial).Kind == "Fixed" && !SecurityAdvisories.Assess(net, partial).IsClosed,
+            "Valid OS proof may repair Windows findings while incomplete Runtime inventory remains unknown.");
+        db.ProvisioningAgentStatuses.Add(new ProvisioningAgentStatus { ServerId = "AP-Partial", LastSeenAtUtc = now });
+        var partialScan = new SecurityScan { RequestedAtUtc = now, ActiveKey = "security-monitoring" };
+        db.SecurityScans.Add(partialScan); await db.SaveChangesAsync(); clients.Fail = false;
+        await job.RunAsync(partialScan.Id, default);
+        Require((await db.SecurityScans.AsNoTracking().SingleAsync(x => x.Id == partialScan.Id)).Status == "Partial"
+            && !await db.SecurityFindings.Where(x => x.ServerId == "AP-Partial" && x.Cve == packageAdvisory.Cve).Select(x => x.IsClosed).SingleAsync(),
+            "Incomplete application manifests must not close prior package findings through absence or another host's successful query.");
+        await SecurityInventoryRecorder.RecordAsync(db, "AP-Partial", partial with { CollectedAtUtc = now.AddSeconds(2),
+            OsInventoryComplete = false, OsBuild = "20348.0", Error = "fixture OS failure" }, default);
+        await db.SaveChangesAsync();
+        var preserved = await db.SecurityInventories.OrderByDescending(x => x.Id).FirstAsync(x => x.ServerId == "AP-Partial");
+        Require(preserved.LastError == "fixture OS failure" && JsonSerializer.Deserialize<SecurityInventory>(preserved.SnapshotJson)!.OsBuild == "20348.6019",
+            "An actual OS collection failure must preserve the last usable host inventory.");
+    }
+
+    private static async Task SecurityPaginationContracts()
+    {
+        await using var db = new CokerDbContext(new DbContextOptionsBuilder<CokerDbContext>()
+            .UseInMemoryDatabase("security-pagination-" + Guid.NewGuid()).Options);
+        var empty = await SecurityFindingQuery.LoadAsync(db, 99, false, default);
+        Require(empty.Page == 1 && empty.TotalPages == 1 && empty.FirstItem == 0 && empty.LastItem == 0,
+            "Empty results must have a valid page and zero range.");
+        for (var index = 0; index < 52; index++)
+            db.SecurityFindings.Add(new SecurityFinding { FindingKey = "paging-" + index, ServerId = "fixture",
+                Cve = "CVE-paging", Product = "product-" + index, IsClosed = index == 51 });
+        await db.SaveChangesAsync();
+        var first = await SecurityFindingQuery.LoadAsync(db, 1, false, default);
+        var second = await SecurityFindingQuery.LoadAsync(db, 2, false, default);
+        Require(first.Items.Count == 50 && first.FirstItem == 1 && first.LastItem == 50 && first.Total == 51
+            && first.DistinctCves == 1 && first.ClosedCount == 1 && first.TotalPages == 2
+            && second.Items.Count == 1 && second.FirstItem == 51 && second.LastItem == 51
+            && !first.Items.Select(x => x.Id).Intersect(second.Items.Select(x => x.Id)).Any(),
+            "Pagination must count host/product details separately from CVEs and exclude closed rows by default.");
+        var changed = await db.SecurityFindings.SingleAsync(x => x.Id == second.Items[0].Id);
+        changed.EvaluatedAtUtc = DateTime.UtcNow.AddDays(1); await db.SaveChangesAsync();
+        var stable = await SecurityFindingQuery.LoadAsync(db, 1, false, default);
+        var all = await SecurityFindingQuery.LoadAsync(db, 99, true, default);
+        Require(stable.Items.Select(x => x.Id).SequenceEqual(first.Items.Select(x => x.Id))
+            && all.Page == 2 && all.Total == 52 && all.Items.Count == 2,
+            "Reassessment timestamps must not reorder pages; out-of-range pages must clamp within the selected filter.");
+        var job = new SecurityMonitoringJob(db, null!, null!, null!, NullLogger<SecurityMonitoringJob>.Instance);
+        var advisory = new SecurityAdvisory("CVE-excluded-fixture", "fixture", ".NET 10.0 runtime installed on Linux", "High",
+            "https://msrc.microsoft.com/update-guide/vulnerability/CVE-excluded-fixture", DateTime.UtcNow, "fixture-v1");
+        var notices = new List<SecurityFinding>();
+        await job.SaveFindingAsync("fixture", advisory, 1, false, notices, default, new("Affected", "legacy mismatch", true));
+        await db.SaveChangesAsync();
+        await job.SaveFindingAsync("fixture", advisory, 2, false, notices, default, new("NotApplicable", "Windows host excludes Linux"));
+        await db.SaveChangesAsync();
+        var excluded = await db.SecurityFindings.SingleAsync(x => x.Cve == advisory.Cve);
+        var identity = excluded.Id;
+        var eventCount = await db.SecurityFindingEvents.CountAsync(x => x.FindingId == identity);
+        await job.SaveFindingAsync("fixture", advisory, 3, false, notices, default, new("NotApplicable", "Windows host excludes Linux"));
+        await job.SaveFindingAsync("fixture", advisory, 4, false, notices, default, new("Unknown", "incomplete inventory", true));
+        await db.SaveChangesAsync();
+        var filtered = await SecurityFindingQuery.LoadAsync(db, 1, true, default);
+        Require(filtered.Total == 52 && filtered.ExcludedCount == 1 && filtered.ClosedCount == 1
+            && !filtered.Items.Any(x => x.Cve == advisory.Cve)
+            && await db.SecurityFindings.CountAsync(x => x.Cve == advisory.Cve) == 1
+            && excluded.IsClosed && excluded.AssessmentKind == "NotApplicable" && !excluded.NotificationEligible
+            && await db.SecurityFindingEvents.CountAsync(x => x.FindingId == identity) == eventCount,
+            "Excluded false positives must leave all risk lists, retain one identity, and not revive or append duplicate events on repeated or unknown assessments.");
+        await job.SaveFindingAsync("fixture", advisory, 5, false, notices, default, new("Affected", "host now actually affected", true));
+        await db.SaveChangesAsync();
+        Require(excluded.Id == identity && !excluded.IsClosed && excluded.NotificationEligible
+            && await db.SecurityFindings.CountAsync(x => x.Cve == advisory.Cve) == 1,
+            "Positive evidence may reopen the same identity after the environment changes, without inserting another finding.");
+        await job.SaveFindingAsync("fixture", advisory, 6, false, notices, default, new("Fixed", "official fix installed"));
+        await db.SaveChangesAsync();
+        var repairedEvents = await db.SecurityFindingEvents.CountAsync(x => x.FindingId == identity);
+        await job.SaveFindingAsync("fixture", advisory, 7, false, notices, default, new("Unknown", "source lacks evidence", true));
+        await db.SaveChangesAsync();
+        Require(excluded.IsClosed && excluded.AssessmentKind == "Fixed"
+            && await db.SecurityFindingEvents.CountAsync(x => x.FindingId == identity) == repairedEvents,
+            "Missing evidence must not revive repaired findings or duplicate their history.");
+    }
+
+    private static void SecurityInventoryScopeContracts()
+    {
+        var xml = System.Xml.Linq.XDocument.Parse("""
+            <configuration><system.applicationHost><sites>
+            <site name="ksp" serverAutoStart="true"><application path="/"><virtualDirectory path="/" physicalPath="stopped-root"/><virtualDirectory path="/.well-known" physicalPath="missing-cert"/></application></site>
+            <site name="epluse"><application path="/"><virtualDirectory path="/" physicalPath="stopped-root-2"/></application></site>
+            <site name="ar-game"><application path="/"><virtualDirectory path="/" physicalPath="stopped-root-3"/></application></site>
+            <site name="live" serverAutoStart="false"><application path="/"><virtualDirectory path="/" physicalPath="live-root"/><virtualDirectory path="/.well-known" physicalPath="missing-cert"/><virtualDirectory path="/upload" physicalPath="missing-upload"/></application><application path="/child"><virtualDirectory path="/" physicalPath="child-root"/></application></site>
+            </sites></system.applicationHost></configuration>
+            """);
+        var states = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        { ["ksp"] = "Stopped", ["epluse"] = "Stopped", ["ar-game"] = "Stopped", ["live"] = "Started" };
+        var scope = SecurityInventoryScope.Select(xml, states);
+        Require(scope.Complete && scope.Roots.OrderBy(x => x).SequenceEqual(new[] { "child-root", "live-root" }),
+            "Stopped sites and auxiliary vdirs must not enter the security manifest scope; real child applications must remain included.");
+        states.Remove("live");
+        Require(!SecurityInventoryScope.Select(xml, states).Complete,
+            "Missing live IIS state must remain incomplete instead of guessing from serverAutoStart.");
+        Require(!SecurityInventoryScope.Select(System.Xml.Linq.XDocument.Parse("<configuration/>"), states).Complete,
+            "An unreadable IIS scope must never be accepted as an empty complete inventory.");
     }
 
     private sealed class SecurityFixtureClients(string msrc, DateTime date) : IHttpClientFactory

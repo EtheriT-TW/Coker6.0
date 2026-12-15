@@ -19,17 +19,19 @@ public sealed class SystemMonitoringWorker(
             try
             {
                 IReadOnlyList<IisApplicationPoolMetrics> applicationPools = [];
+                var iisAvailable = true;
                 try
                 {
                     applicationPools = await iisMetricsCollector.CollectAsync(stoppingToken);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    iisAvailable = false;
                     logger.LogWarning(ex, "Unable to collect IIS metrics for {ServerId}", options.ServerId);
                 }
                 var tlsSnapshot = tlsCollector.CurrentSnapshot;
                 var metrics = metricsCollector.Collect(applicationPools) with { TlsSnapshot = tlsSnapshot,
-                    SecurityInventory = securityCollector.Collect() };
+                    SecurityInventory = securityCollector.Collect(iisAvailable ? applicationPools : null) };
                 await client.SendHeartbeatAsync(metrics, AgentVersion, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

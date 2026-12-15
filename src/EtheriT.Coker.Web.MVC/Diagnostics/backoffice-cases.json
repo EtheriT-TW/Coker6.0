@@ -11,6 +11,9 @@
         "Services/Security/SecurityMonitoringJob.cs",
         "Services/Security/SecurityAdvisories.cs",
         "Services/Security/SecurityFindingLifecycle.cs",
+        "../EtheriT.Coker.Core/Models/SecurityMonitoring.cs",
+        "Services/Security/SecurityFindingQuery.cs",
+        "../EtheriT.Coker.Application.Shared/Common/SecurityInventoryScope.cs",
         "Views/SecurityMonitoring/Index.cshtml",
         "Views/SecurityMonitoring/InventoryHistory.cshtml",
         "Views/SecurityMonitoring/FindingHistory.cshtml",
@@ -29,14 +32,21 @@
           "mode": "isolated",
           "executor": "sandbox/security-monitoring",
           "steps": "使用獨立 InMemory 資料庫及固定 JSON，呼叫正式盤點儲存、公告解析、漏洞儲存、公告查詢與 Controller。驗證雙主機、未變更與版本變更、盤點失敗保留資料；MSRC 產品範圍及已知不受影響、OSV 套件版本、中高重大門檻、重複公告、升級再通知、舊公告不覆蓋新版、HTML 編碼、系統管理者及一般站台管理者切換、公告列表總數與直接內容、檢查與歷程拒絕、選單隱藏及唯一工作槽索引與併發屬性。再以不連外 HTTP handler 執行正式掃描工作，斷言來源成功完成、來源失敗為部分完成、完成時間及工作槽釋放。",
-          "expected": "只寫隔離記憶體，不連外、不寄信或執行主機更新。補回歸：Windows 不匹配 Linux／Mac OS，Server 與 Server Core 分開，官方 FixedBuild／KB 解析，20348.6019 達 20348.5622 修補門檻，待重啟／舊 Worker／缺少修補依據不關閉，Runtime 修補版與宣告版本區分。同 CVE 跨主機只有一則目前提醒；修補後關閉、保留歷程，再次出現重新開啟。成功完整套件查詢可關閉已不受影響版本；來源失敗與未回報主機不得自動關閉。Platform 通用公告查詢政策排除所有資安提醒，系統維護身分也不例外，一般公告保持可用。一般角色不得查看風險歷程。記憶體斷言不代表 SQL 分散式鎖、Worker、HTTP 防偽或瀏覽器已驗證。"
+          "expected": "只寫隔離記憶體，不連外、不寄信或執行主機更新。補回歸：Windows 不匹配 Linux／Mac OS，Server 與 Server Core 分開，官方 FixedBuild／KB 解析，20348.6019 達 20348.5622 修補門檻，待重啟／舊 Worker／缺少修補依據不關閉，Runtime 修補版與宣告版本區分。同 CVE 跨主機只有一則目前提醒；修補後關閉、保留歷程，再次出現重新開啟。成功完整套件查詢可關閉已不受影響版本；來源失敗與未回報主機不得自動關閉。IIS 停止站台及 /.well-known、upload 等輔助 vdir 不列入應用根目錄，真正的子應用仍包含；即時狀態未知或設定解析失敗不能當成空白完整盤點。應用失敗可保存有效 OS，但 Runtime 仍待確認，不能因部分套件清單缺項結案；OS 真正失敗保留舊主機資訊。Platform 通用公告查詢政策排除所有資安提醒，系統維護身分也不例外，一般公告保持可用。一般角色不得查看風險歷程。追加正式排除／去重斷言：NotApplicable 不列追蹤或含已關閉清單及風險總數，保留同一 ID；同判定不新增事件，Unknown 不重開已排除或已修補項目；有受影響正面證據才重開同 ID，不插入新明細。追加分頁斷言：空結果、51 筆追蹤加 1 筆關閉、明細與 CVE 計數區分、兩頁不重疊、超界頁碼校正及重判時間不改排序；來源失敗時有效 Windows 盤點仍關閉既有 Linux 誤報，但未回報主機保持原狀。記憶體斷言不代表 SQL 分散式鎖、Worker、HTTP 防偽或瀏覽器已驗證。"
+        },
+        {
+          "id": "SecurityMonitoring.Index.iis-partial-inventory",
+          "title": "停止站台與主機部分盤點驗收",
+          "mode": "review",
+          "steps": "環境：隔離測試主機，含已停止的 ksp／epluse／ar-game 類站台及殘留 /.well-known 虛擬目錄，另有正常啟用網站與真實子應用。更新 Worker／Platform／MVC 後核對正常根目錄可收集，停止站台及輔助 vdir 不造成失敗。再於隔離設定驗證一個啟用根目錄無法讀取、或 IIS 即時狀態無法取得時，主機 OS／安裝型態／架構仍可更新，但應用程式顯示未完整；五分鐘後重試。查 Worker 內部 Logger 定位根目錄，畫面不得顯示實體路徑。比對重新掃描前後的既有 Runtime／套件風險，不能因缺清單而關閉。真正 OS 盤點失敗時保留最後有效資料及回報時間。",
+          "expected": "只有啟用應用根目錄與 Worker 參與部署清單盤點，serverAutoStart 不代替即時狀態。主機與元件失敗分開呈現，不把沿用舊欄位當成 Worker 尚未更新；元件未完成不宣稱已移除或修補。未執行人工規格不列自動通過數。"
         },
         {
           "id": "SecurityMonitoring.Index.browser",
           "title": "主機回報、每日與立即檢查、公告及版本歷程驗收",
           "mode": "review",
           "steps": "環境：隔離 SQL 與兩台測試 AP，已套用經檢查的 Migration，Worker／Platform／MVC 同步部署；只能讀取測試主機版本，不安裝更新。確認啟動與每小時回報沿用 ServerId，安裝與載入／宣告版本分開；同版不增加歷程，改版新增歷程，收集失敗或離線不顯示安全。兩台 AP 同時按立即檢查及每日排程僅共用一個工作；重啟或關閉工作執行器後檢查排隊、逾時及恢復。查看開始／結束、觸發方式、來源錯誤、部分完成、分頁及版本歷程。以已授權測試來源比對中高重大、低與未知等級、新版公告、已更新套件及無回報 DB Server。系統管理者跨站查看同一中央資安紀錄；一般管理者及只有平台角色者不得讀取內容、計數、直接頁面或執行 POST。缺防偽 POST 應拒絕，重複點擊不重複工作；一般系統公告仍可見，資安公告在 MVC 與 Platform 均受限，撤權後立即失去存取。核對手機表格、長標題編碼及外連。",
-          "expected": "僅系統維護角色有資安入口與提醒；Platform 一般系統公告列表、直接內容與修改 API 即使系統管理者也不可存取資安資料。核對舊 Worker 顯示必要資訊未回報，新 Worker 帶入 OS、安裝型態、架構、待重啟與完整盤點。Windows Server 2019／2022 及 Server Core 各自比對；已裝後續累積更新不需舊 KB 仍可依官方組建確認修補。重新掃描後只有正面證據才關閉，預設列表排除已關閉，包含已關閉可看時間／原因／重新出現歷程；失敗或過期不假裝修補完成。同 CVE 彙整，不再每個平台／主機洗版。檢查期間不安裝修補或重啟。人工規格尚未執行，不列自動通過數。"
+          "expected": "僅系統維護角色有資安入口與提醒；Platform 一般系統公告列表、直接內容與修改 API 即使系統管理者也不可存取資安資料。核對舊 Worker 顯示必要資訊未回報，新 Worker 帶入 OS、安裝型態、架構、待重啟與完整盤點。Windows Server 2019／2022 及 Server Core 各自比對；已裝後續累積更新不需舊 KB 仍可依官方組建確認修補。重新掃描後只有正面證據才關閉，預設列表排除已關閉，包含已關閉可看時間／原因／重新出現歷程；失敗或過期不假裝修補完成。同 CVE 彙整，不再每個平台／主機洗版。以超過 50 筆資料檢查下一頁 pageNumber=2、項次 51 起、上一頁與包含已關閉篩選、總頁數及不同 CVE 數；重掃完成後核對新增／關閉／重開／未重新判定數，已修補只在包含歷史時可見，不適用誤報連包含已關閉也不可見；相同公告重掃不重複新增或通知，資訊不足不重開，有新受影響證據才恢復同一筆。檢查期間不安裝修補或重啟。人工規格尚未執行，不列自動通過數。"
         }
       ]
     },

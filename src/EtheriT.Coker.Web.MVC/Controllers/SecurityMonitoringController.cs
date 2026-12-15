@@ -12,20 +12,17 @@ namespace EtheriT.Coker.Web.MVC.Controllers;
 public sealed class SecurityMonitoringController(LoginUserData user, CokerDbContext db, SecurityMonitoringJob job) : Controller
 {
     [HttpGet]
-    public async Task<IActionResult> Index(int page = 1, CancellationToken token = default, bool showClosed = false)
+    public async Task<IActionResult> Index(int? pageNumber = null, CancellationToken token = default, bool showClosed = false, int? page = null)
     {
         if (!await user.isSystemUser()) return Forbid();
         ViewData["Title"] = "SecurityMonitoring";
         var inventories = await db.SecurityInventories.AsNoTracking().ToListAsync(token);
         var hosts = await db.ProvisioningAgentStatuses.AsNoTracking().Select(x => x.ServerId).ToListAsync(token);
-        var query = db.SecurityFindings.AsNoTracking().Where(x => showClosed || !x.IsClosed);
-        var total = await query.CountAsync(token);
-        page = Math.Clamp(page, 1, Math.Max(1, (total + 49) / 50));
+        var listing = await SecurityFindingQuery.LoadAsync(db, pageNumber ?? page ?? 1, showClosed, token);
         return View(new SecurityMonitoringPage(
             inventories.GroupBy(x => x.ServerId).Select(x => x.OrderByDescending(r => r.CollectedAtUtc).ThenByDescending(r => r.Id).First()).ToArray(),
             hosts, await db.SecurityScans.AsNoTracking().OrderByDescending(x => x.Id).Take(30).ToListAsync(token),
-            await query.OrderByDescending(x => x.EvaluatedAtUtc).ThenByDescending(x => x.Id)
-                .Skip((page - 1) * 50).Take(50).ToListAsync(token), page, total, showClosed));
+            listing, showClosed));
     }
 
     [HttpPost, ValidateAntiForgeryToken]

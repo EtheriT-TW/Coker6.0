@@ -19,7 +19,8 @@ public partial class SystemDiagnosticsController
         return true;
     }
 
-    private async Task<IActionResult> StartDiagnostics(long websiteId, string stamp, bool publicScan, bool retryOnly, bool functionScan = false)
+    private async Task<IActionResult> StartDiagnostics(long websiteId, string stamp, bool publicScan, bool retryOnly, bool functionScan = false,
+        bool resume = false, DateTimeOffset? startAt = null)
     {
         Response.Headers.CacheControl = "no-store";
         if (!await AuthorizeWork(websiteId)) return Forbid();
@@ -30,17 +31,28 @@ public partial class SystemDiagnosticsController
             WorkStore.Load(websiteId, user);
             using var connection = WorkStore.Connect();
             using var gate = WorkStore.Lock(connection, websiteId, user);
-            if (WorkStore.Read(connection, websiteId, user)?.Active == true) return StatusCode(429);
+            var previous = WorkStore.Read(connection, websiteId, user);
+            if (previous?.Active == true) return StatusCode(429);
+            // Off-peak start: at most 7 days ahead; a past or missing time starts now.
+            var delay = startAt.HasValue ? startAt.Value - DateTimeOffset.Now : TimeSpan.Zero;
+            if (delay > TimeSpan.FromDays(7)) return BadRequest(new { message = "排程時間最多只能設定在 7 天內。" });
             var plans = HttpContext.RequestServices.GetRequiredService<DiagnosticsPlanBuilder>();
             List<int> targets;
             PublicPlan? publicPlan = null;
             BackofficeTestListModel? backoffice = null;
             if (publicScan)
             {
-                publicPlan = await plans.PublicAsync(websiteId, HttpContext.RequestAborted, functionScan);
+                // A new resource run re-reads /sitemap.xml; if it changed since the page was shown the stamp differs (409) and the page reloads.
+                publicPlan = await plans.PublicAsync(websiteId, HttpContext.RequestAborted, functionScan, refreshSitemap: !functionScan);
                 if (publicPlan.Error != null || publicPlan.Stamp != stamp) return StatusCode(409);
                 var last = retryOnly ? await PublicStoreFor(functionScan).LoadAsync(websiteId, user, stamp) : null;
-                targets = DiagnosticsWork.SelectTargets(publicPlan.Targets.Count, retryOnly, index =>
+                if (resume)
+                {
+                    // Continue a stopped/interrupted run from the first unfinished page; earlier results stay.
+                    if (!Resumable(previous, stamp, functionScan)) return StatusCode(409);
+                    targets = previous!.Targets.Skip(previous.Completed).Where(index => index < publicPlan.Targets.Count).ToList();
+                }
+                else targets = DiagnosticsWork.SelectTargets(publicPlan.Targets.Count, retryOnly, index =>
                 {
                     var saved = last?.Pages.GetValueOrDefault(publicPlan.Targets[index].Url);
                     return (functionScan && (saved == null || !saved.Completed || saved.Findings.Any(finding => finding.Status == PublicCheckStatus.NotRun)))
@@ -64,13 +76,18 @@ public partial class SystemDiagnosticsController
                 // Clear the persisted targets before enqueueing; old successes must not
                 // reappear as current results when the user returns during a run.
                 if (publicPlan != null)
-                    await PublicStoreFor(functionScan).ResetAsync(websiteId, user, stamp, targets.Select(index => publicPlan.Targets[index].Url));
+                {
+                    if (!resume) await PublicStoreFor(functionScan).ResetAsync(websiteId, user, stamp, targets.Select(index => publicPlan.Targets[index].Url));
+                }
                 else
                     await ResultStore.SaveAsync(websiteId, user, stamp, targets.Select(index => backoffice!.Pages[index]));
                 var client = HttpContext.RequestServices.GetRequiredService<IBackgroundJobClient>();
-                var jobId = client.Enqueue<DiagnosticsBackgroundJob>(job =>
-                    job.ExecuteAsync(websiteId, user, work.Id, CancellationToken.None));
-                WorkStore.Save(connection, websiteId, user, work with { JobId = jobId });
+                var jobId = delay > TimeSpan.FromSeconds(30)
+                    ? client.Schedule<DiagnosticsBackgroundJob>(job => job.ExecuteAsync(websiteId, user, work.Id, CancellationToken.None), delay)
+                    : client.Enqueue<DiagnosticsBackgroundJob>(job => job.ExecuteAsync(websiteId, user, work.Id, CancellationToken.None));
+                WorkStore.Save(connection, websiteId, user, delay > TimeSpan.FromSeconds(30)
+                    ? work with { JobId = jobId, Message = $"已排程於 {startAt!.Value.ToLocalTime():yyyy/MM/dd HH:mm} 開始，共 {targets.Count} 頁；開始前可按停止取消。" }
+                    : work with { JobId = jobId });
             }
             catch
             {
@@ -78,7 +95,7 @@ public partial class SystemDiagnosticsController
                 { State = "Interrupted", Message = "未能建立背景檢測，請稍後再試或聯絡系統維護人員。" });
                 throw;
             }
-            return Accepted(new { message = "已提交背景檢測，可離開頁面，稍後返回查看。" });
+            return Accepted(new { message = delay > TimeSpan.FromSeconds(30) ? "已排程背景檢測，時間到會自動開始。" : "已提交背景檢測，可離開頁面，稍後返回查看。" });
         }
         catch (Exception error)
         {
@@ -86,6 +103,10 @@ public partial class SystemDiagnosticsController
             return StatusCode(503, new { message = "無法提交背景檢測，請稍後再試或聯絡系統維護人員。" });
         }
     }
+
+    private static bool Resumable(DiagnosticsWork? work, string stamp, bool functionScan) =>
+        work is { Active: false, PublicScan: true } && work.FunctionScan == functionScan && work.Stamp == stamp
+        && work.Completed > 0 && work.Completed < work.Targets.Count;
 
     [HttpGet("/api/SystemDiagnostics/Status")]
     public async Task<IActionResult> DiagnosticsStatus(long websiteId, bool publicScan, string scopeStamp, bool functionScan = false)
@@ -107,6 +128,7 @@ public partial class SystemDiagnosticsController
             // Do not expose Hangfire IDs, scope internals, URLs or exception details.
             return Json(new { active = work.Active, stopping = work.CancelRequested,
                 completed = work.Completed, total = work.Targets.Count, message = work.Message,
+                resumable = publicScan && Resumable(work, stamp, functionScan),
                 revision = work.Id + ":" + work.UpdatedUtc.Ticks });
         }
         catch (Exception error)

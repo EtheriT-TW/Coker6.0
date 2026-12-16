@@ -26,6 +26,10 @@ public sealed record PublicPlan(long WebsiteId, string Stamp, List<PublicTarget>
 {
     public HashSet<string> EnabledFeatures { get; init; } = new(StringComparer.Ordinal);
     public HashSet<string> AllowedLinks { get; init; } = new(StringComparer.Ordinal);
+    /// <summary>True when the targets are every same-site URL from /sitemap.xml instead of the 20-page sample.</summary>
+    public bool FromSitemap { get; init; }
+    /// <summary>Why the sitemap could not be used (the plan then falls back to sampling).</summary>
+    public string? Notice { get; init; }
 }
 public sealed record PublicReport(string Stamp, DateTime AtUtc, Dictionary<string, PublicPageResult> Pages);
 public sealed record PublicDiagnosticsModel(PublicPlan Plan, PublicReport? Report, bool ShowAll, string? Warning)
@@ -184,7 +188,7 @@ public sealed class PublicProbeClient : IDisposable
     }
 
     public async Task<(int Code, string Media, byte[] Body, Uri Final)> GetAsync(Uri uri, int limit, CancellationToken token,
-        bool head = false, bool metadataOnly = false)
+        bool head = false, bool metadataOnly = false, int prefixBytes = 0)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(12));
@@ -192,6 +196,8 @@ public sealed class PublicProbeClient : IDisposable
         {
             if (!IsHttp(uri)) throw new PublicProbePolicyException("Unsupported diagnostics URL.");
             using var request = new HttpRequestMessage(head ? HttpMethod.Head : HttpMethod.Get, uri);
+            // prefixBytes: ask for (and read) only the first bytes, e.g. to check an image's file signature.
+            if (prefixBytes > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, prefixBytes - 1);
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             var code = (int)response.StatusCode;
             if (code is 301 or 302 or 303 or 307 or 308)
@@ -205,6 +211,17 @@ public sealed class PublicProbeClient : IDisposable
             await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
             using var memory = new MemoryStream();
             var buffer = new byte[8192];
+            if (prefixBytes > 0)
+            {
+                // Servers that ignore Range still send the whole file; stop reading after the prefix.
+                while (memory.Length < prefixBytes)
+                {
+                    var read = await stream.ReadAsync(buffer.AsMemory(0, prefixBytes - (int)memory.Length), timeout.Token);
+                    if (read == 0) break;
+                    memory.Write(buffer, 0, read);
+                }
+                return (code, media, memory.ToArray(), uri);
+            }
             while (memory.Length <= limit)
             {
                 var size = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, limit + 1 - (int)memory.Length)), timeout.Token);

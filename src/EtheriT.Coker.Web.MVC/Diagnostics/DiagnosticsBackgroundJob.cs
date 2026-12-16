@@ -30,6 +30,11 @@ public sealed class DiagnosticsBackgroundJob(IServiceScopeFactory scopes, Diagno
         if (work == null || work.Id != runId || !work.Active) return;
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(shutdown);
         lifetime.CancelAfter(TimeSpan.FromMinutes(45));
+        // Full-site resource scans run in batches: one page at a time, a pause between pages, and a
+        // fresh Hangfire job every batch so thousands of pages never hold one job for hours.
+        var batched = work.PublicScan && !work.FunctionScan;
+        var batchClock = System.Diagnostics.Stopwatch.StartNew();
+        var batchPages = 0;
         using var polling = new CancellationTokenSource();
         var watcher = WatchCancellation();
         var failureStage = "starting"; string? failurePage = null;
@@ -126,6 +131,30 @@ public sealed class DiagnosticsBackgroundJob(IServiceScopeFactory scopes, Diagno
                     store.Save(connection, websiteId, userId, latest with { Completed = position + 1 });
                 }
                 if (publicResult?.StopRun == true) { failureStage = "browser"; throw new InvalidOperationException("Browser diagnostics unavailable."); }
+                if (batched && position + 1 < work.Targets.Count)
+                {
+                    var settings = services.GetRequiredService<IConfiguration>();
+                    var pause = Math.Clamp(settings.GetValue("Diagnostics:PublicPageDelaySeconds", 3), 0, 60);
+                    var batchSize = Math.Clamp(settings.GetValue("Diagnostics:PublicBatchPages", 100), 1, 1000);
+                    if (++batchPages >= batchSize || batchClock.Elapsed > TimeSpan.FromMinutes(35))
+                    {
+                        failureStage = "next-batch";
+                        using var connection = store.Connect();
+                        using (store.Lock(connection, websiteId, userId))
+                        {
+                            var latest = store.Read(connection, websiteId, userId);
+                            if (latest == null || latest.Id != runId || !latest.Active || latest.CancelRequested)
+                                throw new OperationCanceledException();
+                            // Point the work at the next job before this one succeeds, so Load() never sees a finished job.
+                            var next = services.GetRequiredService<IBackgroundJobClient>().Schedule<DiagnosticsBackgroundJob>(
+                                job => job.ExecuteAsync(websiteId, userId, runId, CancellationToken.None), TimeSpan.FromSeconds(pause));
+                            store.Save(connection, websiteId, userId, latest with { JobId = next,
+                                Message = $"分批檢測中：已完成 {position + 1} / {work.Targets.Count} 頁，下一批已排入，可離開頁面。" });
+                        }
+                        return;
+                    }
+                    if (pause > 0) await Task.Delay(TimeSpan.FromSeconds(pause), lifetime.Token);
+                }
             }
             store.Update(websiteId, userId, runId, latest => latest with
             { State = latest.CancelRequested ? "Stopped" : "Completed", Message = latest.CancelRequested

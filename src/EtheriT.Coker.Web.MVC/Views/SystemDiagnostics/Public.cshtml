@@ -10,18 +10,26 @@
      data-results-url="@Url.Content("~/api/SystemDiagnostics/Results")">
     <div class="alert alert-info">
         檢測在背景執行，可離開頁面，稍後回來查看進度與結果。
-        本次最多抽樣 20 頁；文章、商品與證照各抽樣最新 3 筆並優先保留名額，其餘名額給選單頁面，僅依目前站台啟用功能納入，未列出頁面尚未檢測。
+        @if (Model.Plan.FromSitemap)
+        {
+            <span>本次依網站地圖（sitemap.xml）逐頁檢測全部 @Model.Plan.Targets.Count 頁。為避免造成網站負擔，一次只開一頁、每頁之間稍作停頓，並分批（預設每批 100 頁）自動接續執行；頁數多時需數小時，可隨時停止，已完成結果會保留。</span>
+        }
+        else
+        {
+            <span>本次最多抽樣 20 頁；文章、商品與證照各抽樣最新 3 筆並優先保留名額，其餘名額給選單頁面，僅依目前站台啟用功能納入，未列出頁面尚未檢測。</span>
+        }
         @if (Model.FunctionScan)
         {
             <span>依頁面實際觸發的元件檢測目錄、搜尋、輪播、表單、分享、電子書及其他互動；每類最多操作 10 個元件，電子書最多 3 個。購物車、優惠、加價購、紅利與付款條件使用隔離資料驗證，未涵蓋真實交易。受限或未完成的項目不列為通過。</span>
         }
         else
         {
-            <span>每頁等待網路靜止（最多 8 秒）並捲動整頁觸發延遲載入，最多檢查 100 張可見圖片（含 CSS 背景圖）及 100 個不重複連結；不深入載入影片、地圖或 iframe。</span>
+            <span>每頁等待網路靜止（最多 8 秒）並捲動整頁觸發延遲載入，最多檢查 100 張可見圖片（含 CSS 背景圖）及 100 個不重複連結；為節省流量，圖片只讀取前 64 bytes 確認回應正常且檔頭為圖片格式，不下載原圖，共用的 CSS／JS／字型與已確認的圖片、連結在同一輪只請求一次；不深入載入影片、地圖或 iframe。</span>
         }
         僅存取公開 HTTP／HTTPS 資源，不登入、不提交業務表單、不加入購物車、不寄信或付款。
         網頁請求仍可能產生快取與存取紀錄；未檢測項目不代表通過。
     </div>
+    @if (Model.Plan.Notice != null) { <p class="alert alert-warning">@Model.Plan.Notice</p> }
     @if (Model.Plan.Error != null) { <p class="alert alert-warning">@Model.Plan.Error</p> }
     @if (Model.Plan.Limited) { <p class="alert alert-warning">本次頁面盤點或抽樣已達數量上限，未列出的頁面尚未檢測。</p> }
     <div class="card mb-3"><div class="card-body">
@@ -31,9 +39,15 @@
             <input type="hidden" name="scopeStamp" value="@Model.Plan.Stamp" />
             <button class="btn btn-primary d-none" type="submit" id="public-run" hidden disabled>開始前台檢測</button>
             <button class="btn btn-outline-primary d-none" type="submit" id="public-retry" hidden disabled>複測未通過頁面</button>
+            <button class="btn btn-outline-primary d-none" type="submit" id="public-resume" hidden disabled>繼續檢測</button>
             <button class="btn btn-outline-secondary d-none" type="button" id="public-stop" hidden>停止檢測</button>
             <a class="btn btn-outline-secondary d-none" href="#issues" data-public-filter="issues" hidden>需處理項目</a>
             <a class="btn btn-outline-secondary d-none" href="#all" data-public-filter="all" hidden>全部項目</a>
+            <div class="d-inline-flex align-items-center ms-2 d-none" id="public-schedule" hidden>
+                <label class="me-2 mb-0 text-muted" for="public-start-at">開始時間</label>
+                <input class="form-control form-control-sm" type="datetime-local" id="public-start-at" style="width:auto" />
+                <small class="text-muted ms-2">留空為立即開始，可排到離峰時段（7 天內）</small>
+            </div>
         </form>
         <p class="text-muted mt-2 mb-0" id="public-message" role="status">正在載入檢測程式。</p>
         <p class="text-muted mt-2 mb-0" id="public-counts" role="status"></p>

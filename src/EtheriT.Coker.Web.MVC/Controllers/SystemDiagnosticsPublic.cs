@@ -33,12 +33,14 @@ public partial class SystemDiagnosticsController
 
     [HttpPost("/api/SystemDiagnostics/RunPublic"), ValidateAntiForgeryToken]
     public Task<IActionResult> RunPublic([FromForm] long websiteId, [FromForm] string scopeStamp,
-        [FromForm] bool retryOnly = false) => StartDiagnostics(websiteId, scopeStamp, true, retryOnly);
+        [FromForm] bool retryOnly = false, [FromForm] bool resume = false, [FromForm] DateTimeOffset? startAt = null)
+        => StartDiagnostics(websiteId, scopeStamp, true, retryOnly, resume: resume, startAt: startAt);
 
     [HttpGet]
     public Task<IActionResult> Functions(bool showAll = false) => PublicPage(showAll, functionScan: true);
 
     [HttpPost("/api/SystemDiagnostics/RunFunctions"), ValidateAntiForgeryToken]
     public Task<IActionResult> RunFunctions([FromForm] long websiteId, [FromForm] string scopeStamp,
-        [FromForm] bool retryOnly = false) => StartDiagnostics(websiteId, scopeStamp, true, retryOnly, true);
+        [FromForm] bool retryOnly = false, [FromForm] bool resume = false, [FromForm] DateTimeOffset? startAt = null)
+        => StartDiagnostics(websiteId, scopeStamp, true, retryOnly, true, resume, startAt);
 }

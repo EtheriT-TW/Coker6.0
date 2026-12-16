@@ -4,6 +4,9 @@
     if (!root) return;
     const form = root.querySelector("#public-diagnostics-form"), run = root.querySelector("#public-run");
     const retry = root.querySelector("#public-retry"), stop = root.querySelector("#public-stop");
+    const resume = root.querySelector("#public-resume"), schedule = root.querySelector("#public-schedule");
+    const startAt = root.querySelector("#public-start-at");
+    let resumable = false;
     const results = root.querySelector("#public-results"), message = root.querySelector("#public-message");
     const filters = [...root.querySelectorAll("[data-public-filter]")];
     let running = true, all = location.hash === "#all";
@@ -14,12 +17,15 @@
         const rows = [...results.querySelectorAll("[data-public-row]")];
         const count = status => rows.filter(row => row.dataset.status === status).length;
         root.querySelector("#public-counts").textContent = "已完成 " + groups().filter(group => group.dataset.completed === "true").length + " / " + groups().length +
-            " 個抽樣頁面；通過 " + count("Passed") + " 項；異常 " + count("Failed") + " 項；無法確認 " + count("NeedsReview") + " 項；未檢測 " + count("NotRun") + " 項。";
+            " 頁；通過 " + count("Passed") + " 項；異常 " + count("Failed") + " 項；無法確認 " + count("NeedsReview") + " 項；未檢測 " + count("NotRun") + " 項。";
         hide(run, running);
         run.disabled = running || groups().length === 0;
         run.textContent = running ? "檢測中…" : hasResults ? "重新檢測前台" : "開始前台檢測";
         retry.disabled = running || !results.querySelector(functionScan ? '[data-status="Failed"], [data-status="NeedsReview"], [data-status="NotRun"], [data-completed="false"]' : '[data-status="Failed"], [data-status="NeedsReview"]');
         hide(retry, running || !hasResults);
+        resume.disabled = running || !resumable;
+        hide(resume, running || !resumable);
+        hide(schedule, running);
         for (const link of filters) hide(link, !hasResults);
         for (const group of groups()) {
             let visible = !hasResults || (functionScan && group.dataset.completed !== "true");
@@ -77,6 +83,7 @@
                 revision = state.revision;
             }
             running = state.active;
+            resumable = !!state.resumable;
             update();
             visibility(stop, !state.active || state.revision === "other");
             stop.disabled = !!state.stopping;
@@ -99,10 +106,16 @@
         pending = true; running = true; update();
         const body = identity();
         body.set("retryOnly", String(event.submitter === retry));
+        body.set("resume", String(event.submitter === resume));
+        if (startAt.value) {
+            const when = new Date(startAt.value);
+            if (!isNaN(when)) body.set("startAt", when.toISOString());
+        }
         try {
             await request(root.dataset.runUrl, { method: "POST", body });
             revision = null;
-            message.textContent = "已提交背景檢測，可離開頁面，稍後返回查看。";
+            message.textContent = startAt.value ? "已排程背景檢測，時間到會自動開始。" : "已提交背景檢測，可離開頁面，稍後返回查看。";
+            startAt.value = "";
         } catch (error) { message.textContent = error.name === "AbortError" ? "提交逾時，正在確認背景工作狀態，請勿重複提交。" : error.message; }
         finally { pending = false; await refresh(); }
     });

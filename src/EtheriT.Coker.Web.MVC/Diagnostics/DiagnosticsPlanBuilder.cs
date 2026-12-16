@@ -35,6 +35,9 @@ public sealed class DiagnosticsPlanBuilder(NavigationProvider navigation, CokerD
         var features = PublicFeatures(scope.Jobs);
         var site = await db.Websites.AsNoTracking().SingleAsync(site => site.Id == websiteId, token);
         var targets = new List<PublicTarget>();
+        // Menu pages and detail samples are collected separately so many menus
+        // cannot push articles/products/certificates out of the 20-page budget.
+        var details = new List<PublicTarget>();
         var sourceLimited = false;
         if (!Uri.TryCreate(site.DefaultUrl?.TrimEnd('/') + "/", UriKind.Absolute, out var root) || !PublicProbeClient.IsHttp(root)
             || root.Query.Length != 0 || root.Fragment.Length != 0)
@@ -77,8 +80,8 @@ public sealed class DiagnosticsPlanBuilder(NavigationProvider navigation, CokerD
             var now = DateTime.Now;
             var ids = await db.Article.AsNoTracking().Where(row => row.FK_WebsiteId == websiteId && row.Visible && !row.RemovedFromShelves
                 && (row.permanent || (row.StartTime < now && row.EndTime > now)))
-                .OrderBy(row => row.Id).Select(row => new { row.Id, row.Title }).Take(3).ToListAsync(token);
-            targets.AddRange(ids.Select(row => new PublicTarget("文章：" + row.Title, new Uri(root, PublicUrlRules.ArticlePath(site.OrgName, row.Id)).AbsoluteUri)));
+                .OrderByDescending(row => row.Id).Select(row => new { row.Id, row.Title }).Take(3).ToListAsync(token);
+            details.AddRange(ids.Select(row => new PublicTarget("文章：" + row.Title, new Uri(root, PublicUrlRules.ArticlePath(site.OrgName, row.Id)).AbsoluteUri)));
         }
         if (features.Contains("ProductList"))
         {
@@ -86,8 +89,8 @@ public sealed class DiagnosticsPlanBuilder(NavigationProvider navigation, CokerD
             var now = DateTime.Now;
             var ids = await db.Prods.AsNoTracking().Where(row => row.FK_WebsiteId == websiteId && row.Visible && !row.RemovedFromShelves
                 && (row.permanent || (row.StartTime <= now && row.EndTime > now)))
-                .OrderBy(row => row.Id).Select(row => new { row.Id, row.Title }).Take(3).ToListAsync(token);
-            targets.AddRange(ids.Select(row => new PublicTarget("商品：" + row.Title, new Uri(root, PublicUrlRules.ProductPath(site.OrgName, row.Id)).AbsoluteUri)));
+                .OrderByDescending(row => row.Id).Select(row => new { row.Id, row.Title }).Take(3).ToListAsync(token);
+            details.AddRange(ids.Select(row => new PublicTarget("商品：" + row.Title, new Uri(root, PublicUrlRules.ProductPath(site.OrgName, row.Id)).AbsoluteUri)));
         }
         if (features.Contains("TechnicalCertificate"))
         {
@@ -95,13 +98,17 @@ public sealed class DiagnosticsPlanBuilder(NavigationProvider navigation, CokerD
             var now = DateTime.Now;
             var ids = await db.TechnicalCertificates.AsNoTracking().Where(row => row.FK_WebsiteId == websiteId && row.Disp_opt
                 && (row.Permanent || ((!row.StartDate.HasValue || row.StartDate <= now) && (!row.EndDate.HasValue || row.EndDate >= now))))
-                .OrderBy(row => row.Id).Select(row => new { row.Id, row.Title }).Take(3).ToListAsync(token);
-            targets.AddRange(ids.Select(row => new PublicTarget("技術證照：" + row.Title, new Uri(root, PublicUrlRules.TechnicalCertificatePath(site.OrgName, row.Id)).AbsoluteUri)));
+                .OrderByDescending(row => row.Id).Select(row => new { row.Id, row.Title }).Take(3).ToListAsync(token);
+            details.AddRange(ids.Select(row => new PublicTarget("技術證照：" + row.Title, new Uri(root, PublicUrlRules.TechnicalCertificatePath(site.OrgName, row.Id)).AbsoluteUri)));
         }
         targets = targets.DistinctBy(target => target.Url).ToList();
-        allowedLinks.UnionWith(targets.Select(target => new Uri(target.Url).GetLeftPart(UriPartial.Path).TrimEnd('/')));
-        var limited = sourceLimited || targets.Count > 20;
-        targets = targets.Take(20).ToList();
+        details = details.DistinctBy(target => target.Url).Where(detail => targets.All(target => target.Url != detail.Url)).ToList();
+        allowedLinks.UnionWith(targets.Concat(details).Select(target => new Uri(target.Url).GetLeftPart(UriPartial.Path).TrimEnd('/')));
+        const int pageBudget = 20;
+        var limited = sourceLimited || targets.Count + details.Count > pageBudget;
+        // Home page first, then reserve room for the newest detail samples, then fill with menu pages.
+        var reservedDetails = details.Take(pageBudget - 1).ToList();
+        targets = targets.Take(Math.Max(1, pageBudget - reservedDetails.Count)).Concat(reservedDetails).Take(pageBudget).ToList();
         return new(websiteId, PublicPageChecks.Stamp(targets, features.Concat(allowedLinks)) + (functionScan ? "-functions-v3" : "-resources"), targets, limited, null)
         { AllowedLinks = allowedLinks, EnabledFeatures = features };
     }

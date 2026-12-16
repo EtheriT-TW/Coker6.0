@@ -182,6 +182,13 @@ public static class PublicBrowserChecks
                 findings.AddRange(await PublicFeatureChecks.RunAsync(page, target, cancellation, enabledFeatures, isolated,
                     publish == null ? null : async progress =>
                         await publish(PublicPageChecks.Identify(target, findings.Concat(progress)) with { Completed = false }), logger));
+            if (!functionScan)
+            {
+                // DOMContentLoaded fires before AJAX-rendered lists, sliders and lazy images exist;
+                // give the page a bounded chance to finish its own network work first.
+                try { await page.WaitForLoadStateAsync(LoadState.NetworkIdle, new() { Timeout = 8000 }); }
+                catch (PlaywrightException) { cancellation.ThrowIfCancellationRequested(); }
+            }
             var element = await page.EvaluateAsync<JsonElement>(SnapshotScript, !functionScan);
             var snapshot = JsonSerializer.Deserialize<PublicBrowserSnapshot>(element.GetRawText())!;
             foreach (var image in snapshot.Images.DistinctBy(image => image.Url))
@@ -333,6 +340,16 @@ public static class PublicBrowserChecks
         async inspectImages => {
             const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
             await pause(600);
+            if (inspectImages) {
+                // Walk the page once so scroll-triggered lazy loaders and AJAX lists render their images.
+                const height = () => Math.max(document.body?.scrollHeight || 0, document.documentElement.scrollHeight);
+                for (let y = 0, step = 0; y < height() && step < 40; y += Math.max(400, innerHeight * 0.8), step++) {
+                    scrollTo(0, y);
+                    await pause(120);
+                }
+                scrollTo(0, 0);
+                await pause(400);
+            }
             const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
             const allImages = [...document.images].filter(visible);
             const images = inspectImages ? allImages.slice(0, 100) : [];
@@ -342,6 +359,31 @@ public static class PublicBrowserChecks
                 await pause(10);
             }
             await Promise.all(images.map(image => Promise.race([image.decode().catch(() => {}), pause(3000)])));
+            // Banners and editor sections often use CSS background images instead of <img>.
+            const imageUrls = new Set(images.map(image => image.currentSrc || image.src || ''));
+            const backgroundUrls = [];
+            if (inspectImages) {
+                for (const el of document.querySelectorAll('body *')) {
+                    if (backgroundUrls.length + images.length >= 100) break;
+                    const value = getComputedStyle(el).backgroundImage;
+                    if (!value || value === 'none' || !visible(el)) continue;
+                    for (const match of value.matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+                        let url;
+                        try { url = new URL(match[1], document.baseURI).href; } catch { continue; }
+                        if (!/^https?:/i.test(url) || imageUrls.has(url)) continue;
+                        imageUrls.add(url);
+                        backgroundUrls.push(url);
+                    }
+                }
+            }
+            const backgrounds = await Promise.all(backgroundUrls.map(url => new Promise(resolve => {
+                const probe = new Image();
+                let done = false;
+                const finish = () => { if (done) return; done = true; resolve({Url:url, Loaded:probe.complete && probe.naturalWidth > 0 && probe.naturalHeight > 0, Pending:!probe.complete}); };
+                probe.onload = finish; probe.onerror = finish;
+                setTimeout(finish, 3000);
+                probe.src = url;
+            })));
 
             const links = [...new Map([...document.querySelectorAll('a[href]')].filter(visible).map(a => [a.href, a])).values()];
             const videoElements = (inspectImages ? [] : [...document.querySelectorAll('[data-model-target],.YTmodal_frame,video')])
@@ -356,7 +398,7 @@ public static class PublicBrowserChecks
                 return {Url:url, Location:region + '・第 ' + (index + 1) + ' 個影片來源' + (title ? '「' + title + '」' : '')};
             }).filter(video => video.Url);
             return {
-                Images: images.map(image => ({Url:image.currentSrc || image.src || '', Loaded:image.complete && image.naturalWidth > 0 && image.naturalHeight > 0, Pending:!image.complete})),
+                Images: images.map(image => ({Url:image.currentSrc || image.src || '', Loaded:image.complete && image.naturalWidth > 0 && image.naturalHeight > 0, Pending:!image.complete})).concat(backgrounds),
                 Links: links.slice(0, 100).map(a => ({Url:a.href, Raw:a.getAttribute('href') || ''})),
                 Videos:videos,
                 Limited:inspectImages && (allImages.length > 100 || links.length > 100)

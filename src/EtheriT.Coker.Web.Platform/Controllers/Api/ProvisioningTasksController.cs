@@ -390,7 +390,8 @@ public sealed class ProvisioningAgentTasksController(
     CokerDbContext db,
     ProvisioningAgentAuthenticator authenticator,
     IConfiguration configuration,
-    SiteMetricRecorder siteMetricRecorder) : ControllerBase
+    SiteMetricRecorder siteMetricRecorder,
+    ILogger<ProvisioningAgentTasksController> logger) : ControllerBase
 {
     private const string ApiKeyHeader = "X-Provisioning-Key";
 
@@ -437,8 +438,6 @@ public sealed class ProvisioningAgentTasksController(
             state.TlsSnapshotJson = JsonSerializer.Serialize(request.TlsSnapshot);
         var now = DateTime.UtcNow;
         state.LastSeenAtUtc = now;
-        if (request.SecurityInventory is not null)
-            await SecurityInventoryRecorder.RecordAsync(db, serverId, request.SecurityInventory, HttpContext.RequestAborted);
 
         var sampleSeconds = Math.Max(30, configuration.GetValue("Provisioning:HistorySampleSeconds", 60));
         var lastSampleAt = await db.ProvisioningMetricSamples
@@ -464,6 +463,20 @@ public sealed class ProvisioningAgentTasksController(
                 .ExecuteDeleteAsync(HttpContext.RequestAborted);
         }
         await db.SaveChangesAsync(HttpContext.RequestAborted);
+        // 心跳已先提交；資安盤點寫入失敗（重複鍵、逾時）只記錄警告，不能讓整台主機被判成離線。
+        if (request.SecurityInventory is not null)
+        {
+            try
+            {
+                await SecurityInventoryRecorder.RecordAsync(db, serverId, request.SecurityInventory, HttpContext.RequestAborted);
+                await db.SaveChangesAsync(HttpContext.RequestAborted);
+            }
+            catch (Exception ex) when (!HttpContext.RequestAborted.IsCancellationRequested)
+            {
+                foreach (var entry in db.ChangeTracker.Entries<SecurityInventoryRecord>().ToArray()) entry.State = EntityState.Detached;
+                logger.LogWarning(ex, "Security inventory was not recorded for {ServerId}", serverId);
+            }
+        }
         // 現有心跳已先提交；歷史取樣失敗不阻斷目前狀態回報。
         if (takeSample)
             await siteMetricRecorder.RecordAsync(serverId, now, applicationPools, HttpContext.RequestAborted);

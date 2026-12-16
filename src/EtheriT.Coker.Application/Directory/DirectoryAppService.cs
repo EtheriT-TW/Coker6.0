@@ -1140,6 +1140,7 @@ namespace EtheriT.Coker.Application.Directory
             DirectoryReleInfoInputDto dto,
             long websiteId)
         {
+            articles = ApplyArticleNameFilter(articles, dto.ProductNameFilter);
             // ✅ DirectoryType（文章也要支援，語意與商品一致：目錄 tag -> 文章 tag -> 文章）
             if (dto.DirectoryType > 0)
             {
@@ -2431,6 +2432,15 @@ namespace EtheriT.Coker.Application.Directory
             return query.Where(x => (x.Title ?? "").ToLower().Contains(name));
         }
 
+        // 文章目錄的名稱篩選：前台共用 ProductNameFilter 參數，依文章標題比對。
+        private static IQueryable<Core.Models.Article> ApplyArticleNameFilter(IQueryable<Core.Models.Article> query, string? keyword)
+        {
+            if (string.IsNullOrWhiteSpace(keyword)) return query;
+
+            var name = keyword.Trim().ToLower();
+            return query.Where(x => (x.Title ?? "").ToLower().Contains(name));
+        }
+
         private async Task<DirectoryReleInfoGetDto> GetReleInfoFromDirectorySnapshotsAsync(
             DirectoryReleInfoInputDto dto,
             long websiteId,
@@ -2557,6 +2567,7 @@ namespace EtheriT.Coker.Application.Directory
                 .Where(x => !x.IsDeleted && x.Visible && !x.RemovedFromShelves)
                 .Where(x => siteIds.Contains(x.FK_WebsiteId))
                 .Where(x => x.permanent || (now >= x.StartTime && now <= x.EndTime));
+            articleQuery = ApplyArticleNameFilter(articleQuery, dto.ProductNameFilter);
 
             if (!string.IsNullOrEmpty(dto.Facet))
             {

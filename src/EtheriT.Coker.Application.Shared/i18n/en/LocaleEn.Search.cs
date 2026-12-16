@@ -19,6 +19,7 @@ namespace EtheriT.Coker.Application.Shared.i18n
         public static string GridText { get; } = "Texts";
         public static string SearchProdPlaceholder { get; } = "please enter product name or number";
         public static string ProductNameFilterPlaceholder { get; } = "Filter products by name";
+        public static string ArticleNameFilterPlaceholder { get; } = "Filter articles by title";
         public static string SearchAllPlaceholder { get; } = "search website infomation";
         public static string FindEmpty { get; } = "find empty";
         public static string SiteSearch { get; } = "Site search";

@@ -173,6 +173,60 @@ public static partial class BackofficeSandboxChecks
             && SecurityAdvisories.Applicable("Microsoft .NET Framework 4.6/4.6.1/4.6.2/4.7/4.7.1/4.7.2 on Windows Server 2022", framework48) == false
             && SecurityAdvisories.Assess(framework with { Product = "Microsoft .NET Framework 4.6 on Windows Vista x64 Edition Service Pack 2" }, framework48).Kind == "NotApplicable",
             "Framework rows must match the host Windows release and the single in-place 4.x line, not just the product name.");
+        var win11 = snapshot with { OsName = "Windows 10 Pro", OsBuild = "26300.10251", InstallationType = "Client" };
+        var bitlocker = advisory with { Product = "Windows 10 Version 22H2 for x64-based Systems", Fixes = [new("10.0.19045.7807", "KB5126657")] };
+        Require(SecurityAdvisories.Assess(bitlocker, win11).Kind == "NotApplicable"
+            && SecurityAdvisories.Assess(bitlocker with { Product = "Windows 11 Version 26H1 for x64-based Systems", Fixes = [new("10.0.19045.7807", null)] }, win11).Kind == "NotApplicable"
+            && SecurityAdvisories.Assess(bitlocker with { Product = "Windows 11 Version 26H1 for x64-based Systems", Fixes = [new("10.0.26300.10300", null)] }, win11).Kind == "Affected"
+            && SecurityAdvisories.Assess(bitlocker, win11 with { OsBuild = "19045.7000" }).Kind == "Affected",
+            "Windows 11 hosts report ProductName Windows 10; build 22000+ and the official fix branch decide which feature release applies.");
+        var win11Updated = win11 with { DisplayVersion = "25H2", PendingUpdateCount = 0, UpdateSearchAtUtc = DateTime.UtcNow.AddHours(-3),
+            Products = [new(".NET Framework", "4.8.10008", "Installed"), new(".NET Framework", "4.8.10011.0", "Loaded")] };
+        var inbox = advisory with { Product = "Microsoft .NET Framework 3.5 AND 4.8.1 on Windows 11 version 25H2", Fixes = [] };
+        Require(SecurityAdvisories.Applicable("Microsoft .NET Framework 3.5 AND 4.8.1 on Windows 11 version 24H2", win11Updated) == false
+            && SecurityAdvisories.Applicable("Microsoft .NET Framework 3.5 AND 4.8 on Windows 11 version 21H2 for x64-based Systems", win11Updated) == false
+            && SecurityAdvisories.Assess(inbox, win11Updated).Kind == "LatestInstalled"
+            && !SecurityAdvisories.Assess(inbox, win11Updated with { PendingUpdateCount = 2 }).IsClosed
+            && !SecurityAdvisories.Assess(inbox, win11Updated with { UpdateSearchAtUtc = DateTime.UtcNow.AddDays(-30) }).IsClosed
+            && !SecurityAdvisories.Assess(inbox, win11Updated with { RebootPending = true }).IsClosed
+            && SecurityAdvisories.Assess(inbox with { Fixes = [new("4.8.09186.0", "KB5031217")] }, win11Updated).Kind == "Fixed",
+            "Other feature releases are not applicable; in-box Framework rows without a baseline close only on a fresh, empty Windows Update scan.");
+        var line5 = new Dictionary<string, DotnetLine> { ["5.0"] = new("5.0.17", "5.0.17", "eol", [
+            new("5.0.17", "5.0.17", new HashSet<string>()), new("5.0.6", "5.0.6", new HashSet<string> { "CVE-2021-31204" })]) };
+        var net5 = advisory with { Cve = "CVE-2021-31204", Product = ".NET 5.0", Title = ".NET fixture", Fixes = [] };
+        var net5Host = patched with { Products = [new("Microsoft.NETCore.App", "5.0.17", "Installed")] };
+        Require(SecurityAdvisories.Assess(net5, net5Host, line5).Kind == "Fixed"
+            && SecurityAdvisories.Assess(net5, net5Host with { Products = [new("Microsoft.NETCore.App", "5.0.5", "Installed")] }, line5).Kind == "Affected"
+            && SecurityAdvisories.Assess(net5 with { Cve = "CVE-2020-1108" }, net5Host, line5).Kind == "LatestInstalled"
+            && SecurityAdvisories.Assess(net5 with { Cve = "CVE-2020-1108" }, net5Host with { Products = [new("Microsoft.NETCore.App", "5.0.14", "Installed")] }, line5).Kind == "UpdateAvailable"
+            && !SecurityAdvisories.Assess(net5 with { Cve = "CVE-2020-1108" }, net5Host).IsClosed
+            && SecurityAdvisories.ParseDotnetReleases("""{"latest-runtime":"5.0.17","support-phase":"eol","releases":[{"runtime":{"version":"5.0.17"},"aspnetcore-runtime":{"version":"5.0.17"},"cve-list":[{"cve-id":"CVE-2022-29145"}]}]}""")
+                .Releases.Single().Cves.Contains("CVE-2022-29145"),
+            ".NET rows without an MSRC fix use official release metadata; the newest installed release closes as LatestInstalled and reopens when a newer release exists.");
+        var server2019 = patched with { OsName = "Windows Server 2019 Datacenter", OsBuild = "17763.8000",
+            Products = [new(".NET Framework", "4.8.03761", "Installed"), new(".NET Framework", "4.8.4515.0", "Loaded")] };
+        var dos = advisory with { Product = "Microsoft .NET Framework 3.5 AND 4.8 on Windows Server 2019", Fixes = [new("4.8.4494.03", "KB5012328")] };
+        Require(SecurityAdvisories.Assess(dos, server2019).Kind == "Fixed"
+            && SecurityAdvisories.Assess(dos, server2019 with { Products = [new(".NET Framework", "4.8.03761", "Installed"), new(".NET Framework", "4.8.4400.0", "Loaded")] }).Kind == "Affected"
+            && SecurityAdvisories.Assess(dos, server2019 with { Products = [new(".NET Framework", "4.8.03761", "Installed"), new(".NET Framework", "4.8.4400.0", "Loaded")],
+                PendingUpdateCount = 0, UpdateSearchAtUtc = DateTime.UtcNow.AddHours(-1) }).Kind == "LatestInstalled"
+            && !SecurityAdvisories.Assess(dos, server2019 with { Products = [new(".NET Framework", "4.8.03761", "Installed")] }).IsClosed
+            && SecurityAdvisories.Applicable("Microsoft .NET Framework 4.8.1 on Windows Server 2022", framework48) == false
+            && SecurityAdvisories.Applicable("Microsoft .NET Framework 3.5 AND 4.7.2 on Windows Server 2019", server2019) == false
+            && SecurityAdvisories.Applicable("Microsoft Dynamics 365 (on-premises) version 9.1 on Microsoft .NET Framework 3.5 AND 4.8.1", server2019) == false
+            && SecurityAdvisories.Applicable("Microsoft .NET Framework 4.8 on Windows 11 version 25H2", win11Updated) == false,
+            "Framework patch level comes from the loaded clr.dll, not the registry release; 4.8 and 4.8.1 hosts only match their own product.");
+        var line10 = new Dictionary<string, DotnetLine> { ["10.0"] = new("10.0.17", "10.0.17", "active", [
+            new("10.0.17", "10.0.17", new HashSet<string>(), new HashSet<string> { "10.0.117", "10.0.403" }),
+            new("10.0.16", "10.0.16", new HashSet<string>(), new HashSet<string> { "10.0.116", "10.0.402" })]) };
+        var net10 = advisory with { Cve = "CVE-2026-136567", Product = ".NET 10.0 installed on Windows", Title = ".NET fixture",
+            Fixes = [new("10.0.116", null), new("10.0.405", null)] };
+        var net10Host = patched with { Products = [new("Microsoft.NETCore.App", "10.0.16", "Installed")] };
+        Require(SecurityAdvisories.Assess(net10, net10Host, line10).Kind == "Fixed"
+            && SecurityAdvisories.Assess(net10 with { Fixes = [new("10.0.403", null)] }, net10Host, line10).Kind == "Affected"
+            && !SecurityAdvisories.Assess(net10, net10Host).IsClosed
+            && SecurityAdvisories.Assess(net10, net10Host).Kind != "Affected",
+            "MSRC .NET FixedBuild values with patch 100+ are SDK versions and must be mapped to the shipped runtime, never compared with 10.0.16 directly.");
 
         var notifications = new List<SecurityFinding>();
         await job.SaveFindingAsync("AP-Fix", advisory, 10, false, notifications, default, SecurityAdvisories.Assess(advisory, snapshot));

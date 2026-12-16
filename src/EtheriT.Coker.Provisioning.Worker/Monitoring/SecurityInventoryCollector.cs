@@ -18,8 +18,10 @@ public sealed class SecurityInventoryCollector(ILogger<SecurityInventoryCollecto
         var products = new List<SecurityProduct>();
         var errors = new List<string>();
         string os = RuntimeInformation.OSDescription, build = Environment.OSVersion.Version.ToString();
-        string? installationType = null;
+        string? installationType = null, displayVersion = null;
         bool? rebootPending = null;
+        int? pendingUpdates = null;
+        DateTime? updateSearchAt = null;
         var osComplete = !OperatingSystem.IsWindows();
         try
         {
@@ -28,7 +30,13 @@ public sealed class SecurityInventoryCollector(ILogger<SecurityInventoryCollecto
                 using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
                 os = key?.GetValue("ProductName")?.ToString() ?? os;
                 build = $"{key?.GetValue("CurrentBuildNumber")}.{key?.GetValue("UBR")}";
+                // Windows 11 keeps ProductName "Windows 10 ..." in the registry; build 22000+ is Windows 11.
+                if (os.StartsWith("Windows 10", StringComparison.OrdinalIgnoreCase)
+                    && int.TryParse(key?.GetValue("CurrentBuildNumber")?.ToString(), out var osBuild) && osBuild >= 22000)
+                    os = "Windows 11" + os["Windows 10".Length..];
                 installationType = key?.GetValue("InstallationType")?.ToString();
+                displayVersion = (key?.GetValue("DisplayVersion") ?? key?.GetValue("ReleaseId"))?.ToString();
+                (pendingUpdates, updateSearchAt) = ReadWindowsUpdate();
                 using var cbs = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending");
                 using var wu = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired");
                 rebootPending = cbs != null || wu != null;
@@ -123,8 +131,29 @@ public sealed class SecurityInventoryCollector(ILogger<SecurityInventoryCollecto
             errors.Count == 0 ? null : string.Join("；", errors.Distinct()),
             OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsLinux() ? "Linux" : OperatingSystem.IsMacOS() ? "MacOS" : "Unknown",
             RuntimeInformation.OSArchitecture.ToString(), installationType, rebootPending, errors.Count == 0,
-            osComplete, osComplete && errors.Count == 0);
+            osComplete, osComplete && errors.Count == 0, displayVersion, pendingUpdates, updateSearchAt);
         return cached;
+
+        (int?, DateTime?) ReadWindowsUpdate()
+        {
+            try
+            {
+                // Offline search only reads the result of the last Windows Update scan; it never downloads or installs.
+                dynamic session = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.Session")!)!;
+                dynamic searcher = session.CreateUpdateSearcher();
+                searcher.Online = false;
+                int count = searcher.Search("IsInstalled=0 and IsHidden=0 and Type='Software'").Updates.Count;
+                dynamic auto = Activator.CreateInstance(Type.GetTypeFromProgID("Microsoft.Update.AutoUpdate")!)!;
+                object last = auto.Results.LastSearchSuccessDate;
+                // WUA reports this date in UTC.
+                return (count, last is DateTime date && date.Year > 2000 ? DateTime.SpecifyKind(date, DateTimeKind.Utc) : null);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning("Windows Update status unavailable: {ErrorType}", ex.GetType().Name);
+                return (null, null);
+            }
+        }
 
         void AddFramework(JsonElement f, string usage)
         {

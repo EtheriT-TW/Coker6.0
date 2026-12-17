@@ -57,6 +57,15 @@ namespace EtheriT.Coker.Web.Public.Controllers.api
             return Ok(result);
         }
         [HttpGet]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<ActionResult<CartRecommendationsDto>> GetCartRecommendations([FromQuery] int count = 10)
+        {
+            if (count < 1 || count > 50)
+                return BadRequest(new { message = "count 必須介於 1 到 50。" });
+
+            return Ok(await productAppService.GetCartRecommendations(count));
+        }
+        [HttpGet]
         public async Task<ProdGetHistoryDisplayAllDto> GetHistoryDisplay(int page)
         {
             return await productAppService.GetHistoryDisplay(page);

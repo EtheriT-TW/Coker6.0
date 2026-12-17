@@ -148,5 +148,6 @@
             });
     }
 
-    w.ProductRecommendations = { load: load };
+    // render 與 COUNT 也給購物車推薦（CartRecommendations.js）共用，兩頁卡片與數量一致
+    w.ProductRecommendations = { load: load, render: render, COUNT: RECOMMEND_COUNT };
 })(window, window.jQuery);

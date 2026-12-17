@@ -19,6 +19,13 @@
                     id: id,
                     count: count
                 });
+            },
+
+            /** 取得購物車推薦商品 */
+            GetCartRecommendations: function (count) {
+                return Coker.api.get("/api/Product/GetCartRecommendations", {
+                    count: count
+                });
             }
 
         }

@@ -20,6 +20,7 @@
     const RewardFixedPointsCumulative = @Json.Serialize(ViewBag.RewardFixedPointsCumulative ?? true);
 </script>
 @section Styles {
+    <link rel="stylesheet" href="~/css/Page/ProductRecommendations.min.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/Page/ShoppingCart.min.css" asp-append-version="true" />
     <link rel="stylesheet" href="~/css/Payment/TwqrPayment.min.css" asp-append-version="true" />
 }
@@ -331,6 +332,15 @@
                     <div class="mt-5">@L.get("CartEmptyMessage")</div>
                     <a class="btn_backshop btn_gray_dark border-0 p-0 py-2 rounded-3 text-center text-white my-5" href="@ViewData["prodCatalog"]" title="@L.get("CartContinueShoppingTitle")">@L.get("CartBackToShopNow")</a>
                 </div>
+
+                @if (ViewBag.ShowProductRecommendations == true)
+                {
+                    @* 推薦商品：與商品頁共用同一個後台開關；沒有推薦結果時維持 d-none *@
+                    <section id="CartRecommendations" class="product-recommend d-none" aria-labelledby="CartRecommendationsTitle">
+                        <h2 id="CartRecommendationsTitle" class="product-recommend-heading">@L.get("RecommendedProducts")</h2>
+                        <ul class="product-recommend-list list-unstyled mb-0"></ul>
+                    </section>
+                }
             </div>
 
             <div id="Step3" class="card text-center swiper-slide">
@@ -1270,4 +1280,9 @@
 @section Scripts {
     <script src="~/js/Payment/Payment.min.js" asp-append-version="true"></script>
     <script src="~/js/Page/ShoppingCart.min.js" asp-append-version="true"></script>
+    @if (ViewBag.ShowProductRecommendations == true)
+    {
+        <script src="~/js/Page/ProductContent/Recommendations.min.js" asp-append-version="true"></script>
+        <script src="~/js/Page/ShoppingCart/CartRecommendations.min.js" asp-append-version="true"></script>
+    }
 }

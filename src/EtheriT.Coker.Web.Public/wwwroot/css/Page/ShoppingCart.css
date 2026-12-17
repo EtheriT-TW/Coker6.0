@@ -3734,3 +3734,24 @@ button.recipient-source-option {
     margin-right: calc(-1rem - 1px);
     margin-left: calc(-1rem - 1px);
 }
+
+/* CartRecommendations：購物車推薦商品（卡片樣式在 ProductRecommendations.css 共用）
+   Step1 外層 .card 有 text-center，推薦區改回靠左；上方加分隔線與空車提示區隔 */
+#CartRecommendations {
+    margin-top: 0;
+    padding: 1.5rem 1rem;
+    border-top: 1px solid var(--gray-light);
+    text-align: start;
+}
+
+    #CartRecommendations .product-recommend-heading {
+        font-size: 1.25rem;
+    }
+
+/* 桌機以上卡片區塊比照購物清單左右內距 */
+@media only screen and (min-width: 992px) {
+    #CartRecommendations {
+        padding-left: 1.5rem;
+        padding-right: 1.5rem;
+    }
+}

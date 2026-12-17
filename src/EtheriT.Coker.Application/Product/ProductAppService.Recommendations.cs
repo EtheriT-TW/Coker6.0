@@ -8,6 +8,29 @@ namespace EtheriT.Coker.Application.Product
 {
     public partial class ProductAppService
     {
+        /// <summary>
+        /// 由目前請求的 Token 識別會員或訪客，不接受外部指定 UUID。
+        /// 同時讀取已對應的訪客 UUID，涵蓋登入前已彙整而尚未合併的資料。
+        /// 回傳目前 Token 的 UUID，以及這個人所有相關的 UUID（沒有 Token 時為空清單）。
+        /// </summary>
+        private async Task<(Guid CurrentUuid, List<Guid> AllUuids)> GetRecommendationUserUuids()
+        {
+            var uuid = await tokenAppService.GetUUID();
+            var userUuids = new List<Guid>();
+            if (uuid == Guid.Empty) return (uuid, userUuids);
+
+            var memberUuid = await db.MappingOldNewUUID.AsNoTracking()
+                .Where(m => !m.IsDeleted && m.TempUUID == uuid)
+                .Select(m => m.UserUUID).FirstOrDefaultAsync();
+            if (memberUuid == Guid.Empty) memberUuid = uuid;
+            userUuids = await db.MappingOldNewUUID.AsNoTracking()
+                .Where(m => !m.IsDeleted && m.UserUUID == memberUuid && m.TempUUID != Guid.Empty)
+                .Select(m => m.TempUUID).Distinct().ToListAsync();
+            userUuids.Add(memberUuid);
+            userUuids.Add(uuid);
+            return (uuid, userUuids.Distinct().ToList());
+        }
+
         public async Task<ProductRecommendationsDto?> GetRecommendations(long id, int count = 10)
         {
             count = Math.Clamp(count, 1, 50);
@@ -48,22 +71,7 @@ namespace EtheriT.Coker.Application.Product
             var sourceTagIds = sourceTags.Select(t => t.Id).ToArray();
             var sourceWeight = sourceTags.Sum(t => t.ProductIdfWeight);
 
-            // 由目前請求的 Token 識別會員或訪客，不接受外部指定 UUID。
-            // 同時讀取已對應的訪客 UUID，涵蓋登入前已彙整而尚未合併的統計。
-            var uuid = await tokenAppService.GetUUID();
-            var userUuids = new List<Guid>();
-            if (uuid != Guid.Empty)
-            {
-                var memberUuid = await db.MappingOldNewUUID.AsNoTracking()
-                    .Where(m => !m.IsDeleted && m.TempUUID == uuid)
-                    .Select(m => m.UserUUID).FirstOrDefaultAsync();
-                if (memberUuid == Guid.Empty) memberUuid = uuid;
-                userUuids = await db.MappingOldNewUUID.AsNoTracking()
-                    .Where(m => !m.IsDeleted && m.UserUUID == memberUuid && m.TempUUID != Guid.Empty)
-                    .Select(m => m.TempUUID).Distinct().ToListAsync();
-                userUuids.Add(memberUuid);
-                userUuids.Add(uuid);
-            }
+            var (_, userUuids) = await GetRecommendationUserUuids();
 
             var interests = from stat in db.UserTagStatistics.AsNoTracking()
                             join t in tags on stat.FK_TagId equals t.Id

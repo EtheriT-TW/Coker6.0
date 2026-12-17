@@ -237,21 +237,25 @@
 
     function initProductFilter($frame, $switchControl, contentType) {
         let $filter = $switchControl.children(".directory-product-filter").first();
-        if (contentType !== contentTypes.product) {
+        // 商品與文章目錄共用同一個名稱篩選框（沿用 productNameFilter 參數，後端依類型套用）。
+        if (contentType !== contentTypes.product && contentType !== contentTypes.article) {
             $filter.remove();
             w.clearTimeout($frame.data("productFilterTimer"));
             $frame.removeData("productNameFilter productFilterTimer");
             return;
         }
 
+        const placeholderKey = contentType === contentTypes.article
+            ? "ArticleNameFilterPlaceholder"
+            : "ProductNameFilterPlaceholder";
         if (!$filter.length) {
             $filter = $("<input>", {
                 type: "search",
-                class: "directory-product-filter form-control form-control-sm",
-                "data-i18n-attr": "placeholder:ProductNameFilterPlaceholder;aria-label:ProductNameFilterPlaceholder"
+                class: "directory-product-filter form-control form-control-sm"
             });
             $switchControl.children(".directory-sort-control").after($filter);
         }
+        $filter.attr("data-i18n-attr", `placeholder:${placeholderKey};aria-label:${placeholderKey}`);
         w.CokerI18n.apply($switchControl[0]);
         if (!$filter.is(":focus")) $filter.val(String($frame.data("productNameFilter") || ""));
         $filter.off("input.directoryProductFilter compositionstart.directoryProductFilter compositionend.directoryProductFilter")

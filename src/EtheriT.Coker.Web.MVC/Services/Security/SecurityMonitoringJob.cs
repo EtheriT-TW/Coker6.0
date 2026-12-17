@@ -97,6 +97,21 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
                         SecurityFindingLifecycle.Apply(db, prior, new("NotApplicable", "重新盤點確認作業系統、安裝型態、架構或版本不適用"), scan.Id);
             await db.SaveChangesAsync(workToken);
             using var client = clients.CreateClient(ClientName);
+            // Official .NET release metadata for each installed runtime line, used when MSRC omits the fixed version.
+            var dotnet = new Dictionary<string, DotnetLine>(StringComparer.Ordinal);
+            foreach (var line in inventories.SelectMany(x => x.Snapshot.Products)
+                .Where(x => x.Name is "Microsoft.NETCore.App" or "Microsoft.AspNetCore.App" && x.Usage is "Installed" or "Loaded" or "BundledRuntime")
+                .Select(x => Regex.Match(x.Version, @"^(\d+)\.(\d+)\.\d+")).Where(x => x.Success)
+                .Select(x => x.Groups[1].Value + "." + x.Groups[2].Value).Distinct())
+            {
+                try
+                {
+                    dotnet[line] = SecurityAdvisories.ParseDotnetReleases(await DownloadAsync(client,
+                        $"https://builds.dotnet.microsoft.com/dotnet/release-metadata/{line}/releases.json", workToken));
+                }
+                catch (Exception ex) when (!workToken.IsCancellationRequested)
+                { problems.Add("部分 .NET 官方版本資訊取得失敗"); logger.LogWarning(".NET release metadata {Line} failed: {Type} {Message}", line, ex.GetType().Name, ex.Message); }
+            }
             try
             {
                 var updates = await ReadMsrcIndexAsync(client, workToken);
@@ -126,7 +141,7 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
                             foreach (var host in inventories)
                             {
                                 var applicable = SecurityAdvisories.Applicable(advisory.Product, host.Snapshot);
-                                var assessment = SecurityAdvisories.Assess(advisory, host.Snapshot);
+                                var assessment = SecurityAdvisories.Assess(advisory, host.Snapshot, dotnet);
                                 var key = SecurityAdvisories.Hash(host.ServerId + "|" + advisory.Cve + "|" + advisory.Product);
                                 if ((applicable != true || assessment.IsClosed) && !knownKeys.Contains(key)) continue;
                                 await SaveFindingAsync(host.ServerId, advisory, scan.Id, false, notifications, workToken,
@@ -137,7 +152,7 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
                         db.Entry(source!).State = EntityState.Detached;
                     }
                     catch (Exception ex) when (!workToken.IsCancellationRequested && ex is not DbUpdateException)
-                    { problems.Add("部分 Microsoft 公告取得或解析失敗"); logger.LogWarning("Security document {Document} failed: {Type}", id, ex.GetType().Name); }
+                    { problems.Add("部分 Microsoft 公告取得或解析失敗"); logger.LogWarning("Security document {Document} failed: {Type} {Message}", id, ex.GetType().Name, ex.Message); }
                 }
             }
             catch (Exception ex) when (!workToken.IsCancellationRequested && ex is not DbUpdateException)
@@ -225,7 +240,7 @@ public sealed class SecurityMonitoringJob(CokerDbContext db, IHttpClientFactory 
 
     private static bool MonitoredProduct(string product) => product.StartsWith("Windows ", StringComparison.OrdinalIgnoreCase)
         || product.StartsWith(".NET ", StringComparison.OrdinalIgnoreCase) || product.StartsWith("ASP.NET Core ", StringComparison.OrdinalIgnoreCase)
-        || product.Contains(".NET Framework", StringComparison.OrdinalIgnoreCase);
+        || SecurityAdvisories.IsFrameworkProduct(product);
 
     internal async Task ReconcilePackageAsync(string server, SecurityProduct package, IReadOnlyList<SecurityAdvisory> advisories, long scanId, CancellationToken token)
     {

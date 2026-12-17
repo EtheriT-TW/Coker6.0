@@ -13,6 +13,44 @@ public sealed record PublicBrowserSnapshot(List<PublicBrowserImage> Images, List
 public static class PublicBrowserChecks
 {
     private static readonly SemaphoreSlim BrowserGate = new(1, 1);
+    // Shared across the pages of a long resource run to keep traffic low.
+    private static readonly TimeSpan SharedLifetime = TimeSpan.FromMinutes(30);
+    private static readonly ConcurrentDictionary<string, (DateTime AtUtc, PublicWireResponse Response)> SharedAssets = new(StringComparer.Ordinal);
+    private static long sharedAssetBytes;
+    private static readonly ConcurrentDictionary<string, (DateTime AtUtc, int Code, bool Valid)> ImageProbes = new(StringComparer.Ordinal);
+    private static readonly byte[] PlaceholderPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aYZ0AAAAASUVORK5CYII=");
+
+    // Returns the HTTP code and whether the first bytes look like a real image file.
+    private static async Task<(int Code, bool Valid)> ProbeImageAsync(Uri uri, PublicProbeClient client, CancellationToken token)
+    {
+        var key = uri.AbsoluteUri;
+        if (ImageProbes.TryGetValue(key, out var seen) && DateTime.UtcNow - seen.AtUtc < SharedLifetime) return (seen.Code, seen.Valid);
+        var response = await client.GetAsync(uri, 8 * 1024 * 1024, token, prefixBytes: 64);
+        var code = response.Code == 206 ? 200 : response.Code;
+        var valid = code is >= 200 and < 300 && LooksLikeImage(response.Body, response.Media);
+        if (code is >= 200 and < 300) ImageProbes[key] = (DateTime.UtcNow, code, valid);
+        return (code, valid);
+    }
+
+    internal static bool LooksLikeImage(byte[] head, string media)
+    {
+        bool Starts(params byte[] signature) => head.Length >= signature.Length && head.AsSpan(0, signature.Length).SequenceEqual(signature);
+        if (head.Length == 0) return false;
+        if (Starts(0xFF, 0xD8, 0xFF)) return true;                                        // JPEG
+        if (Starts(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)) return true;          // PNG
+        if (Starts(0x47, 0x49, 0x46, 0x38)) return true;                                  // GIF
+        if (Starts(0x42, 0x4D)) return true;                                              // BMP
+        if (Starts(0x00, 0x00, 0x01, 0x00)) return true;                                  // ICO
+        if (head.Length >= 12 && Starts(0x52, 0x49, 0x46, 0x46) && head[8] == 0x57 && head[9] == 0x45 && head[10] == 0x42 && head[11] == 0x50) return true; // WebP
+        if (head.Length >= 12 && head[4] == 0x66 && head[5] == 0x74 && head[6] == 0x79 && head[7] == 0x70) return true;      // AVIF/HEIC (ftyp)
+        // SVG is text: allow an XML/SVG start, never an HTML error page.
+        var text = System.Text.Encoding.UTF8.GetString(head).TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
+        if (text.StartsWith("<svg", StringComparison.OrdinalIgnoreCase)) return true;
+        if (text.StartsWith("<?xml", StringComparison.OrdinalIgnoreCase) || text.StartsWith("<!--", StringComparison.Ordinal))
+            return media.Contains("svg", StringComparison.OrdinalIgnoreCase);
+        return false;
+    }
 
     public static PublicFinding ImageFinding(PublicBrowserImage image, string? blocked, int status)
     {
@@ -21,10 +59,10 @@ public static class PublicBrowserChecks
         if (string.IsNullOrWhiteSpace(image.Url)) return new("圖片顯示", source, PublicCheckStatus.NotRun, "動態圖片尚未提供來源，尚未完成載入驗證。");
         if (status is 401 or 403 or 429) return new("圖片顯示", source, PublicCheckStatus.NeedsReview, $"圖片伺服器回應 {status}，可能需要登入或封鎖自動存取。");
         if (status is 404 or 410 or >= 500) return new("圖片顯示", source, PublicCheckStatus.Failed, $"圖片來源回應 HTTP {status}，無法正常取得原圖。");
-        if (image.Loaded) return new("圖片顯示", source, PublicCheckStatus.Passed, "瀏覽器已成功載入並解碼圖片，圖片尺寸正常。");
+        if (image.Loaded) return new("圖片顯示", source, PublicCheckStatus.Passed, "圖片網址回應正常，檔頭確認為圖片格式；為節省流量只讀取前 64 bytes，未下載原圖。");
         if (blocked != null) return new("圖片顯示", source, PublicCheckStatus.NotRun, "資源受檢測環境限制而未載入：" + blocked);
         if (image.Pending) return new("圖片顯示", source, PublicCheckStatus.NotRun, "等待時間內尚未完成載入，未將此圖片視為通過。");
-        return new("圖片顯示", source, PublicCheckStatus.Failed, "瀏覽器無法解碼或載入圖片，已偵測到掉圖。" + (status >= 400 ? $" HTTP {status}。" : ""));
+        return new("圖片顯示", source, PublicCheckStatus.Failed, (status == 415 ? "圖片網址有回應，但內容是空檔或不是圖片格式（例如錯誤頁），已偵測到掉圖。" : "圖片無法載入，已偵測到掉圖。") + (status >= 400 && status != 415 ? $" HTTP {status}。" : ""));
     }
 
     public static PublicFinding EmbedFinding(string url, string text, bool hasContent, string? blocked, int status)
@@ -144,7 +182,31 @@ public static class PublicBrowserChecks
                 try
                 {
                     await networkSlots.WaitAsync(cancellation); entered = true;
+                    if (!functionScan && request.Method == "GET" && request.Frame.ParentFrame == null && request.ResourceType == "image")
+                    {
+                        // Resource scans only need to know the image URL answers with an image:
+                        // probe headers once per run and hand the browser a 1x1 placeholder.
+                        var probe = await ProbeImageAsync(uri, client, cancellation);
+                        var isImage = probe.Code is >= 200 and < 300 && probe.Valid;
+                        statuses[request.Url] = isImage || probe.Code is < 200 or >= 300 ? probe.Code : 415;
+                        await route.FulfillAsync(isImage
+                            ? new() { Status = 200, ContentType = "image/png", BodyBytes = PlaceholderPng }
+                            : new() { Status = probe.Code is >= 200 and < 300 ? 415 : probe.Code, ContentType = "text/plain", Body = "" });
+                        return;
+                    }
+                    if (!functionScan && request.Method == "GET" && request.ResourceType is "stylesheet" or "script" or "font"
+                        && SharedAssets.TryGetValue(request.Url, out var shared) && DateTime.UtcNow - shared.AtUtc < SharedLifetime)
+                    {
+                        // Layout CSS/JS/fonts repeat on every page; fetch them once per run.
+                        statuses[request.Url] = shared.Response.Code;
+                        await route.FulfillAsync(new() { Status = shared.Response.Code, Headers = shared.Response.Headers, BodyBytes = shared.Response.Body });
+                        return;
+                    }
                     var response = await client.FetchForBrowserAsync(uri, request.Method, request.Headers, cancellation, request.PostDataBuffer);
+                    if (!functionScan && request.Method == "GET" && request.ResourceType is "stylesheet" or "script" or "font"
+                        && response.Code == 200 && response.Body.Length <= 2 * 1024 * 1024
+                        && Interlocked.Add(ref sharedAssetBytes, response.Body.Length) <= 64 * 1024 * 1024)
+                        SharedAssets[request.Url] = (DateTime.UtcNow, response);
                     statuses[request.Url] = response.Code;
                     Interlocked.Add(ref received, response.Body.Length);
                     await route.FulfillAsync(new() { Status = response.Code, Headers = response.Headers, BodyBytes = response.Body });
@@ -182,6 +244,13 @@ public static class PublicBrowserChecks
                 findings.AddRange(await PublicFeatureChecks.RunAsync(page, target, cancellation, enabledFeatures, isolated,
                     publish == null ? null : async progress =>
                         await publish(PublicPageChecks.Identify(target, findings.Concat(progress)) with { Completed = false }), logger));
+            if (!functionScan)
+            {
+                // DOMContentLoaded fires before AJAX-rendered lists, sliders and lazy images exist;
+                // give the page a bounded chance to finish its own network work first.
+                try { await page.WaitForLoadStateAsync(LoadState.NetworkIdle, new() { Timeout = 8000 }); }
+                catch (PlaywrightException) { cancellation.ThrowIfCancellationRequested(); }
+            }
             var element = await page.EvaluateAsync<JsonElement>(SnapshotScript, !functionScan);
             var snapshot = JsonSerializer.Deserialize<PublicBrowserSnapshot>(element.GetRawText())!;
             foreach (var image in snapshot.Images.DistinctBy(image => image.Url))
@@ -194,7 +263,14 @@ public static class PublicBrowserChecks
                 var linkResults = await Task.WhenAll(snapshot.Links.Select(async link =>
                 {
                     await linkSlots.WaitAsync(cancellation);
-                    try { return await CheckLinkAsync(link, new Uri(target.Url), allowedLinks, client, cancellation); }
+                    try
+                    {
+                        // A full sitemap run sees the same header/footer links on every page; reuse recent passes.
+                        if (PassedLinks.TryGetValue(link.Url, out var seen) && DateTime.UtcNow - seen.AtUtc < PassedLinkLifetime) return seen.Finding;
+                        var checkedLink = await CheckLinkAsync(link, new Uri(target.Url), allowedLinks, client, cancellation);
+                        if (checkedLink?.Status == PublicCheckStatus.Passed) PassedLinks[link.Url] = (DateTime.UtcNow, checkedLink);
+                        return checkedLink;
+                    }
                     finally { linkSlots.Release(); }
                 }));
                 findings.AddRange(linkResults.OfType<PublicFinding>());
@@ -282,6 +358,9 @@ public static class PublicBrowserChecks
         finally { BrowserGate.Release(); }
     }
 
+    private static readonly ConcurrentDictionary<string, (DateTime AtUtc, PublicFinding Finding)> PassedLinks = new(StringComparer.Ordinal);
+    private static readonly TimeSpan PassedLinkLifetime = TimeSpan.FromMinutes(30);
+
     internal static async Task<PublicFinding?> CheckLinkAsync(PublicBrowserLink link, Uri root, IReadOnlySet<string> allowed,
         PublicProbeClient client, CancellationToken token)
     {
@@ -314,6 +393,16 @@ public static class PublicBrowserChecks
     {
         var path = uri.GetLeftPart(UriPartial.Path);
         if (allowed.Contains(path.TrimEnd('/')) || uri.AbsolutePath.StartsWith("/upload/", StringComparison.OrdinalIgnoreCase)) return true;
+        // Directory and menu pages link details under their own router, e.g. /lcb/Dpro_1/product/644?dirid=19;
+        // treat them like the canonical /lcb/search/product/644 when that detail kind is enabled.
+        if (EtheriT.Coker.Application.Shared.Common.PublicUrlRules.TryParse(uri.AbsoluteUri, out var parsed) && parsed.Id is > 0
+            && parsed.Kind is EtheriT.Coker.Application.Shared.Common.PublicUrlKind.Product
+                or EtheriT.Coker.Application.Shared.Common.PublicUrlKind.Article
+                or EtheriT.Coker.Application.Shared.Common.PublicUrlKind.TechnicalCertificate)
+        {
+            var canonical = new Uri(uri, "/" + EtheriT.Coker.Application.Shared.Common.PublicUrlRules.DetailPrefix(parsed.OrgName, parsed.Kind));
+            if (allowed.Contains("detail-prefix:" + canonical.AbsoluteUri)) return true;
+        }
         foreach (var rule in allowed)
         {
             var detail = rule.StartsWith("detail-prefix:", StringComparison.Ordinal);
@@ -333,6 +422,16 @@ public static class PublicBrowserChecks
         async inspectImages => {
             const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
             await pause(600);
+            if (inspectImages) {
+                // Walk the page once so scroll-triggered lazy loaders and AJAX lists render their images.
+                const height = () => Math.max(document.body?.scrollHeight || 0, document.documentElement.scrollHeight);
+                for (let y = 0, step = 0; y < height() && step < 40; y += Math.max(400, innerHeight * 0.8), step++) {
+                    scrollTo(0, y);
+                    await pause(120);
+                }
+                scrollTo(0, 0);
+                await pause(400);
+            }
             const visible = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
             const allImages = [...document.images].filter(visible);
             const images = inspectImages ? allImages.slice(0, 100) : [];
@@ -342,6 +441,31 @@ public static class PublicBrowserChecks
                 await pause(10);
             }
             await Promise.all(images.map(image => Promise.race([image.decode().catch(() => {}), pause(3000)])));
+            // Banners and editor sections often use CSS background images instead of <img>.
+            const imageUrls = new Set(images.map(image => image.currentSrc || image.src || ''));
+            const backgroundUrls = [];
+            if (inspectImages) {
+                for (const el of document.querySelectorAll('body *')) {
+                    if (backgroundUrls.length + images.length >= 100) break;
+                    const value = getComputedStyle(el).backgroundImage;
+                    if (!value || value === 'none' || !visible(el)) continue;
+                    for (const match of value.matchAll(/url\(["']?([^"')]+)["']?\)/g)) {
+                        let url;
+                        try { url = new URL(match[1], document.baseURI).href; } catch { continue; }
+                        if (!/^https?:/i.test(url) || imageUrls.has(url)) continue;
+                        imageUrls.add(url);
+                        backgroundUrls.push(url);
+                    }
+                }
+            }
+            const backgrounds = await Promise.all(backgroundUrls.map(url => new Promise(resolve => {
+                const probe = new Image();
+                let done = false;
+                const finish = () => { if (done) return; done = true; resolve({Url:url, Loaded:probe.complete && probe.naturalWidth > 0 && probe.naturalHeight > 0, Pending:!probe.complete}); };
+                probe.onload = finish; probe.onerror = finish;
+                setTimeout(finish, 3000);
+                probe.src = url;
+            })));
 
             const links = [...new Map([...document.querySelectorAll('a[href]')].filter(visible).map(a => [a.href, a])).values()];
             const videoElements = (inspectImages ? [] : [...document.querySelectorAll('[data-model-target],.YTmodal_frame,video')])
@@ -356,7 +480,7 @@ public static class PublicBrowserChecks
                 return {Url:url, Location:region + '・第 ' + (index + 1) + ' 個影片來源' + (title ? '「' + title + '」' : '')};
             }).filter(video => video.Url);
             return {
-                Images: images.map(image => ({Url:image.currentSrc || image.src || '', Loaded:image.complete && image.naturalWidth > 0 && image.naturalHeight > 0, Pending:!image.complete})),
+                Images: images.map(image => ({Url:image.currentSrc || image.src || '', Loaded:image.complete && image.naturalWidth > 0 && image.naturalHeight > 0, Pending:!image.complete})).concat(backgrounds),
                 Links: links.slice(0, 100).map(a => ({Url:a.href, Raw:a.getAttribute('href') || ''})),
                 Videos:videos,
                 Limited:inspectImages && (allImages.length > 100 || links.length > 100)

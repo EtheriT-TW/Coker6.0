@@ -198,8 +198,14 @@ namespace EtheriT.Coker.Web.Public.Controllers
 
         public async Task<IActionResult> IndexAsync(string? website, string? key, string? option, long? detailId, string? search = null)
         {
+            async Task<IActionResult> MissingAsync()
+            {
+                if (!Middlewares.OldUrlHandler.HasQuery(Request) && await Middlewares.OldUrlHandler.HandleAsync(HttpContext))
+                    return new EmptyResult();
+                return NotFound();
+            }
             if (!ModelState.IsValid)
-                return StatusCode(StatusCodes.Status404NotFound);
+                return await MissingAsync();
             if (string.IsNullOrEmpty(key)) key = "home";
             else if (string.IsNullOrEmpty(website) && !string.IsNullOrEmpty(key) && string.IsNullOrEmpty(option))
             {
@@ -223,6 +229,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                 if (target != null)
                     return LocalRedirectPermanent(
                         Request.PathBase.ToUriComponent() + target + Request.QueryString.ToUriComponent());
+                if (Middlewares.OldUrlHandler.Eligible(Request)) return await MissingAsync();
             }
             if (website != defaultData.OrgName) website = defaultData.OrgName;
             var siteId = defaultData.Id;
@@ -623,6 +630,8 @@ namespace EtheriT.Coker.Web.Public.Controllers
                         }
                         break;
                 }
+                if (Response.StatusCode == 404 && !Middlewares.OldUrlHandler.HasQuery(Request)
+                    && await Middlewares.OldUrlHandler.HandleAsync(HttpContext)) return new EmptyResult();
                 if (key.ToLower() == "search")
                 {
                     model.PageData.VisibleHeader = true;

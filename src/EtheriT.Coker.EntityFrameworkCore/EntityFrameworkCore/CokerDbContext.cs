@@ -134,6 +134,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
         public DbSet<ArticleImportBatch> ArticleImportBatches { get; set; }
         public DbSet<ArticleImportRow> ArticleImportRows { get; set; }
         public DbSet<ImportLog> ImportLogs { get; set; }
+        public DbSet<SiteOldUrl> SiteOldUrls { get; set; }
         public DbSet<SiteImportVersion> SiteImportVersions { get; set; }
         public DbSet<SiteImportChange> SiteImportChanges { get; set; }
         public DbSet<PageTextBackfillState> PageTextBackfillStates { get; set; }
@@ -269,6 +270,13 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
                 o.ToTable("ImportLogs");
                 o.HasIndex(x => new { x.FK_WebsiteId, x.FK_BackgroundTaskId });
                 o.HasIndex(x => x.CreationTime);
+            });
+            modelBuilder.Entity<SiteOldUrl>(o =>
+            {
+                o.Property(x => x.Hash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
+                o.Property(x => x.DetailHash).HasMaxLength(64).IsUnicode(false).IsFixedLength();
+                o.HasIndex(x => new { x.FK_WebsiteId, x.Hash }).IsUnique().HasFilter("[IsDeleted] = 0");
+                o.HasIndex(x => new { x.FK_WebsiteId, x.DetailHash }).HasFilter("[IsDeleted] = 0 AND [DetailHash] IS NOT NULL");
             });
             modelBuilder.Entity<SiteImportVersion>(o =>
             {

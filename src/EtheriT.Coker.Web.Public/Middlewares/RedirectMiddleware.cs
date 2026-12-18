@@ -42,6 +42,8 @@ namespace EtheriT.Coker.Web.Public.Middlewares
                 return;
             }
 
+            if ((OldUrlHandler.HasQuery(req) || context.GetEndpoint() == null)
+                && await OldUrlHandler.HandleAsync(context)) return;
             await _next(context);
         }
     }

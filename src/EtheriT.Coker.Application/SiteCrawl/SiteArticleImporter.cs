@@ -347,8 +347,8 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
                 result.Logs.EnterPage(page.Url, page.Article!.Title);
                 var target = await ResolveArticleAsync(page, member, byTitle, existingIds, claimed, websiteId, result);
                 ids[key] = target;
-                if (member != null) await UpdateOrderAsync(target, member, websiteId, result, token);
                 SiteCrawlHtml.RegisterDetail(result, page.Url, member?.ListUrl, isProduct: false, target.Id);
+                if (member != null) await UpdateOrderAsync(target, member, websiteId, result, token);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
             {
@@ -415,7 +415,11 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
                     }
                 }
                 else decision = result.DecideImport(target.Previous, target.SourceHash, current, $"文章「{page.Article!.Title}」");
-                if (decision == SiteCrawlImportDecision.Unchanged) continue;
+                if (decision == SiteCrawlImportDecision.Unchanged)
+                {
+                    result.OldUrls.ReuseFiles(page.Content, page.Url, member?.ImageUrl);
+                    continue;
+                }
                 // 封面不是內文，內文有衝突（有人改過）時一樣要換掉 NO IMAGE。
                 var cover = member?.ImageUrl == null ? null : CoverImage(page, member.ImageUrl);
                 var replaceCover = cover != null && cover != member!.ImageUrl;

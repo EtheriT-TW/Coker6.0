@@ -12,6 +12,7 @@ using Microsoft.Extensions.Options;
 namespace EtheriT.Coker.Application.BackgroundJob;
 
 public sealed class SiteCrawlBackgroundJob(
+    EntityFrameworkCore.EntityFrameworkCore.CokerDbContext db,
     BackgroundTaskService tasks,
     BackgroundOperationContext operationContext,
     LoginUserData user,
@@ -308,6 +309,8 @@ public sealed class SiteCrawlBackgroundJob(
 
         async Task Checkpoint()
         {
+            if (versionId != null && result.OldUrls.Ready && !db.ChangeTracker.HasChanges())
+                await result.OldUrls.FlushAsync(db, user, task.FK_WebsiteId, result, false);
             await importLogs.WriteAsync(task, sourceUrl, result.Logs);
             var processed = result.ImportedMenus.Count(menu => !menu.IsAlias);
             var progress = result.ScanComplete ? Math.Min(95, 30 + processed) : 10;
@@ -380,6 +383,7 @@ public sealed class SiteCrawlBackgroundJob(
             result.Logs.Stage = "掃描頁面";
             result.PagesScanned = 0;
             result.PagesRendered = 0;
+            await result.OldUrls.FlushAsync(db, user, task.FK_WebsiteId, result, true);
             var layout = await layoutImporter.ImportAsync(entry, result, Checkpoint, timeout.Token);
             await Checkpoint();
             await importer.ImportSectionMenusAsync(layout, task.FK_WebsiteId, result, Checkpoint, timeout.Token);
@@ -414,6 +418,7 @@ public sealed class SiteCrawlBackgroundJob(
             await Checkpoint();
             await removals.DetectAsync(entry, layout, result, Checkpoint, timeout.Token);
             await Checkpoint();
+            await result.OldUrls.FlushAsync(db, user, task.FK_WebsiteId, result, true);
             result.ImportState?.Complete();
             await result.SaveImportStateAsync();
             var message = result.ErrorCount > 0 ? "選單匯入完成，部分項目未能處理。" : "網站匯入完成。";
@@ -460,7 +465,16 @@ public sealed class SiteCrawlBackgroundJob(
         {
             // 停止或逾時也要保存已提交的資料，不使用已取消的 token 寫檔。
             await result.SaveImportStateAsync();
-            if (versionId is { } importVersion) await history.EndAsync(importVersion);
+            if (versionId is { } importVersion)
+            {
+                try
+                {
+                    // 失敗時不可把尚未提交的其他變更一起存入。
+                    db.ChangeTracker.Clear();
+                    await result.OldUrls.FlushAsync(db, user, task.FK_WebsiteId, result, true);
+                }
+                finally { await history.EndAsync(importVersion); }
+            }
             await importLogs.WriteAsync(task, sourceUrl, result.Logs);
 
             // 成功、失敗、取消都記一筆結果；任務還沒結束（例如站台重啟後會重跑）就不記。

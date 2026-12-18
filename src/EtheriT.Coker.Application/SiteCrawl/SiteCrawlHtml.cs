@@ -265,7 +265,9 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         var target = new UriBuilder(href) { Fragment = "" }.Uri;
         try
         {
-            return await files.ImportCrawlFileAsync(target, pageUrl.IdnHost, http, token);
+            var file = await files.ImportCrawlFileAsync(target, pageUrl.IdnHost, http, token);
+            result.OldUrls.File(target, file.Id);
+            return file.Path;
         }
         catch (Exception ex) when (!token.IsCancellationRequested &&
             ex is HttpRequestException or InvalidOperationException or OperationCanceledException or ArgumentException)
@@ -296,6 +298,7 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         try
         {
             var file = await files.ImportCrawlImageFileAsync(uri, pageUrl.IdnHost, http, token);
+            result.OldUrls.File(uri, file.Id);
             await files.BindCrawlImageAsync(file, sid, type);
             return true;
         }
@@ -327,6 +330,7 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         try
         {
             var file = await files.ImportCrawlImageFileAsync(url, pageUrl.IdnHost, http, token);
+            result.OldUrls.File(url, file.Id);
             return await files.SetCrawlWebsiteLogoAsync(file);
         }
         catch (Exception ex) when (!token.IsCancellationRequested &&
@@ -350,6 +354,8 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
     internal static void RegisterDetail(SiteLayoutResult result, Uri articleUrl, Uri? listUrl, bool isProduct, long id)
     {
         result.ClaimedRemovalTargets.Add((isProduct ? "Product" : "Article", id));
+        var list = listUrl == null ? null : MatchMenu(result, listUrl);
+        result.OldUrls.Detail(articleUrl, isProduct, id, list?.Id);
         if (DetailKey(articleUrl) is not { } key) return;
         var option = isProduct ? "product" : "article";
         var listRoute = listUrl == null ? null : FindMenuRoute(result, listUrl);
@@ -370,13 +376,15 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
     internal static string? FindMenuRoute(SiteLayoutResult result, Uri target)
     {
         if (target.Scheme is not ("http" or "https")) return null;
-        var menu = FindMenu(result, LinkKey(target, dropPage: false), dropPage: false)
-            ?? FindMenu(result, LinkKey(target, dropPage: true), dropPage: true);
+        var menu = MatchMenu(result, target);
         if (menu == null) return null;
         // 前台路由是 /{OrgName}/{RouterName}，少了 OrgName 會被當成站台名稱而 404（系統內既有頁面連結也都帶 OrgName）。
         var orgName = result.OrgName?.Trim('/');
         return string.IsNullOrEmpty(orgName) ? "/" + menu.RouterName : $"/{orgName}/{menu.RouterName}";
     }
+
+    private static ImportedSiteMenu? MatchMenu(SiteLayoutResult result, Uri target) =>
+        FindMenu(result, LinkKey(target, false), false) ?? FindMenu(result, LinkKey(target, true), true);
 
     private static ImportedSiteMenu? FindMenu(SiteLayoutResult result, string key, bool dropPage) =>
         result.ImportedMenus.FirstOrDefault(menu => menu.SourceUrl != null
@@ -385,12 +393,14 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
     // 連結比對用的網址識別：同一頁在舊站常有不同寫法，都要對到同一個選單（使用者 2026-11-18 要求連到已匯入頁面的連結一律改成新站）。
     // 不分 http／https、有沒有 www、路徑大小寫（舊站是 IIS）、參數名稱大小寫與順序；結尾的 index／default 預設檔名視同目錄
     // （/tw/ 與 /tw/index.asp 是同一頁）；追蹤參數由 SiteLayoutScanner.Normalize 拿掉。
+    internal static string LinkPath(Uri url) =>
+        DefaultDocument.Replace(Uri.UnescapeDataString(url.AbsolutePath).ToLowerInvariant(), "/");
+
     private static string LinkKey(Uri uri, bool dropPage)
     {
         var normalized = SiteLayoutScanner.Normalize(uri);
-        var host = normalized.IdnHost.ToLowerInvariant();
-        if (host.StartsWith("www.", StringComparison.Ordinal)) host = host[4..];
-        var path = DefaultDocument.Replace(Uri.UnescapeDataString(normalized.AbsolutePath).ToLowerInvariant(), "/");
+        var host = SiteCrawlStateStore.NormalizeHost(normalized.IdnHost);
+        var path = LinkPath(normalized);
         var query = normalized.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
             .Select(item =>
             {
@@ -448,8 +458,10 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         if (IsQrCodeImage(uri)) return null;
         try
         {
-            return await files.ImportCrawlImageAsync(new UriBuilder(uri) { Fragment = "" }.Uri,
+            var file = await files.ImportCrawlImageFileAsync(new UriBuilder(uri) { Fragment = "" }.Uri,
                 baseUrl.IdnHost, http, token);
+            result.OldUrls.File(uri, file.Id);
+            return file.Path;
         }
         catch (Exception ex) when (!token.IsCancellationRequested &&
             ex is HttpRequestException or InvalidOperationException or OperationCanceledException or ArgumentException)

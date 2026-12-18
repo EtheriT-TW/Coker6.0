@@ -16,6 +16,7 @@ namespace EtheriT.Coker.Application.SiteCrawl;
 
 internal sealed class SiteLayoutResult
 {
+    internal OldUrlBatch OldUrls { get; } = new();
     internal Dictionary<string, string> QuotaRouteNames { get; } = new(StringComparer.Ordinal);
     // 匯入的來源網址；畫面在匯入中（第一次匯入還沒有固定網址時）切換站台回來，靠這個填回網址欄。
     public string? SourceUrl { get; set; }
@@ -498,7 +499,11 @@ public sealed class SiteLayoutImporter(SiteLayoutScanner scanner, SiteCrawlHtml 
         var currentHtml = previous?.WrittenHash != null || !string.IsNullOrWhiteSpace(existing.html) ? existing.html : existing.saveHtml;
         var currentCss = previous?.WrittenHash != null || !string.IsNullOrWhiteSpace(existing.css) ? existing.css : existing.saveCss;
         var decision = result.DecideImport(previous, hash, before, "網站頁尾");
-        if (decision == SiteCrawlImportDecision.Unchanged) return;
+        if (decision == SiteCrawlImportDecision.Unchanged)
+        {
+            result.OldUrls.ReuseFiles(node, page.Url);
+            return;
+        }
 
         result.ContentSource = "網站頁尾";
         result.Logs.EnterPage(page.Url, "網站頁尾");

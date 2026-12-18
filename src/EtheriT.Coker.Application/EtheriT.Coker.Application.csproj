@@ -56,4 +56,7 @@
     </Compile>
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="EtheriT.Coker.Web.MVC" />
+  </ItemGroup>
 </Project>

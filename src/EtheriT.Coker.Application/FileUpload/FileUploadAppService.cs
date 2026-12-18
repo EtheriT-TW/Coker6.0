@@ -403,10 +403,6 @@ namespace EtheriT.Coker.Application
             return response;
         }
 
-        internal async Task<string> ImportCrawlImageAsync(
-            Uri uri, string sourceHost, SiteCrawl.SiteCrawlHttp http, CancellationToken token)
-            => (await ImportCrawlImageFileAsync(uri, sourceHost, http, token)).Path!;
-
         // 網站爬蟲匯入的 data: 圖片（舊站編輯器直接貼上的 base64 圖）：解碼後比照一般圖片存檔，同內容只存一份。
         internal async Task<string> ImportCrawlDataImageAsync(string dataUri, CancellationToken token)
         {
@@ -608,7 +604,7 @@ namespace EtheriT.Coker.Application
 
         // 網站爬蟲匯入的內文附件（PDF、Word…，使用者 2026-11-17 要求比照圖片搬到新站）：同一個來源網址只存一份。
         // 檔案類型以副檔名判斷（舊站常回 application/octet-stream），且必須在 FileAllow 允許清單內。
-        internal async Task<string> ImportCrawlFileAsync(
+        internal async Task<(long Id, string Path)> ImportCrawlFileAsync(
             Uri uri, string sourceHost, SiteCrawl.SiteCrawlHttp http, CancellationToken token)
         {
             await EnsureCanvasImageImportPermissionAsync();
@@ -629,11 +625,12 @@ namespace EtheriT.Coker.Application
                 var existing = await db.FileUploads
                     .Where(file => file.FK_WebsiteId == websiteId && !file.IsDeleted && file.GuidKey == key)
                     .OrderByDescending(file => file.Id)
-                    .Select(file => file.DownloadFileName)
+                    .Select(file => new { file.Id, file.DownloadFileName })
                     .ToListAsync(token);
-                foreach (var stored in existing.Where(path => !string.IsNullOrWhiteSpace(path)))
-                    if (File.Exists(uploadPathResolver.GetPhysicalPathFromDownloadFileName(orgName, NormalizeStoredUploadPath(stored))))
-                        return ApplyOrgToUploadPath(stored, orgName);
+                foreach (var file in existing)
+                    if (file.DownloadFileName is { Length: > 0 } stored &&
+                        File.Exists(uploadPathResolver.GetPhysicalPathFromDownloadFileName(orgName, NormalizeStoredUploadPath(stored))))
+                        return (file.Id, ApplyOrgToUploadPath(stored, orgName));
 
                 var maxBytes = Math.Max(fileAllow.MaxSize, 1) * 1024L * 1024L;
                 var remote = await http.GetAsync(uri, sourceHost, SiteCrawl.SiteCrawlContent.File, maxBytes, token);
@@ -650,7 +647,7 @@ namespace EtheriT.Coker.Application
                 var upload = await db.FileUploads.FirstAsync(file => file.Id == saved.Id.Value, token);
                 upload.GuidKey = key;
                 await db.SaveChangesAsync(token);
-                return saved.Path;
+                return (upload.Id, saved.Path);
             }
             finally
             {
@@ -733,7 +730,7 @@ namespace EtheriT.Coker.Application
             return null;
         }
 
-        private static Guid CreateCanvasImageSourceKey(long websiteId, string sourcePath)
+        internal static Guid CreateCanvasImageSourceKey(long websiteId, string sourcePath)
         {
             var normalized = sourcePath.Trim().Replace('\\', '/');
             if (Uri.TryCreate(normalized, UriKind.Absolute, out var uri) && IsHttpUri(uri))
@@ -1329,7 +1326,7 @@ namespace EtheriT.Coker.Application
             return extension.ToLowerInvariant();
         }
 
-        private static string NormalizeStoredUploadPath(string? path)
+        internal static string NormalizeStoredUploadPath(string? path)
         {
             var value = (path ?? "").Trim();
             var suffix = value.IndexOf(":upload/", StringComparison.OrdinalIgnoreCase);

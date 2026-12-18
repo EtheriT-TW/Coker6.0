@@ -14,6 +14,86 @@ namespace EtheriT.Coker.Web.MVC.Diagnostics;
 
 public static partial class BackofficeSandboxChecks
 {
+    private static async Task SiteOldUrls(BackofficeSandbox sandbox, CancellationToken token)
+    {
+        var db = sandbox.Db;
+        var user = sandbox.Services.GetRequiredService<LoginUserData>();
+        var site = await user.GetWebsiteId();
+        var org = await db.Websites.Where(x => x.Id == site).Select(x => x.OrgName).SingleAsync(token);
+        var menu = new WebMenu { FK_WebsiteId = site, RouterName = "about", Visible = true };
+        db.WebMenus.Add(menu);
+        var file = new EtheriT.Coker.Core.Models.FileUpload
+        {
+            FK_WebsiteId = site, DownloadFileName = "/upload/new.pdf", ContentType = "application/pdf", OriginalFileName = "new.pdf",
+            GuidKey = FileUploadAppService.CreateCanvasImageSourceKey(site, "https://example.org/reused.pdf")
+        };
+        db.FileUploads.Add(file);
+        var article = new Article { FK_WebsiteId = site, Title = "A", permanent = true };
+        var product = new Prod { FK_WebsiteId = site, Title = "P", Introduction = "", Description = "", permanent = true };
+        db.Article.Add(article);
+        db.Prods.Add(product);
+        await db.SaveChangesAsync(token);
+        const string host = "https://example.org";
+        string[] paths = ["/about.php?id=3", "/?page=about", "/news.php", "/list?a=A&b=2"];
+        for (var i = 0; i < 2; i++)
+        {
+            var result = new SiteLayoutResult { SourceUrl = host };
+            foreach (var path in paths)
+                result.ImportedMenus.Add(new ImportedSiteMenu(menu.Id, null, "A", "A", host + path, "about", default));
+            foreach (var path in new[] { "/old.jpg", "/old.pdf", "/upload/doc.pdf" })
+                result.OldUrls.File(new Uri(host + path), file.Id);
+            result.OldUrls.File(new Uri("https://elsewhere.org/image.jpg"), file.Id);
+            result.OldUrls.ReuseFiles(HtmlNode.CreateNode("<a href='/reused.pdf'>PDF</a>"), new Uri(host));
+            SiteCrawlHtml.RegisterDetail(result, new Uri(host + "/story"), new Uri(host + "/news.php"), false, article.Id);
+            SiteCrawlHtml.RegisterDetail(result, new Uri(host + "/p?id=X&sub_id=1"), null, true, product.Id);
+            SiteCrawlHtml.RegisterDetail(result, new Uri(host + "/mixed?id=X&sub_id=1"), null, false, article.Id);
+            SiteCrawlHtml.RegisterDetail(result, new Uri(host + "/mixed?id=X&sub_id=2"), null, true, product.Id);
+            await result.OldUrls.FlushAsync(db, user, site, result, true);
+        }
+        Require(await db.SiteOldUrls.CountAsync(x => x.FK_WebsiteId == site, token) == 12 && await db.SiteOldUrls.AnyAsync(x => x.FK_WebsiteId == site
+            && x.OriginalUrl == host + "/reused.pdf" && x.TargetId == file.Id, token), "Duplicate, external or missing reused URL.");
+        Task<SiteOldUrl?> Find(string path) => OldUrlRedirect.FindAsync(db, site, new Uri(host + path), token);
+        var row = await Find(paths[0]) ?? throw new InvalidOperationException("Missing imported URL.");
+        Task<string?> Route() => OldUrlRedirect.DestinationAsync(db, site, row, token);
+        Require(await Route() == $"/{org}/about", "Wrong menu.");
+        menu.RouterName = "changed";
+        await db.SaveChangesAsync(token);
+        Require(await Route() == $"/{org}/changed" && await Find("/") == null && await Find("/?page=about") != null
+            && await Find("/news.php?page=2") != null && await Find("/news.php?page=about") == null
+            && await Find("/list?a=a&b=2") == null && await Find("/missing") == null, "Wrong route or page fallback.");
+        Require(await OldUrlRedirect.FindAsync(db, site, new Uri("http://www.example.org/LIST?B=2&utm_a=1&A=A#x"), token) != null
+            && await OldUrlRedirect.FindAsync(db, site, new Uri("https://en.example.org/list?a=A&b=2"), token) == null
+            && await OldUrlRedirect.FindAsync(db, site + 1, new Uri(row.OriginalUrl), token) == null, "Wrong URL scope.");
+        foreach (var path in new[] { "/old.jpg", "/old.pdf", "/upload/doc.pdf" })
+            Require(await Find(path) is { } link && await OldUrlRedirect.DestinationAsync(db, site, link, token) == "/upload/new.pdf", "Wrong file.");
+        Require(await Find("/story") is { } story
+            && await OldUrlRedirect.DestinationAsync(db, site, story, token) == $"/{org}/changed/article/{article.Id}"
+            && await Find("/p?id=X&au_id=8") is { } item
+            && await OldUrlRedirect.DestinationAsync(db, site, item, token) == $"/{org}/search/product/{product.Id}"
+            && await Find("/other?id=X") == null && await Find("/mixed?id=X") == null, "Wrong detail fallback.");
+        menu.RemovedFromShelves = true;
+        await db.SaveChangesAsync(token);
+        Require(await Route() == null, "Unpublished destination.");
+        menu.RemovedFromShelves = false;
+        menu.IsDeleted = true;
+        await db.SaveChangesAsync(token);
+        Require(await Route() == null, "Deleted destination.");
+        menu.IsDeleted = false;
+        var tracked = await db.SiteOldUrls.SingleAsync(x => x.FK_WebsiteId == site && x.Id == row.Id, token);
+        var plan = new SiteImportPlan();
+        plan.Add(tracked).Delete = true;
+        plan.ApplyDeletes(db, user, await user.GetUserId());
+        await db.SaveChangesAsync(token);
+        Require(await Find(paths[0]) == null, "Deleted URL matched.");
+        plan = new SiteImportPlan();
+        plan.Add(tracked).Values[nameof(tracked.IsDeleted)] = false;
+        plan.ApplyValues(db, user, await user.GetUserId());
+        await db.SaveChangesAsync(token);
+        Require(await Find(paths[0]) != null && await Route() == $"/{org}/changed" && OldUrlRedirect.Permanent("301") && !OldUrlRedirect.Permanent(null)
+            && !OldUrlRedirect.Permanent("308") && OldUrlRedirect.Eligible("HEAD", "/")
+            && !OldUrlRedirect.Eligible("POST", "/") && !OldUrlRedirect.Eligible("GET", "/api/test"), "Restore or policy failed.");
+    }
+
     private static async Task SiteCrawlRemovals(BackofficeSandbox sandbox, CancellationToken token)
     {
         Require(SiteCrawlRemovalService.IsDeletedStatus(HttpStatusCode.NotFound)

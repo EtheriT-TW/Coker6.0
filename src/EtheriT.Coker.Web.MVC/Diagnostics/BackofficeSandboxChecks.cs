@@ -103,6 +103,7 @@ public static partial class BackofficeSandboxChecks
         , ["sandbox/site-crawl-state"] = "Page.Index"
         , ["sandbox/site-crawl-reimport"] = "Page.Index"
         , ["sandbox/site-crawl-conflicts"] = "Page.Index"
+        , ["sandbox/site-old-urls"] = "Page.Index"
         , ["sandbox/site-crawl-removals"] = "Page.Index"
     };
 
@@ -207,6 +208,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/site-crawl-state": await SiteCrawlState(sandbox, token); break;
             case "sandbox/site-crawl-reimport": SiteCrawlReimportRules(); break;
             case "sandbox/site-crawl-conflicts": await SiteCrawlConflicts(sandbox, token); break;
+            case "sandbox/site-old-urls": await SiteOldUrls(sandbox, token); break;
             case "sandbox/site-crawl-removals": await SiteCrawlRemovals(sandbox, token); break;
             default: throw new InvalidOperationException("Missing sandbox workflow implementation.");
         }

@@ -84,7 +84,11 @@ public sealed partial class SiteArticleImporter
                 if (current == null) continue;
                 var title = page.Article!.Title;
                 var decision = result.DecideImport(target.Previous, target.SourceHash, current, $"商品「{title}」");
-                if (decision == SiteCrawlImportDecision.Unchanged) continue;
+                if (decision == SiteCrawlImportDecision.Unchanged)
+                {
+                    result.OldUrls.ReuseFiles(page.Content, page.Url, member?.ImageUrl);
+                    continue;
+                }
                 var (content, galleryImages, sideText) = await BuildProductContentAsync(page, websiteId, result, checkpoint, token);
                 var (introduction, keepContent) = sideText != null ? (sideText, true)
                     : ChooseIntroduction(member?.Description, content?.Html);

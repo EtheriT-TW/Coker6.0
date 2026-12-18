@@ -1,5 +1,6 @@
 using EtheriT.Coker.Application;
 using EtheriT.Coker.Application.Configuration;
+using EtheriT.Coker.Application.Dto;
 using EtheriT.Coker.Application.Shared;
 using EtheriT.Coker.Application.Shared.Dto.enumType;
 using ImageMagick;

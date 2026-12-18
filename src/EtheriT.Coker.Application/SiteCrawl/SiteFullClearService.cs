@@ -80,7 +80,7 @@ public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, 
             var count = await table.BackupAndDeleteAsync(db, site, version.Id, token);
             if (table.Label != null) rows += count;
         }
-        foreach (var table in SiteDataScope.SoftTables.Reverse())
+        foreach (var table in SiteDataScope.SoftTables.Reverse().Where(t => t.EntityType != typeof(M.SiteOldUrl)))
         {
             await progress(Percent(++step, steps, 2, 60), "正在清除" + (table.Label ?? table.Group));
             var count = await table.DeleteAsync(db, site, marker, token);
@@ -90,6 +90,7 @@ public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, 
 
         await progress(65, "正在把圖片與附件移到資源回收桶");
         var (moved, kept, failed) = await RecycleFilesAsync(site, version.Id, userId, token);
+        await TableOf<M.SiteOldUrl>().DeleteAsync(db, site, marker, token);
 
         await progress(95, "正在更新網站設定");
         pending.Clear(orgName);
@@ -205,6 +206,14 @@ public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, 
             }
         }
         await ExpandMenuSkipAsync(site, marker, skip, token);
+        var active = db.SiteOldUrls.Where(x => x.FK_WebsiteId == site && !x.IsDeleted);
+        var skippedMenus = skip.GetValueOrDefault(typeof(M.WebMenu))?.ToArray() ?? [];
+        skip[typeof(M.SiteOldUrl)] = (await TableOf<M.SiteOldUrl>().Marked(db, site, marker)
+            .Where(x => active.Any(y => y.Hash == x.Hash)
+                || x.Kind == M.OldUrlKind.File && !db.FileUploads.Any(f => f.FK_WebsiteId == site && !f.IsDeleted && f.Id == x.TargetId)
+                || x.Kind == M.OldUrlKind.Menu && skippedMenus.Contains(x.TargetId)
+                || x.ListMenuId.HasValue && skippedMenus.Contains(x.ListMenuId.Value))
+            .Select(x => x.Id).ToListAsync(token)).ToHashSet();
 
         var steps = SiteDataScope.SoftTables.Count + SiteDataScope.BackupTables.Count;
         var step = 0;

@@ -27,7 +27,12 @@ public sealed class SiteCrawlMenuContent(CokerDbContext db, LoginUserData user, 
         if (previous != null && current.IsEmpty && SiteCrawlReimport.WasRecreated(target.CreationTime, previous.ImportedAt))
             previous = null;
         var decision = result.DecideImport(previous, hash, current, $"選單「{menu.Title}」", isMenu: true);
-        return decision == SiteCrawlImportDecision.Unchanged ? null : new(key, source, hash, current, previous, decision);
+        if (decision == SiteCrawlImportDecision.Unchanged)
+        {
+            result.OldUrls.ReuseFiles(page.Content, page.Url, page.TitleImage?.AbsoluteUri);
+            return null;
+        }
+        return new(key, source, hash, current, previous, decision);
     }
 
     internal async Task<bool> CanWriteAsync(long websiteId, ImportedSiteMenu menu, SiteCrawlMenuWrite write,

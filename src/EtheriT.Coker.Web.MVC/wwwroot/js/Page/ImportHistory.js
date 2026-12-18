@@ -106,6 +106,15 @@ function initializeSiteImportHistory() {
             part("Submit").disabled = false;
         } catch (error) {
             saving = false;
+            if (target.versionId === null && (error.clearOutcomeUnknown || error instanceof TypeError)) {
+                finished = true;
+                part("Content").classList.add("d-none");
+                part("Error").textContent = "無法確認清除結果，請重新載入後查看匯入紀錄，避免重複清除。"
+                    + (error.clearOutcomeUnknown ? " " + error.message : "");
+                part("Submit").textContent = "重新載入";
+                part("Submit").disabled = false;
+                return;
+            }
             part("Error").textContent = error.message;
             part("Submit").textContent = target.versionId === null ? "確認清除" : "確認還原";
             part("Submit").disabled = false;

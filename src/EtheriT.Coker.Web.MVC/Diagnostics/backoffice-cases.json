@@ -1389,6 +1389,9 @@
         "Diagnostics/BackofficeSandboxContentChecks.cs",
         "Diagnostics/BackofficeSandboxSearchChecks.cs",
         "Diagnostics/BackofficeSandboxSiteCrawlChecks.cs",
+        "../EtheriT.Coker.Application/SiteCrawl/OldUrlBatch.cs",
+        "../EtheriT.Coker.Application/SiteCrawl/OldUrlRedirect.cs",
+        "../EtheriT.Coker.Web.Public/Middlewares/OldUrlHandler.cs",
         "Diagnostics/BackofficeSandboxChecks.cs",
         "../EtheriT.Coker.Application/WebMenu/WebMenuApplication.cs",
         "../EtheriT.Coker.Application/FileUpload/InlineImageSources.cs",
@@ -1450,6 +1453,13 @@
           "executor": "sandbox/site-crawl-state"
         },
         {
+          "id": "Page.Index.site-crawl-clear-response",
+          "title": "清除匯入資料後確認結果並防止重送",
+          "steps": "在獨立測試站以有權限帳號清除所有匯入資料，分別模擬正常回應、提交後斷線、空白回應及 HTTP 502。再以無權限帳號及另一站台測試拒絕流程。",
+          "expected": "正常完成自動重載。結果不明時提示核對紀錄，按重新載入或關閉只重新整理，不重送清除。拒絕時顯示權限錯誤，其他站台不受影響。",
+          "mode": "external"
+        },
+        {
           "id": "Page.Index.site-crawl-state-integration",
           "title": "匯入時保存各類資料的來源對照",
           "steps": "在有測試來源及獨立 Upload 目錄的測試站完成偵測、正式匯入與中途取消。以同網域有無 www 及另一來源網域分別按偵測，再檢查前台的 Upload 路徑。",
@@ -1463,6 +1473,21 @@
           "expected": "來源未改直接略過，唯有重用舊 ID 且晚於對照建立的全空白選單要補寫。手動清空的舊選單保留。來源有變且新站發布內容或草稿有變時列為衝突。已有草稿但缺少上次草稿指紋時保留草稿，無對照且只有草稿的頁面也不能視為空白。舊站值有變且新站仍為上次寫入值才會更新標題或欄位。",
           "mode": "isolated",
           "executor": "sandbox/site-crawl-reimport"
+        },
+        {
+          "id": "Page.Index.site-old-urls",
+          "title": "匯入舊網址與目前頁面、檔案的對照",
+          "steps": "以隔離記憶體站台重複匯入，變更選單路徑，查詢分頁、追蹤參數、不同語系、檔案和跨站網址，再下架、清除與恢復對照。",
+          "expected": "只取得本站有效目的地，重複匯入不增加筆數，改名後取得新路徑，清除後失效，恢復後可用。僅允許 GET 和 HEAD，預設暫時轉址。",
+          "mode": "isolated",
+          "executor": "sandbox/site-old-urls"
+        },
+        {
+          "id": "Page.Index.site-old-urls-integration",
+          "title": "前台舊網址轉址與匯入還原",
+          "steps": "測試站套用資料表後匯入並重跑含衝突與附件的來源。以 GET、HEAD、POST 驗證首頁、舊頁、既有頁面和靜態檔、保留目錄與 API。切換 301、302，再分別清除及還原匯入與全站，包含保留頁面、同網址重新匯入、取消與失敗。",
+          "expected": "既有主網域與跳頁優先。舊頁和附件只導向本站現行路徑，僅保留追蹤參數，不循環。缺少舊頁、下架或刪除回 404。實體檔案優先，保留目錄不公開。保留項目與已成功匯入項目仍可用，恢復無重複。",
+          "mode": "external"
         },
         {
           "id": "Page.Index.site-crawl-removals-isolated",

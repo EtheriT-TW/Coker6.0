@@ -27,6 +27,8 @@ internal static class SiteDataScope
 
     public static readonly IReadOnlyList<SiteSoftTable> SoftTables =
     [
+        Soft<M.SiteOldUrl>(Content, null, (db, s) => x => x.FK_WebsiteId == s &&
+            (x.Kind != M.OldUrlKind.File || x.IsDeleted || !db.FileUploads.Any(f => f.FK_WebsiteId == s && f.Id == x.TargetId && !f.IsDeleted))),
         Soft<M.WebMenu>(Content, "選單與頁面", (db, s) => x => x.FK_WebsiteId == s),
         Soft<M.Contact>(Content, "表單留言", (db, s) => x => db.WebMenus.Any(m => m.Id == x.FK_WebMenuId && !m.IsDeleted && m.FK_WebsiteId == s)),
         Soft<M.Article>(Content, "文章", (db, s) => x => x.FK_WebsiteId == s),

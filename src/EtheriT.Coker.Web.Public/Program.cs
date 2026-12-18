@@ -511,6 +511,7 @@ app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/upload", StringComparison.OrdinalIgnoreCase))
     {
+        if (await OldUrlHandler.HandleAsync(context, filesOnly: true)) return;
         context.Response.StatusCode = StatusCodes.Status404NotFound;
         context.Response.ContentType = "text/plain; charset=utf-8";
         context.Response.Headers["Cache-Control"] = "no-store";
@@ -559,6 +560,7 @@ app.Use(async (context, next) =>
         && fileProvider.TryGetContentType(path.Value ?? "", out var contentType)
         && contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
     {
+        if (await OldUrlHandler.HandleAsync(context, filesOnly: true)) return;
         context.Response.StatusCode = StatusCodes.Status404NotFound;
         context.Response.ContentType = "text/plain; charset=utf-8";
         if (!HttpMethods.IsHead(context.Request.Method))

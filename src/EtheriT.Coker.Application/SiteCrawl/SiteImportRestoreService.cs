@@ -84,6 +84,7 @@ public sealed class SiteImportRestoreService(CokerDbContext db, LoginUserData us
             {
                 versionId = (await history.BeginAsync(fromVersionId == null ? SiteImportVersionKind.Clear : SiteImportVersionKind.Restore,
                     websiteId, orgName, null, null, note)).Id;
+                await ResolveOldUrlsAsync(plan, websiteId);
                 plan.ApplyDeletes(db, user, userId);
                 await db.SaveChangesAsync();
                 plan.ApplyValues(db, user, userId);
@@ -107,6 +108,35 @@ public sealed class SiteImportRestoreService(CokerDbContext db, LoginUserData us
         var fileResult = await ApplyFilesAsync(websiteId, versionId, userId, appliedFiles!);
         return new(shown.Count(x => x.Deleting), shown.Count(x => !x.Skipped && !x.Delete && x.Values.Count > 0), kept,
             fileResult.Recycled, fileResult.Restored, fileResult.Missing);
+    }
+
+    private async Task ResolveOldUrlsAsync(SiteImportPlan plan, long site)
+    {
+        var active = db.SiteOldUrls.Where(x => x.FK_WebsiteId == site && !x.IsDeleted);
+        var restoring = new HashSet<string>();
+        foreach (var target in plan.Of<M.SiteOldUrl>())
+        {
+            var row = (M.SiteOldUrl)target.Entity;
+            var owner = row.Kind switch
+            {
+                M.OldUrlKind.Menu => plan.Find<M.WebMenu>(row.TargetId),
+                M.OldUrlKind.Article => plan.Find<M.Article>(row.TargetId),
+                M.OldUrlKind.Product => plan.Find<M.Prod>(row.TargetId),
+                _ => null
+            };
+            if (target.Delete)
+                target.Skipped = owner?.Deleting != true;
+            else if (owner?.Skipped == true || owner?.KeepReason != null)
+                target.Skipped = true;
+            if (target.Undeleting && !restoring.Add(row.Hash)) target.Skipped = true;
+        }
+        foreach (var hashes in restoring.Chunk(LoadSize))
+        {
+            var taken = (await active.Where(x => hashes.Contains(x.Hash)).Select(x => new { x.Id, x.Hash }).ToListAsync())
+                .Where(x => plan.Find<M.SiteOldUrl>(x.Id)?.Deleting != true).Select(x => x.Hash).ToHashSet();
+            foreach (var target in plan.Of<M.SiteOldUrl>().Where(x => x.Undeleting && taken.Contains(((M.SiteOldUrl)x.Entity).Hash)))
+                target.Skipped = true;
+        }
     }
 
     // 資料已經清除或還原完成後才處理檔案：這一步失敗只會留下多餘的檔案或少還原幾張圖，不會讓資料不一致。
@@ -147,7 +177,25 @@ public sealed class SiteImportRestoreService(CokerDbContext db, LoginUserData us
         }
         finally
         {
-            recorder.Stop();
+            try
+            {
+                // 被保留頁面引用的檔案不會移入回收桶，只移除實際回收的對照。
+                db.ChangeTracker.Clear();
+                foreach (var ids in files.Recycle.Chunk(LoadSize))
+                {
+                    var deleted = db.FileUploads.IgnoreQueryFilters().Where(x => x.FK_WebsiteId == websiteId && x.IsDeleted);
+                    var rows = await db.SiteOldUrls.Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted
+                        && x.Kind == M.OldUrlKind.File && ids.Contains(x.TargetId) && deleted.Any(f => f.Id == x.TargetId)).ToListAsync();
+                    foreach (var row in rows)
+                    {
+                        row.IsDeleted = true;
+                        db.Entry(row).DetectChanges();
+                        user.setOptionParameter(row, userId);
+                    }
+                    if (rows.Count > 0) await db.SaveChangesAsync();
+                }
+            }
+            finally { recorder.Stop(); }
         }
         var restored = await CountAsync(files.Restore, deleted: false);
         return (await CountAsync(files.Recycle, deleted: true), restored, files.Restore.Count - restored);
@@ -250,6 +298,14 @@ public sealed class SiteImportRestoreService(CokerDbContext db, LoginUserData us
 
         foreach (var group in changes.GroupBy(x => x.Key.Name))
         {
+            if (group.Key == nameof(M.SiteOldUrl))
+            {
+                foreach (var ids in group.Select(x => x.Key.Id).Chunk(LoadSize))
+                    foreach (var row in await db.SiteOldUrls.IgnoreQueryFilters()
+                        .Where(x => x.FK_WebsiteId == websiteId && ids.Contains(x.Id)).ToListAsync(token))
+                        AddChange(plan, row, changes[(group.Key, row.Id, null)], isClear);
+                continue;
+            }
             if (group.Key == nameof(M.FileUpload))
             {
                 await AddFilesAsync(files, websiteId, group.ToDictionary(x => x.Key.Id, x => x.Value), token);

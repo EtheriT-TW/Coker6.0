@@ -15,8 +15,14 @@ Coker.extend({
                 ...options,
                 headers
             });
-            if (response.status === 204) return null;
+            const clearing = action.startsWith("Restore?") && !new URLSearchParams(action.split("?")[1]).has("versionId");
+            if (response.status === 204 && !clearing) return null;
             const data = await response.json().catch(() => null);
+            if (clearing && (response.status >= 500 || (response.ok && !Number.isInteger(data?.deleted)))) {
+                const error = new Error(data?.message || `清除請求未收到有效結果（HTTP ${response.status}）。`);
+                error.clearOutcomeUnknown = true;
+                throw error;
+            }
             if (!response.ok || !data) {
                 const message = response.status === 403
                     ? "沒有網站匯入權限，或目前站台已切換。"

@@ -266,8 +266,8 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
             .Where(item =>
             {
                 var key = Uri.UnescapeDataString(item.Split('=', 2)[0]).ToLowerInvariant();
-                return !key.StartsWith("utm_", StringComparison.Ordinal) &&
-                    key is not ("fbclid" or "gclid" or "msclkid" or "sort" or "sortby" or "sortorder" or "orderby" or "order" or "direction");
+                return !OldUrlRedirect.Tracking(key) &&
+                    key is not ("sort" or "sortby" or "sortorder" or "orderby" or "order" or "direction");
             }).OrderBy(item => item.Split('=', 2)[0], StringComparer.Ordinal);
         return new UriBuilder(uri) { Fragment = "", Query = string.Join("&", query) }.Uri;
     }

@@ -90,6 +90,9 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
             TagBrandProposalTool.Action => (JsonSerializer.Deserialize<TagBrandChange[]>(row.ItemsJson, Json) ?? [])
                 .Select(c => new AssistantProposalItemView(c.TagId, c.Title, BrandText(c.BeforeIsBrand, c.BeforeBrandName, c.Title),
                     BrandText(c.AfterIsBrand, c.AfterBrandName, c.Title), c.Reason, results.GetValueOrDefault(c.TagId))).ToArray(),
+            StoreSetProposalTool.Action => (JsonSerializer.Deserialize<StoreSetChange[]>(row.ItemsJson, Json) ?? [])
+                .Select(c => new AssistantProposalItemView(c.Id, c.Label, c.Before ?? "（空白）", (c.After ?? "（清除）") + (c.Note == null ? "" : "（" + c.Note + "）"), c.Reason,
+                    results.GetValueOrDefault(c.Id))).ToArray(),
             _ => []
         };
         CanvasProposalView? canvas = null;
@@ -185,6 +188,9 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
                 case TagBrandProposalTool.Action:
                     auditItems = await ApplyTagBrand(row, site, person, selected.ToHashSet(), results, token);
                     break;
+                case StoreSetProposalTool.Action:
+                    auditItems = await ApplyStoreSet(row, site, person, selected.ToHashSet(), results, token);
+                    break;
                 default:
                     throw new AssistantHistoryException(400, "這種提案目前不支援套用。");
             }
@@ -246,6 +252,49 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
             results[change.TagId] = status;
             audit.Add(new { change.TagId, change.Title, before = new { isBrand = change.BeforeIsBrand, brandName = change.BeforeBrandName },
                 after = new { isBrand = change.AfterIsBrand, brandName = change.AfterBrandName }, change.Reason, status });
+        }
+        return audit;
+    }
+
+    private async Task<object> ApplyStoreSet(AssistantProposal row, long site, long person, HashSet<long> selected,
+        Dictionary<long, string> results, CancellationToken token)
+    {
+        var changes = JsonSerializer.Deserialize<StoreSetChange[]>(row.ItemsJson, Json) ?? [];
+        if (selected.Any(id => changes.All(c => c.Id != id))) throw new AssistantHistoryException(400, "勾選的項目不在這份提案中。");
+        // 只允許目前仍開放代改的欄位（提案後若收回開放範圍，舊提案也不能套用）。
+        var keys = changes.Select(c => c.Key).Where(StoreSetProposalTool.Editable.ContainsKey).ToArray();
+        var details = await db.StoreSetDetail.Include(d => d.StoreSet)
+            .Where(d => d.FK_WebsiteId == site && !d.IsDeleted && keys.Contains(d.StoreSet.key)).ToListAsync(token);
+        var definitions = await db.StoreSet.Where(s => keys.Contains(s.key)).ToDictionaryAsync(s => s.key, token);
+        var audit = new List<object>();
+        foreach (var change in changes)
+        {
+            string status;
+            var rows = details.Where(d => d.StoreSet.key == change.Key).ToList();
+            var current = StoreSetProposalTool.Normalize(rows.FirstOrDefault()?.value);
+            if (!selected.Contains(change.Id)) status = "未勾選";
+            else if (!StoreSetProposalTool.Editable.ContainsKey(change.Key) || !definitions.TryGetValue(change.Key, out var definition))
+                status = "這個設定目前不開放代改，未修改";
+            else if (current != change.Before) status = "提案後已被修改，未覆蓋";
+            else
+            {
+                // 與商店設定頁（StoreSetAppService.CreateOrUpdate）相同：有資料就更新 value，沒有就新增一筆本站的值。
+                if (rows.Count == 0)
+                    db.StoreSetDetail.Add(new EtheriT.Coker.Core.Models.StoreSetDetail
+                    {
+                        FK_WebsiteId = site, FK_StoreSetId = definition.Id, value = change.After ?? "",
+                        CreatorUserId = person, CreationTime = DateTime.Now, IsDeleted = false
+                    });
+                foreach (var detail in rows)
+                {
+                    detail.value = change.After ?? "";
+                    detail.LastModifierUserId = person;
+                    detail.LastModificationTime = DateTime.Now;
+                }
+                status = "已套用";
+            }
+            results[change.Id] = status;
+            audit.Add(new { change.Key, change.Label, before = change.Before, after = change.After, change.Reason, status });
         }
         return audit;
     }

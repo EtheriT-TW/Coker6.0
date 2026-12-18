@@ -138,6 +138,36 @@
             "AiAssistant",
             "AiSettings"
           ]
+        },
+        {
+          "id": "AiManagement.Knowledge.maintained-feature-detail",
+          "title": "後台功能說明：主要操作與前台影響",
+          "mode": "review",
+          "steps": "以平台管理者開啟系統認知的後台功能分頁，展開商品列表、規格設定、技術證照、可銷售量警示、標籤設定、目錄管理、自訂頁面、元件管理、檔案管理、網站資料，以及文章管理、SEO 設定、跑馬燈訊息、自訂廣告、進入廣告、右側浮動廣告、搜尋設定、全域設定、版頭設定、頁尾設定、自訂 CSS，以及訂單列表、營收報表、列印出貨明細、運費設定、箱型設定、金流設定、物流設定、行銷活動、紅利設定、紅利異動、歷史紅利查詢、會員設定、會員清單、會員角色管理、使用者分群、聯絡我們、電子報內容設定、收件人設定、寄信伺服器設定的詳細；另在儀表板問「怎麼設定滿千免運」「怎麼送會員生日紅利」；再到商品列表開啟 AI 助理，詢問「商品要怎麼出現在某個目錄」及「品牌怎麼設定」。",
+          "expected": "上述功能顯示用途、主要操作清單與前台影響，尚未整理的功能不顯示空白標題。小助手依說明回答：商品靠標籤進入目錄、品牌是勾選品牌的標籤（未貼時用網站資料的預設品牌），且不宣稱已有建立目錄或貼標籤的代操作工具。",
+          "requiredFeatures": [
+            "AiAssistant"
+          ]
+        },
+        {
+          "id": "AiManagement.Knowledge.layered-feature-lookup",
+          "title": "小助手分層查詢功能說明",
+          "mode": "review",
+          "steps": "在商品列表以外的頁面（例如儀表板）開啟 AI 助理，依序詢問：「商品頁的了解更多按鈕在哪邊設定？」、「我想在實績案件下插入一個目錄」、「怎麼讓網站不要被 Google 收錄？」。展開每則回覆下方的「查看過程」查看使用的工具。",
+          "expected": "第一題經由 knowledge.browse 展開主題（例如商品、購物與結帳）或 features.search 找到商店設定並說明了解更多連結，附前往按鈕，不回答找不到。第二題使用 task.explain 取得「在頁面放入目錄」的步驟，只問一件最必要的事（要放哪個目錄），不宣稱已插入。第三題區分全站與單頁設定。系統提示只附最上層索引（主題與常見任務名稱）與目前頁面的完整說明，功能清單與設定項目只在展開主題時取得。",
+          "requiredFeatures": [
+            "AiAssistant"
+          ]
+        },
+        {
+          "id": "AiManagement.Knowledge.assistant-run-trace",
+          "title": "AI 助理回覆可查看執行過程",
+          "mode": "review",
+          "steps": "開啟 AI 助理問一個需要查資料的問題，在回覆下方點「查看過程」；再故意問一個做不到的修改，看未完成時的過程。",
+          "expected": "展開後顯示模型（供應者／模型名稱）、步數上限、耗時，以及每一步的工具名稱、狀態、毫秒、參數與結果摘要；驗證層退回時以紅字顯示原因；沒有呼叫工具時註明直接回答。請求失敗時，過程顯示在保留的訊息下方。重新整理頁面後不保留。",
+          "requiredFeatures": [
+            "AiAssistant"
+          ]
         }
       ]
     },
@@ -827,6 +857,13 @@
       ],
       "cases": [
         {
+          "id": "ProductManagement.ProductList.animated-images-browser",
+          "title": "商品動畫圖片與尺寸版本",
+          "mode": "review",
+          "steps": "在已啟用商品功能的獨立測試站，以一般商品編輯及規格圖片上傳 GIF、動畫 WebP／AVIF。先重新產生 bundle，核對原檔送後端、三份尺寸版本、預設圖片、儲存重開、前台列表／詳細及下載；切換唯讀、撤銷編輯權與其他站台商品。",
+          "expected": "圖片仍可播放，尺寸版本與媒體關聯順序正確，不能因 Canvas 或伺服器單張縮放失去影格。有限循環與零延遲保留原動畫格式；既有商品權限與站台隔離維持。人工規格無 executor，不列入自動通過數，尚未執行。"
+        },
+        {
           "id": "ProductManagement.ProductList.browser-page",
           "title": "商品頁面與程式載入",
           "steps": "在獨立記憶體站台開啟實際商品頁面，載入已部署的 JavaScript 與樣式，收集頁面例外、Console error 與必要請求失敗。",
@@ -1364,9 +1401,31 @@
         "../EtheriT.Coker.Web.Public/Services/PageArtifactStore.cs",
         "../EtheriT.Coker.Web.Public/Controllers/PageController.cs",
         "../EtheriT.Coker.Web.Public/Program.cs",
-        "Diagnostics/BackofficeSandboxPageTimingChecks.cs"
+        "Diagnostics/BackofficeSandboxPageTimingChecks.cs",
+        "Controllers/api/FileUploadController.cs",
+        "../EtheriT.Coker.Application/FileUpload/AnimatedRasterImage.cs",
+        "../EtheriT.Coker.Application/FileUpload/FileUploadAppService.cs",
+        "../EtheriT.Coker.Application/FileUpload/ProductImageVariants.cs",
+        "../EtheriT.Coker.Application/FileUpload/ImageDownloadAppService.cs",
+        "wwwroot/js/CokerCore/FileListManager.js",
+        "Diagnostics/BackofficeSandboxAnimatedImageChecks.cs"
       ],
       "cases": [
+        {
+          "id": "Page.Index.animated-images",
+          "title": "動畫圖片上傳、圖庫縮放與下載",
+          "steps": "使用獨立 InMemory 與暫存目錄，建立含透明、局部影格、不同延遲及清除方式的 20 影格 GIF。呼叫正式一般上傳、AVIF 再上傳、圖庫及 ensure、關閉轉檔的媒體上傳與下載服務；重新解碼比較影格、時間、外觀、尺寸及 MIME。另檢查有限循環、零延遲、201 影格拒絕、損壞圖片、其他站台圖庫來源及下載路徑跳脫；靜態 AVIF 下載仍轉 JPG。",
+          "expected": "一般上傳壓縮為有效動畫 AVIF；大圖、中圖與伺服器尺寸版本保留影格、透明及時間且符合尺寸限制，舊靜態中圖會重建。有限次循環及零延遲不強制轉 AVIF，保留原動畫格式；動畫 AVIF/WebP 下載直接提供原檔。僅隔離記憶體與暫存檔，不代表 SQL、HTTP 或瀏覽器已通過。尚未執行。",
+          "mode": "isolated",
+          "executor": "sandbox/animated-images"
+        },
+        {
+          "id": "Page.Index.animated-images-browser",
+          "title": "動畫圖片實際上傳與瀏覽器播放",
+          "steps": "測試站先重新產生前端 bundle 並編譯 MVC/Public。以 bg_03_ani.gif 及有限循環、透明 GIF／動畫 WebP／動畫 AVIF，從畫布圖庫、共用媒體元件選取上傳、儲存、重開及發布；確認 Network 傳送原動畫、尺寸版本連結及下載回應。測試登入／撤權、站台隔離、失敗提示、Chrome/Edge/Firefox/Safari 的播放、透明、速度及循環；列表縮圖為靜態，正式展示不可誤用縮圖。",
+          "expected": "動畫不經 Canvas 單張化；各正式展示版本和下載均可播放，時間與循環符合來源。有限循環／零延遲或編碼無效時保留動畫，不以靜態圖替代。沒有編輯權或其他站台來源依既有規則拒絕，錯誤不可誤報成功；舊靜態檔須重傳原始 GIF。人工規格無 executor，不列自動通過數，尚未執行。",
+          "mode": "review"
+        },
         {
           "id": "Page.Index.browser-page",
           "title": "自訂頁面與程式載入",
@@ -1812,6 +1871,13 @@
           "title": "品牌標籤與品牌正式名稱",
           "steps": "在標籤列表只勾選某標籤的「品牌」或只修改「品牌正式名稱」後存檔，再重新查詢；另確認只改品牌欄位時標籤名稱不被清空。",
           "expected": "品牌勾選與正式名稱保存且不影響標籤名稱；正式名稱空白時以標籤名稱作為品牌。品牌只由各站自行勾選，不依標籤 Id 或名稱判斷。",
+          "mode": "review"
+        },
+        {
+          "id": "ContentManagement.Tag.assistant-brand-suggest",
+          "title": "小助手建議品牌標籤",
+          "steps": "在標籤設定頁開啟 AI 助理，請它判斷哪些標籤是品牌；核對確認卡上每筆的理由（含品牌、系列、分類各一的標籤），取消勾選一筆後按「確認套用勾選項目」。",
+          "expected": "建議依標籤名稱與範例商品判斷，系列與分類不建議為品牌，不確定的理由標示「不確定」；只寫入勾選項目，標籤列表自動重新整理顯示結果；確認前資料不變。",
           "mode": "review"
         }
       ]
@@ -3188,6 +3254,14 @@
           "steps": "調整測試站商品顯示、價格與結帳設定，儲存後重開。人工瀏覽器回歸：使用版型 7 的購物版本測試站，分別測試不開放購物（noPay）且有購物車選單、開放購物但無有效購物車選單、開放購物且有有效購物車選單；重新載入商品頁並檢查桌面及手機版表頭。另確認非購物版本與設定缺漏時不顯示購物車；切換站台不得沿用前站設定。",
           "expected": "有效設定保存，無效數值被提示。版型 7 僅在購物版本、具有本站有效購物車選單且非 noPay 時，同時呈現購物車圖示與側邊購物車；其他情況兩者均不輸出，商品介紹仍可瀏覽。此為內部人工驗收規格，未綁定自動執行器，不計入自動通過數。",
           "mode": "isolated"
+        },
+        {
+          "id": "StoreSettings.Index.assistant-link-proposal",
+          "title": "小助手代改了解更多與商品目錄連結",
+          "mode": "review",
+          "steps": "在商店設定頁開啟 AI 助理，輸入「了解更多連到 https://www.example.com/note」。核對確認卡的修改前後，按確認。另外分別用本站完整網址、選單 RouterName、選單名稱、外部網址各試一次。再要求修改商品頁版型或販售設定。",
+          "expected": "小助手產生商店設定確認卡（只含了解更多或商品目錄），按確認前資料不變；確認後頁面自動重新載入並顯示新連結，前台商品頁出現了解更多按鈕，操作紀錄有 AiAssistant 的 storeSettings.set.confirm。提案後若有人先在頁面改過該欄位，該筆顯示「提案後已被修改，未覆蓋」。本站網域（主要網址或其他網址，www 有無皆可）的完整網址存成站內路徑；RouterName 或選單名稱換成 /站台代碼/RouterName，名稱重複時列出候選請使用者擇一，找不到時請使用者提供網址；外部網址原樣保留；確認卡註明如何換算。要求修改其他商店設定時，說明目前不能代改並附前往按鈕。",
+          "requiredFeatures": ["AiAssistant"]
         }
       ]
     },

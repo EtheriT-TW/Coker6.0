@@ -11,7 +11,7 @@ using System.Text;
 namespace EtheriT.Coker.Application
 {
     /// <summary>
-    /// 前台「下載圖片」：jpg/png/gif 直接給；avif/webp/heic/bmp 轉成 JPG（有透明度轉 PNG）。
+    /// 前台「下載圖片」：jpg/png/gif 與動畫 AVIF/WebP 直接給；其他圖片轉成 JPG（有透明度轉 PNG）。
     /// 轉好的檔案放該站 upload 目錄下的 temp/ImageDownloadCache（temp 會被未追蹤檔案登記略過，不會寫進 FileUploads），
     /// 命中時更新修改時間，由前台 ImageDownloadCacheCleaner 清掉久未下載的檔案。
     /// </summary>
@@ -74,6 +74,10 @@ namespace EtheriT.Coker.Application
                 var sourceExtension = Path.GetExtension(sourcePath).ToLowerInvariant();
 
                 if (PassThroughExtensions.Contains(sourceExtension))
+                    return Ok(sourcePath, GetContentType(sourceExtension), baseName + sourceExtension);
+
+                // Inspect before looking up the old static download cache.
+                if ((sourceExtension is ".avif" or ".webp") && AnimatedRasterImage.IsAnimated(sourcePath))
                     return Ok(sourcePath, GetContentType(sourceExtension), baseName + sourceExtension);
 
                 var convertedPath = await GetOrConvertAsync(orgName, sourcePath, token);
@@ -223,6 +227,8 @@ namespace EtheriT.Coker.Application
             ".jpg" or ".jpeg" => "image/jpeg",
             ".png" => "image/png",
             ".gif" => "image/gif",
+            ".avif" => "image/avif",
+            ".webp" => "image/webp",
             _ => "application/octet-stream"
         };
 

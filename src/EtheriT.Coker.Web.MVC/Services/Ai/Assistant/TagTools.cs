@@ -10,10 +10,11 @@ public sealed class TagListTool(CokerDbContext db, AssistantEngine engine) : ICo
 {
     public string Title => "列出標籤與品牌設定";
     public const int PageSize = 50;
+    public const int SampleProductCount = 3;
     public string? Feature => "Tag";
     public bool RequiresUpdate => false;
     public AssistantToolDefinition Definition { get; } = new("tags.list",
-        "列出本站標籤：Id、名稱、是否為品牌、品牌正式名稱、關聯商品數。可用 keyword 篩選名稱、brandOnly 只看品牌、page 分頁（每頁 50 筆）。",
+        "列出本站標籤：Id、名稱、是否為品牌、品牌正式名稱、關聯商品數，以及最多 " + SampleProductCount + " 個最新關聯商品名稱（sampleProducts，用來判斷標籤是品牌、系列還是分類）。可用 keyword 篩選名稱、brandOnly 只看品牌、page 分頁（每頁 50 筆）。",
         "{\"keyword\":\"\",\"brandOnly\":false,\"page\":1}", AssistantToolKind.Read);
 
     public async Task<AssistantToolOutcome> InvokeAsync(JsonElement args, AssistantToolContext context, CancellationToken token)
@@ -31,7 +32,14 @@ public sealed class TagListTool(CokerDbContext db, AssistantEngine engine) : ICo
             .Select(t => new
             {
                 t.Id, t.Title, t.IsBrand, t.BrandName,
-                Products = db.Tag_Associates.Count(a => a.FK_TId == t.Id && !a.IsDeleted && a.Type == TagAssociateTypeEnum.商品)
+                Products = db.Tag_Associates.Count(a => a.FK_TId == t.Id && !a.IsDeleted && a.Type == TagAssociateTypeEnum.商品),
+                // 範例商品名稱：讓模型分辨「MOTUL」這類品牌與「Formula H」這類系列或「機油」這類分類。
+                SampleProducts = (from a in db.Tag_Associates
+                                  join p in db.Prods on a.FK_AId equals p.Id
+                                  where a.FK_TId == t.Id && !a.IsDeleted && a.Type == TagAssociateTypeEnum.商品
+                                     && !p.IsDeleted && p.FK_WebsiteId == site
+                                  orderby p.Id descending
+                                  select p.Title).Take(SampleProductCount).ToList()
             }).ToArrayAsync(token);
         var pages = (total + PageSize - 1) / PageSize;
         return new("read", "符合的標籤共 " + total + " 個，這是第 " + page + "／" + Math.Max(pages, 1) + " 頁。只讀取，未修改資料。",
@@ -51,7 +59,7 @@ public sealed class TagBrandProposalTool(CokerDbContext db, AssistantEngine engi
     public string? Feature => "Tag";
     public bool RequiresUpdate => true;
     public AssistantToolDefinition Definition { get; } = new("tags.proposeBrand",
-        "針對標籤提出「是否為品牌」與「品牌正式名稱」的修改提案。tagId 必須來自 tags.list；brandName 留空代表直接用標籤名稱；reason 簡述判斷依據。一次最多 50 筆，只放需要修改的標籤。提案後由管理者在確認卡逐筆勾選並按確認才會寫入。",
+        "針對標籤提出「是否為品牌」與「品牌正式名稱」的修改提案。tagId 必須來自 tags.list；先看標籤名稱與 sampleProducts，只有製造商或商標才算品牌，商品系列、型號、分類、用途不算；brandName 填品牌正式名稱（例如標籤「MOTUL 摩托車」填 MOTUL），與標籤名稱相同可留空；reason 簡述判斷依據，不確定的請在 reason 開頭寫「不確定」讓管理者自行判斷。一次最多 50 筆，只放需要修改的標籤。提案後由管理者在確認卡逐筆勾選並按確認才會寫入。",
         "{\"items\":[{\"tagId\":123,\"isBrand\":true,\"brandName\":\"MOTUL\",\"reason\":\"標籤名稱是機油品牌\"}]}", AssistantToolKind.Propose);
 
     internal static string? NormalizeBrandName(string? value)

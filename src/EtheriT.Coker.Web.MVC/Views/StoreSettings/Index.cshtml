@@ -113,3 +113,30 @@
         </form>
     }
 </div>
+
+<script>
+    // 小助手確認卡已寫入商店設定時，重新載入頁面顯示新值，避免使用者再按「儲存設定」用舊值覆蓋回去。
+    window.addEventListener("coker:assistant-proposal-applied", function (e) {
+        if (!e.detail || e.detail.tool !== "storeSettings.set" || (e.detail.state !== "applied" && e.detail.state !== "partial")) return;
+        try { sessionStorage.setItem("coker:storeset-assistant-applied", e.detail.state); } catch (_) { }
+        window.location.reload();
+    });
+    // 重新載入後提示：已由小助手儲存，不需要再按「儲存設定」。
+    (function () {
+        var state = null;
+        try { state = sessionStorage.getItem("coker:storeset-assistant-applied"); sessionStorage.removeItem("coker:storeset-assistant-applied"); } catch (_) { }
+        if (!state) return;
+        var main = document.getElementById("StoreSettingsMain");
+        if (!main) return;
+        var note = document.createElement("div");
+        note.className = "alert alert-success alert-dismissible fade show";
+        note.setAttribute("role", "status");
+        note.textContent = state === "partial"
+            ? "小助手已儲存部分商店設定（未套用的項目請看確認卡），已套用的欄位不需要再按「儲存設定」。"
+            : "小助手已儲存商店設定，前台已生效，不需要再按「儲存設定」。";
+        var close = document.createElement("button");
+        close.type = "button"; close.className = "btn-close"; close.setAttribute("data-bs-dismiss", "alert"); close.setAttribute("aria-label", "關閉");
+        note.appendChild(close);
+        main.insertBefore(note, main.firstChild);
+    })();
+</script>

@@ -446,9 +446,13 @@ builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAss
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.CartDiagnoseTool>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.FeatureExplainTool>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.FeatureNavigateTool>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.FeatureSearchTool>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.TaskExplainTool>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.KnowledgeBrowseTool>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ProductDraftTool>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.TagListTool>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.TagBrandProposalTool>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.StoreSetProposalTool>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiModelCatalog>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.WebsiteAiAvailability>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.IAiClient, EtheriT.Coker.Web.MVC.Services.Ai.AiClient>();

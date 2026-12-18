@@ -30,6 +30,8 @@
     }
     function headers() { var value = { "Content-Type": "application/json" }; value[session.header || "RequestVerificationToken"] = session.token; return value; }
     function uuid() { return crypto.randomUUID(); }
+    // 每次回覆的執行過程（只存在這個頁面，重新整理後不保留），依 requestId 對應到歷史訊息。
+    var traces = {};
     function persist() {
         // Only a scoped pointer is local; message bodies and attachments are stored by the server.
         try { sessionStorage.setItem(storageKey, JSON.stringify({ id: conversationId, open: !panel.hidden })); }
@@ -97,7 +99,7 @@
             var value = await read(await fetch(url.href, { credentials: "same-origin", cache: "no-store" }));
             if (id !== conversationId || before !== historyStart) return;
             var older = [];
-            value.turns.forEach(function (turn) { if (turn.reply != null) older.push(turnMessages(value, turn), { role: "assistant", text: traditional(turn.reply), actions: turn.actions || [] }); });
+            value.turns.forEach(function (turn) { if (turn.reply != null) older.push(turnMessages(value, turn), { role: "assistant", text: traditional(turn.reply), actions: turn.actions || [], trace: traces[turn.requestId] }); });
             historyStart = value.start;
             var height = log.scrollHeight, top = log.scrollTop;
             messages = older.concat(messages); draw(true);
@@ -125,7 +127,7 @@
         requestId = null; retrySignature = null; historyStart = value.start || 0;
         value.turns.forEach(function (turn) {
             var user = turnMessages(value, turn);
-            if (turn.reply != null) messages.push(user, { role: "assistant", text: traditional(turn.reply), actions: turn.actions || [] });
+            if (turn.reply != null) messages.push(user, { role: "assistant", text: traditional(turn.reply), actions: turn.actions || [], trace: traces[turn.requestId] });
             else if (restoreDraft) {
                 pending = user; pendingFailed = !value.responding;
                 prompt.value = turn.displayText; attachments = (turn.draftFiles || []).map(function (a) {
@@ -345,6 +347,37 @@
         }
         flush();
     }
+    // 「查看過程」：列出模型、每一步工具與結果、驗證層退回的原因，方便截圖回報。
+    function traceDetails(trace) {
+        var box = document.createElement("details"); box.className = "assistant-trace";
+        var steps = Array.isArray(trace.steps) ? trace.steps : [];
+        var summary = document.createElement("summary");
+        summary.textContent = "查看過程（" + steps.length + " 步" + (trace.unfinished || trace.message ? "，未完成" : "") + "）";
+        box.appendChild(summary);
+        function line(label, value, cls) {
+            if (value == null || value === "") return;
+            var row = document.createElement("div"); row.className = "assistant-trace-line" + (cls ? " " + cls : "");
+            var b = document.createElement("b"); b.textContent = label + "："; row.append(b, document.createTextNode(String(value))); box.appendChild(row);
+        }
+        line("模型", (trace.provider || "") + (trace.model ? " / " + trace.model : ""));
+        line("步數上限", trace.maxSteps);
+        line("耗時", trace.durationMs != null ? (trace.durationMs / 1000).toFixed(1) + " 秒" : null);
+        line("驗證未通過", trace.verifierIssue, "assistant-trace-issue");
+        line("錯誤", trace.message, "assistant-trace-issue");
+        if (!steps.length) line("工具", "沒有呼叫任何工具，直接回答");
+        var list = document.createElement("ol"); list.className = "assistant-trace-steps";
+        steps.forEach(function (step) {
+            var item = document.createElement("li");
+            var head = document.createElement("div"); head.className = "assistant-trace-head";
+            head.textContent = (step.title ? step.title + " " : "") + step.tool + " · " + step.status + " · " + step.durationMs + "ms";
+            item.appendChild(head);
+            if (step.arguments && step.arguments !== "{}") { var args = document.createElement("code"); args.textContent = step.arguments; item.appendChild(args); }
+            if (step.summary) { var result = document.createElement("div"); result.className = "assistant-trace-result"; result.textContent = step.summary; item.appendChild(result); }
+            list.appendChild(item);
+        });
+        if (steps.length) box.appendChild(list);
+        return box;
+    }
     function bubble(message, state) {
         var row = document.createElement("div"); row.className = "assistant-chat-row"; row.dataset.role = message.role;
         var label = document.createElement("div"); label.className = "assistant-chat-label"; label.textContent = message.role === "user" ? "你" : "AI 助理";
@@ -410,6 +443,7 @@
             button.href = url.href; button.textContent = action.title; node.appendChild(button);
         });
         row.append(label, node);
+        if (message.trace && typeof message.trace === "object") row.appendChild(traceDetails(message.trace));
         if (state) { var note = document.createElement("div"); note.className = "assistant-chat-state";
             note.textContent = state; note.dataset.failed = String(pendingFailed); row.appendChild(note); }
         log.appendChild(row);
@@ -571,8 +605,11 @@
             confirm.disabled = true; reject.disabled = true; note.textContent = "處理中…";
             try {
                 if (!await connect(false)) throw new Error(status.textContent || "連線已失效，請重新整理。");
-                drawProposal(card, await read(await fetch(proposalApi(proposal.id, apply ? "/Confirm" : "/Reject"), { method: "POST", credentials: "same-origin", headers: headers(),
-                    body: JSON.stringify({ websiteId: session.websiteId, revision: proposal.revision, selected: selected }) })));
+                var decided = await read(await fetch(proposalApi(proposal.id, apply ? "/Confirm" : "/Reject"), { method: "POST", credentials: "same-origin", headers: headers(),
+                    body: JSON.stringify({ websiteId: session.websiteId, revision: proposal.revision, selected: selected }) }));
+                drawProposal(card, decided);
+                // 讓目前頁面（例如標籤設定）重新整理列表，顯示剛寫入的結果。
+                if (apply) window.dispatchEvent(new CustomEvent("coker:assistant-proposal-applied", { detail: { id: decided.id, tool: decided.tool, state: decided.state } }));
             } catch (error) { note.textContent = error.message; confirm.disabled = false; reject.disabled = false; }
         }
         confirm.addEventListener("click", function () { decide(true); });
@@ -693,7 +730,8 @@
             if (result.websiteId !== session.websiteId || typeof result.content !== "string" || !result.content.trim() || result.content.length > 12000) throw new Error("AI 回覆不完整或過長，請縮小問題範圍。");
             conversationId = result.conversationId; conversationVersion = result.version; requestId = null; retrySignature = null;
             outgoing.text = result.userMessage ? result.userMessage.text : text; if (result.userMessage) outgoing.images = result.userMessage.images;
-            messages = messages.concat([outgoing, { role: "assistant", text: traditional(result.content), actions: result.actions || [] }]); pending = null;
+            if (result.trace) traces[result.requestId] = result.trace;
+            messages = messages.concat([outgoing, { role: "assistant", text: traditional(result.content), actions: result.actions || [], trace: result.trace }]); pending = null;
             stopWaiting(); draw();
             try { await loadConversation(conversationId, false); } catch (_) { /* The completed reply remains visible if history refresh fails. */ }
             status.textContent = convert ? "" : "繁體轉換元件尚未載入，請更新聊天資產後重新整理。"; persist();
@@ -701,6 +739,7 @@
         } catch (error) {
             stopWaiting();
             pendingFailed = true; prompt.value = originalText; attachments = draftFiles;
+            outgoing.trace = error.data && error.data.trace ? error.data.trace : null;
             if (session && (error.data?.quotaExhausted || error.message === "使用量到達上限，請聯繫管理者")) session.quotaMessage = error.message;
             status.textContent = error.message; draw(); drawAttachments();
             // Refresh the revision after the server released a failed request; keep this draft intact.

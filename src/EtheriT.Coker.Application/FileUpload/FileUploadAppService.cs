@@ -175,6 +175,7 @@ namespace EtheriT.Coker.Application
                             .FirstOrDefaultAsync();
 
                     using var inspection = new MagickImage(physicalPath);
+                    var sourceIsAnimated = AnimatedRasterImage.IsAnimated(physicalPath);
                     var mediumRequired = inspection.Width > GalleryMediumMaxEdge
                         || inspection.Height > GalleryMediumMaxEdge;
                     var thumbnailPhysicalPath = thumbnail == null
@@ -201,7 +202,8 @@ namespace EtheriT.Coker.Application
                     {
                         using var mediumInspection = new MagickImage(mediumPhysicalPath);
                         mediumIsCompliant = mediumInspection.Width <= GalleryMediumMaxEdge
-                            && mediumInspection.Height <= GalleryMediumMaxEdge;
+                            && mediumInspection.Height <= GalleryMediumMaxEdge
+                            && (!sourceIsAnimated || AnimatedRasterImage.HasMatchingAnimation(physicalPath, mediumPhysicalPath));
                     }
                     var isCompliant = inspection.Width <= GalleryLargeMaxEdge
                         && inspection.Height <= GalleryLargeMaxEdge
@@ -1003,7 +1005,14 @@ namespace EtheriT.Coker.Application
             var directoryPath = uploadPathResolver.GetDirectoryPath(orgName, directory);
             System.IO.Directory.CreateDirectory(directoryPath);
 
-            using var original = new MagickImage(input);
+            // Keep full animation for display variants; the list thumbnail is intentionally static.
+            using var buffer = new MemoryStream();
+            await input.CopyToAsync(buffer);
+            buffer.Position = 0;
+            using var animation = AnimatedRasterImage.IsAnimated(buffer)
+                ? await AnimatedRasterImage.ReadAsync(buffer) : null;
+            buffer.Position = 0;
+            using var original = animation == null ? new MagickImage(buffer) : animation.Frames[0].Clone();
             original.AutoOrient();
             using var large = original.Clone();
             using var medium = (original.Width > GalleryMediumMaxEdge
@@ -1020,17 +1029,26 @@ namespace EtheriT.Coker.Application
                 ConfigureGalleryOutput(medium);
             ConfigureGalleryOutput(thumbnail);
 
+            var largeAnimation = animation == null ? null : await animation.EncodeAsync(GalleryLargeMaxEdge, true, 82);
+            var mediumAnimation = animation == null || medium == null
+                ? null : await animation.EncodeAsync(GalleryMediumMaxEdge, true, 82);
+            var largeExtension = largeAnimation?.Extension ?? ".webp";
+            var mediumExtension = mediumAnimation?.Extension ?? ".webp";
             var largeKey = Guid.NewGuid();
             var mediumKey = medium == null ? (Guid?)null : Guid.NewGuid();
             var thumbnailKey = Guid.NewGuid();
-            var largePath = Path.Combine(directoryPath, $"{largeKey}.webp");
+            var largePath = Path.Combine(directoryPath, $"{largeKey}{largeExtension}");
             var mediumPath = mediumKey.HasValue
-                ? Path.Combine(directoryPath, $"{mediumKey.Value}.webp")
+                ? Path.Combine(directoryPath, $"{mediumKey.Value}{mediumExtension}")
                 : null;
             var thumbnailPath = Path.Combine(directoryPath, $"{thumbnailKey}.webp");
-            await large.WriteAsync(largePath);
+            if (largeAnimation != null) await File.WriteAllBytesAsync(largePath, largeAnimation.Bytes);
+            else await large.WriteAsync(largePath);
             if (medium != null && mediumPath != null)
-                await medium.WriteAsync(mediumPath);
+            {
+                if (mediumAnimation != null) await File.WriteAllBytesAsync(mediumPath, mediumAnimation.Bytes);
+                else await medium.WriteAsync(mediumPath);
+            }
             await thumbnail.WriteAsync(thumbnailPath);
 
             var largeUpload = new FileUpload
@@ -1038,9 +1056,9 @@ namespace EtheriT.Coker.Application
                 FK_WebsiteId = websiteId,
                 FileGuid = largeKey,
                 GuidKey = Guid.NewGuid(),
-                DownloadFileName = $"/upload/{directory}/{largeKey}.webp",
+                DownloadFileName = $"/upload/{directory}/{largeKey}{largeExtension}",
                 OriginalFileName = originalFileName,
-                ContentType = "image/webp",
+                ContentType = largeAnimation?.ContentType ?? "image/webp",
                 Size = new FileInfo(largePath).Length,
                 CreatorUserId = userId
             };
@@ -1050,9 +1068,9 @@ namespace EtheriT.Coker.Application
                     FK_WebsiteId = websiteId,
                     FileGuid = mediumKey.Value,
                     GuidKey = Guid.NewGuid(),
-                    DownloadFileName = $"/upload/{directory}/{mediumKey.Value}.webp",
+                    DownloadFileName = $"/upload/{directory}/{mediumKey.Value}{mediumExtension}",
                     OriginalFileName = originalFileName,
-                    ContentType = "image/webp",
+                    ContentType = mediumAnimation?.ContentType ?? "image/webp",
                     Size = new FileInfo(mediumPath).Length,
                     CreatorUserId = userId
                 }
@@ -1233,9 +1251,10 @@ namespace EtheriT.Coker.Application
                     }
                 }
                 using var productVariants = files.Count == 1 &&
-                    (type == (int)FileBindTypeEnum.產品 || type == (int)FileBindTypeEnum.產品規格圖) &&
-                    files[0].ContentType is ("image/png" or "image/jpeg" or "image/webp")
-                        ? ProductImageVariants.Create(files[0]) : null;
+                    (type == (int)FileBindTypeEnum.產品 || type == (int)FileBindTypeEnum.產品規格圖 ||
+                        files[0].ContentType is ("image/gif" or "image/webp" or "image/avif")) &&
+                    files[0].ContentType is ("image/png" or "image/jpeg" or "image/webp" or "image/gif" or "image/avif")
+                        ? await ProductImageVariants.CreateAsync(files[0]) : null;
                 if (productVariants != null) files = productVariants.Files;
                 List<FileItemDto> items = await SaveImage(files, type, (int)FileBindMoreEnum.壓縮圖片, serno, page, sid, convert);
                 foreach (var item in items)
@@ -3846,6 +3865,17 @@ namespace EtheriT.Coker.Application
             await input.CopyToAsync(buffered);
             buffered.Position = 0;
 
+            if (AnimatedRasterImage.IsAnimated(buffered))
+            {
+                try
+                {
+                    using var animation = await AnimatedRasterImage.ReadAsync(buffered);
+                    var result = await animation.EncodeAsync(UploadedRasterImageMaxEdge, false);
+                    return new MemoryStream(result.Bytes);
+                }
+                finally { buffered.Dispose(); }
+            }
+
             using var image = new MagickImage(buffered);
             if (!ResizeImageToMaxEdge(image, UploadedRasterImageMaxEdge))
             {
@@ -3884,6 +3914,19 @@ namespace EtheriT.Coker.Application
             var originalSize = memoryStream.Length;
 
             memoryStream.Position = 0;
+            if (AnimatedRasterImage.IsAnimated(memoryStream))
+            {
+                using var animation = await AnimatedRasterImage.ReadAsync(memoryStream);
+                var result = await animation.EncodeAsync(UploadedRasterImageMaxEdge, true);
+                var animationPath = Path.Combine(directoryPath, key + result.Extension);
+                await File.WriteAllBytesAsync(animationPath, result.Bytes);
+                return new ImageConversionResultDto
+                {
+                    Path = $"/{baseUrlPath}/{key}{result.Extension}",
+                    ContentType = result.ContentType,
+                    FileLength = result.Bytes.LongLength
+                };
+            }
             using var original = new MagickImage(memoryStream);
             var originalFormat = original.Format;
             var wasResized = ResizeImageToMaxEdge(original, UploadedRasterImageMaxEdge);
@@ -3932,8 +3975,11 @@ namespace EtheriT.Coker.Application
             else
                 original.Quality = 73;
 
-            original.Settings.SetDefine(MagickFormat.Avif, "lossless", "true");
-            original.Settings.SetDefine(MagickFormat.Avif, "chroma-subsampling", "4:4:4");
+            original.Settings.SetDefines(new ImageMagick.Formats.HeicWriteDefines
+            {
+                Chroma = ImageMagick.Formats.HeicChroma.Chroma444,
+                Speed = 6
+            });
 
             await original.WriteAsync(avifPathTry);
 

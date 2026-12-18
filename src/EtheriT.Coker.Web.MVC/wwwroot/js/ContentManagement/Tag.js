@@ -22,6 +22,12 @@ function PageReady() {
     }
 }
 
+// 小助手的品牌標籤提案確認後，重新整理標籤列表顯示寫入結果。
+window.addEventListener("coker:assistant-proposal-applied", function (e) {
+    if (!e.detail || e.detail.tool !== "tags.setBrand") return;
+    if (TagList_dxData) TagList_dxData.refresh();
+});
+
 function contentReady(e) {
     if (e.element[0].id == "GroupList") {
         GroupList_dxData = $("#GroupList").dxDataGrid("instance");

@@ -88,7 +88,7 @@ public sealed class FeatureExplainTool(AssistantEngine engine) : EngineBackedToo
 {
     public override string Title => "說明功能操作方式"; // 通用工具
     public override AssistantToolDefinition Definition { get; } = new("feature.explain",
-        "取得某個後台功能目前部署的說明與操作流程（步驟、欄位、規則）。回答「怎麼操作」「欄位是什麼」之前先查。", "{\"feature\":\"ProductList\"}", AssistantToolKind.Read);
+        "取得某個後台功能的完整說明：用途、資料關聯、設定項目、主要操作、前台影響、相關常見任務與操作流程。feature 填主題索引中的功能 Key；問題涉及多個功能時可分別查詢。回答「怎麼操作」「在哪裡設定」之前先查。", "{\"feature\":\"ProductList\"}", AssistantToolKind.Read);
     protected override AssistantToolPlan Plan(JsonElement args) => new("knowledge.lookup", FeatureKey(args), null);
 }
 

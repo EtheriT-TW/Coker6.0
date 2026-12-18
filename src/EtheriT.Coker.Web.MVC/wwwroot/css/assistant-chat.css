@@ -97,3 +97,14 @@
 .assistant-markdown th { background: #f8f9fa; font-weight: 600; }
 .assistant-canvas-note { display: block; margin-top: 4px; color: #5c6670; font-size: 12px; }
 .assistant-history-more { text-align: center; color: #8a939c; font-size: 12px; padding: 4px 0 8px; }
+/* 查看過程（執行紀錄） */
+#AssistantChat .assistant-trace { max-width: 86%; margin: 4px 4px 0; font-size: 12px; color: #5c6670; }
+#AssistantChat .assistant-trace summary { cursor: pointer; color: #6c757d; }
+#AssistantChat .assistant-trace[open] { padding: 8px 10px; background: #fff; border: 1px solid #e4e7eb; border-radius: 10px; }
+#AssistantChat .assistant-trace-line { margin-top: 4px; overflow-wrap: anywhere; }
+#AssistantChat .assistant-trace-issue { color: #b02a37; }
+#AssistantChat .assistant-trace-steps { margin: 6px 0 0; padding-left: 18px; }
+#AssistantChat .assistant-trace-steps li { margin-top: 6px; }
+#AssistantChat .assistant-trace-head { font-weight: 600; color: #343a40; overflow-wrap: anywhere; }
+#AssistantChat .assistant-trace-steps code { display: block; margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
+#AssistantChat .assistant-trace-result { margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }

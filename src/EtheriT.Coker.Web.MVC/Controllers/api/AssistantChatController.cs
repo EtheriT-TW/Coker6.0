@@ -226,7 +226,9 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
         string? engineVersion = null, engineTool = null, engineStatus = null;
         var runStatus = 503;
         AssistantSystemContext? systemContext = null;
-        IActionResult Failure(int status, string message, bool newConversation = false) { runStatus = status; return StatusCode(status, new { message, conversationId = lease?.ConversationId, requestId = lease?.RequestId, newConversation }); }
+        // 執行過程：回傳給聊天視窗的「查看過程」，方便管理者截圖回報為什麼答錯或沒完成。
+        object? trace = null;
+        IActionResult Failure(int status, string message, bool newConversation = false) { runStatus = status; return StatusCode(status, new { message, conversationId = lease?.ConversationId, requestId = lease?.RequestId, newConversation, trace }); }
         try
         {
             var styleDocument = await ReadStyle(timeout.Token);
@@ -299,10 +301,12 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
                     _ when stage.StartsWith("tool:") => "正在" + (titles.GetValueOrDefault(stage[5..]) ?? "處理") + "…",
                     _ => "正在處理你的訊息…"
                 });
+                // 頁面編輯器的工作通常要「讀資料 → 插入／修改」多步，步數放寬。
+                // 一般問答也要能「瀏覽主題 → 搜尋 → 看功能說明」再回答，本機模型不再少給；防無限迴圈靠 AssistantRuntime 的步數上限與重複呼叫檢查。
+                var maxSteps = input.Canvas != null ? (current.EffectiveProvider == "self" ? 6 : 8) : 5;
                 var run = await runtime.RunAsync(assistantModel, assistantInstructions,
                     chatMessages.Select(m => new AssistantModelMessage(m.Role, m.Text, m)).ToArray(), tools, caller,
-                    // 頁面編輯器的工作通常要「讀資料 → 插入／修改」多步，步數放寬。
-                    input.Canvas != null ? (current.EffectiveProvider == "self" ? 6 : 8) : (current.EffectiveProvider == "self" ? 3 : 5), timeout.Token, Stage);
+                    maxSteps, timeout.Token, Stage);
                 // 驗證層判定在編輯器裡「說要做卻沒做到」時，不叫使用者換說法：直接再要一次版型與文案，由後端建立卡片。
                 if (run.UnfulfilledClaim && input.Canvas != null && !run.Actions.Any(a => a.Operation == "canvas") &&
                     tools.FirstOrDefault(t => t.Definition.Name == "canvas.insert") is { } insertTool &&
@@ -313,6 +317,16 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
                         Steps = run.Steps.Append(new AssistantStep(run.Steps.Count + 1, "canvas.insert(fallback)", "", fallback.Status, fallback.Summary, 0)).ToArray() };
                 }
                 if (run.Model.Length > 0) observedModel = run.Model;
+                trace = new
+                {
+                    provider = current.EffectiveProvider, model = observedModel, maxSteps, durationMs = clock.ElapsedMilliseconds,
+                    unfinished = run.UnfulfilledClaim, verifierIssue = run.VerifierIssue, message = run.Status == 200 ? null : run.Message,
+                    steps = run.Steps.Select(step => new
+                    {
+                        index = step.Index, tool = step.Tool, title = titles.GetValueOrDefault(step.Tool.Replace("(fallback)", "")),
+                        arguments = step.ArgumentsJson, status = step.Status, summary = step.Summary, durationMs = step.DurationMs
+                    }).ToArray()
+                };
                 engineTool = CokerAssistantToolbox.Trace(run.Steps);
                 engineStatus = run.Steps.Count == 0 ? "no-tool" : run.Steps[^1].Status;
                 // 每一步工具呼叫都寫入應用程式紀錄，方便追蹤小助手在什麼對話中做了什麼。
@@ -339,7 +353,7 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
             finished = true;
             return Ok(new { websiteId = input.WebsiteId, content = result.Content,
                 conversationId = lease.ConversationId, requestId = lease.RequestId, version = savedVersion,
-                userMessage = prepared.Message, attachmentNames = prepared.Names, actions });
+                userMessage = prepared.Message, attachmentNames = prepared.Names, actions, trace });
         }
         catch (AssistantHistoryException ex) { return Failure(ex.Status, ex.Message, ex.NewConversation); }
         catch (AiInputException ex) { return Failure(400, ex.Message); }

@@ -20,6 +20,7 @@ internal sealed record SiteArticleList(string Name, IReadOnlyList<SiteArticleIte
 internal static partial class SiteArticleDetector
 {
     private const string SubPagePrefix = "sub:";
+    private const string ProductPrefix = "prod:";
     private const string Container = "//*[@id='cont']";
     private const string ArticleLinks =
         ".//a[@href][contains(concat(' ',normalize-space(@class),' '),' newsItem ') or contains(concat(' ',normalize-space(@class),' '),' prod_link ')]";
@@ -41,6 +42,9 @@ internal static partial class SiteArticleDetector
     {
         var container = document.DocumentNode.SelectSingleNode(Container);
         var key = container?.GetAttributeValue("menu_id", "").Trim();
+        // 舊系統購物商品的內頁沒有 menu_id，改看 prod_id（2026-12-18 妙管家），鍵值和 ArticleKey 一致。
+        if (string.IsNullOrEmpty(key) && container?.GetAttributeValue("prod_id", "").Trim() is { Length: > 0 } prodId)
+            key = ProductPrefix + prodId;
         if (string.IsNullOrEmpty(key) || container!.SelectSingleNode(".//*[@id='list_ctrl']") == null) return null;
         var title = Text(container.SelectSingleNode(TitleNode)) ?? PageName(document) ?? key;
         return new SiteArticleInfo(key, Truncate(title, MaxTitleLength));
@@ -71,7 +75,7 @@ internal static partial class SiteArticleDetector
                 : item;
         }
         if (items.Count == 0) return null;
-        return new SiteArticleList(Truncate(PageName(document) ?? pageUrl.PathAndQuery, MaxListNameLength), items.Values.ToList());
+        return new SiteArticleList(Truncate(ListName(document, pageUrl, host) ?? pageUrl.PathAndQuery, MaxListNameLength), items.Values.ToList());
     }
 
     // 列表上的標題，給沒有詳細頁可讀的項目（轉到外站的文章）用；沒有標題區塊時用連結的 title「連結至:第八期」。
@@ -92,6 +96,17 @@ internal static partial class SiteArticleDetector
     }
 
     // 麵包屑的上層名稱（不含首頁與本頁），例如舊站 #road「HOME > 地區類別專區 > 三民區/左營區」回傳 ["地區類別專區"]。
+    // 列表名稱：麵包屑裡連到自己的那一層（例 妙管家 洗衣精系列），沒有才用網頁標題。
+    // 舊站產品分類頁的網頁標題都是「產品介紹」，用標題會讓每個分類同名、併成同一個標籤（2026-12-18 妙管家）。
+    internal static string? ListName(HtmlDocument document, Uri pageUrl, string host)
+    {
+        var self = SiteLayoutScanner.PageKey(pageUrl);
+        var crumb = document.DocumentNode.SelectSingleNode(BreadcrumbNode)?.SelectNodes(".//a[@href]")?.Skip(1).LastOrDefault(link =>
+            Uri.TryCreate(pageUrl, HtmlEntity.DeEntitize(link.GetAttributeValue("href", "")), out var target)
+            && SiteCrawlHttp.IsAllowed(target, host) && SiteLayoutScanner.PageKey(target) == self);
+        return (crumb == null ? null : Text(crumb)) ?? PageName(document);
+    }
+
     internal static IReadOnlyList<string> ReadBreadcrumb(HtmlDocument document, Uri pageUrl, string host)
     {
         var trail = document.DocumentNode.SelectSingleNode(BreadcrumbNode)?.SelectNodes(".//a[@href]");
@@ -116,6 +131,9 @@ internal static partial class SiteArticleDetector
         var query = HttpUtility.ParseQueryString(url.Query);
         var id = query["id"]?.Trim();
         if (!string.IsNullOrEmpty(id)) return id;
+        // 商品連結同時帶 sub_id（所屬單元），要先認 prod_id，否則同單元的商品全部變成同一篇。
+        var prodId = query["prod_id"]?.Trim();
+        if (!string.IsNullOrEmpty(prodId)) return ProductPrefix + prodId;
         var subId = query["sub_id"]?.Trim();
         return string.IsNullOrEmpty(subId) ? null : SubPagePrefix + subId;
     }

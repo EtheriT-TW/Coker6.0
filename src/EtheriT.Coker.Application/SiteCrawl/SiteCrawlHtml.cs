@@ -39,6 +39,8 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         await CleanElementsAsync(node, pageUrl, result, allowIframes, checkpoint, token);
         // data-* 在清理時會全部拿掉，所以清理完才換成系統的影片元件。
         foreach (var (link, video) in videos) ReplaceWithVideoFrame(link, video);
+        // 最後一步才拿掉舊版 Bootstrap class（新版的已在 PrepareContent 補上），前面切簡述還要用舊名稱。
+        SiteLegacyBootstrap.RemoveLegacy(node);
         return await RewriteCssUrlsAsync(css, pageUrl, result, checkpoint, token);
     }
 
@@ -177,7 +179,8 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
                 child.SetAttributeValue("src", path);
             }
             foreach (var attr in child.Attributes.ToArray())
-                if (attr.Name.StartsWith("on") || attr.Name.StartsWith("data-") ||
+                // 頁籤切換要的 data-bs-toggle／data-bs-target 留著（SiteLegacyBootstrap.ConvertTabs 補的）。
+                if (attr.Name.StartsWith("on") || attr.Name.StartsWith("data-") && attr.Name is not ("data-bs-toggle" or "data-bs-target") ||
                     attr.Name is "style" or "srcset" or "background" or "poster" or "ping" ||
                     (attr.Name == "src" && child.Name is not ("img" or "iframe")))
                     child.Attributes.Remove(attr);
@@ -278,12 +281,18 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         }
     }
 
+    // 舊站購物商品頁的 QRcode（ecvip 主機的 /api/qrcode.ashx?code=舊站網址）：別的網域、內容是舊站網址，
+    // 搬到新站也沒用，直接略過不記警告（2026-12-17 妙管家每個商品一則警告）。
+    internal static bool IsQrCodeImage(Uri uri) =>
+        uri.AbsolutePath.EndsWith("/qrcode.ashx", StringComparison.OrdinalIgnoreCase);
+
     // 下載同網域圖片並綁到文章等對象（例如列表上的文章圖片），失敗只記錯誤，不中斷匯入。
     internal async Task<bool> BindImageAsync(string url, Uri pageUrl, long sid, FileBindTypeEnum type,
         SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
     {
         await checkpoint();
         var uri = new Uri(url);
+        if (IsQrCodeImage(uri)) return false;
         try
         {
             var file = await files.ImportCrawlImageFileAsync(uri, pageUrl.IdnHost, http, token);
@@ -435,6 +444,8 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         // holder.js 佔位圖（例 data-src="holder.js/160x120"）不是真的圖片，舊站沒放圖時才會出現，直接略過。
         if (uri.AbsolutePath.Contains(PlaceholderPath, StringComparison.OrdinalIgnoreCase))
             return null;
+        // 內文裡的商品 QRcode 一樣略過（圖片會被拿掉），不記警告（2026-12-17 重新匯入後這條路徑仍每個商品一則）。
+        if (IsQrCodeImage(uri)) return null;
         try
         {
             return await files.ImportCrawlImageAsync(new UriBuilder(uri) { Fragment = "" }.Uri,

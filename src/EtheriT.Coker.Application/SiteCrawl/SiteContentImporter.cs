@@ -23,7 +23,8 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
     private const string EmptyPageClass = "import-empty-page";
     private const string EmptyPageHtml =
         "<div class=\"container " + EmptyPageClass + " py-5\"><p class=\"text-center text-muted mb-0\">暫無資料</p></div>";
-    private static readonly string[] NoiseClasses = ["hide", "popularity", "loader", "img_icon_menu_row", "img_icon_menu"];
+    // ProdQRCode：舊站購物商品頁的 QRcode 按鈕，圖片在別的網域、內容是舊站網址。
+    private static readonly string[] NoiseClasses = ["hide", "popularity", "loader", "img_icon_menu_row", "img_icon_menu", "ProdQRCode"];
     private const string LoadingStateClass = "opacity";
     private const string LoadingStateSelector =
         "descendant-or-self::*[contains(concat(' ',normalize-space(@class),' '),' " + LoadingStateClass + " ')]";
@@ -78,11 +79,14 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
             layout.FooterPage.Footer, layout.FooterPage.Url);
 
         result.ContentSource = SiteLayoutResult.SourceName(menu.Title, page.Url, "頁面");
+        // 只限整頁搬的獨立首頁（沒有 #cont，內容是整個 body，舊站版頭頁尾都在裡面，例 妙管家、長青）；
+        // 有 #cont 的（例 晶夜 default1.asp）內容不含舊站版頭，照一般頁面保留新站版頭頁尾。
+        var legacyHome = result.LegacyMenuPage != null && menu.PageType == PageTypeEnum.首頁 && page.Content!.Name == "body";
         var useGallery = page.Article != null && SiteImportTemplates.HasGallery(page.Content!);
         var built = useGallery
-            ? await gallery.BuildAsync(PrepareContent(page.Content!), page.Url, websiteId, isArticle: false,
+            ? await gallery.BuildAsync(WithPageTop(PrepareContent(page.Content!), page), page.Url, websiteId, isArticle: false,
                 page.SubTitle ?? MenuPageTitle(page, menu), result, checkpoint, token)
-            : await BuildPageAsync(page, ownBanner, ownFooter, recipient, result, checkpoint, token);
+            : await BuildPageAsync(page, ownBanner, ownFooter, legacyHome, recipient, result, checkpoint, token);
         if (built == null)
         {
             // 舊站這頁空白：新站寫「暫無資料」，不留空白頁；新站已有內容時不覆蓋（衝突時交給使用者選）。
@@ -118,6 +122,8 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
             built = built with { Html = $"<div class=\"container\">{title}{built.Html}</div>", Css = WithTitleCss(title, built.Css) };
         }
         var css = ownBanner ? built.Css + "\n" + HideGlobalBanner : built.Css;
+        // 獨立首頁自己的樣式檔（例 evergrn.css）只放首頁，不進全站 CSS。
+        if (legacyHome && !string.IsNullOrWhiteSpace(result.HomePageCss)) css = result.HomePageCss + "\n" + css;
         if (!await menuContent.CanWriteAsync(websiteId, menu, write, built.Html, css, result, token, hideGlobalFooter: ownFooter)) return;
         var response = await webMenu.importConten(new MenuSaveContenDto
         {
@@ -133,38 +139,51 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
         }
 
         await menuContent.CompleteAsync(websiteId, menu, write, result);
-        if (ownFooter) await HideGlobalFooterAsync(menu.Id, websiteId, token);
+        // 獨立首頁兩個都明確設定：12-17 中間版本曾把首頁版頭頁尾都關掉，重新匯入時要改回來。
+        if (legacyHome) await SetGlobalChromeAsync(menu.Id, websiteId, footer: !ownFooter, header: true, token);
+        else if (ownFooter) await SetGlobalChromeAsync(menu.Id, websiteId, footer: false, header: null, token);
         if (built.UsedTemplate) result.ArticleTemplatesApplied++;
         result.PagesImported++;
     }
 
+    // legacyHome：整頁搬的舊系統獨立首頁（使用者 2026-12-17 最後決定）：只匯入內容，舊站版頭（#head）拿掉，
+    // 用新站版頭與主選單；內容照一般頁包 container。和全站相同的輪播、頁尾也從內容拿掉，交給新站版頭頁尾。
     private async Task<SiteGalleryContent?> BuildPageAsync(SiteLayoutScanner.LayoutPage page, bool ownBanner, bool ownFooter,
-        SiteFormRecipient recipient, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
+        bool legacyHome, SiteFormRecipient recipient, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
     {
         var wrapper = HtmlNode.CreateNode("<div></div>");
         var container = HtmlNode.CreateNode("<div class=\"container\"></div>");
         wrapper.AppendChild(container);
-        if (ownBanner && page.Banner != null)
+        var content = PrepareContent(page.Content!);
+        if (legacyHome) content.SelectSingleNode(LegacyHeader)?.Remove();
+        var keepFooter = ownFooter && page.Footer != null;
+        // 內文是整個 body（舊站首頁沒有 #cont）時，版頭輪播和頁尾本來就在內文裡：輪播就地換成新站輪播、頁尾拿出來放最後，
+        // 不再另外補一份（2026-12-17 長青、妙管家首頁出現兩個頁尾，妙管家上方新輪播、下方還留著舊輪播）。
+        var bannerPlaced = false;
+        if (page.Content!.Name == "body")
         {
-            // 頁面自己的版頭（例 superiorlink 首頁輪播和內頁不同）是腳本讀出的輪播時，轉成新站輪播，不要變成一疊圖片。
-            var banner = HtmlNode.CreateNode("<div></div>");
-            banner.AppendChild(page.Banner.CloneNode(true));
-            SiteSwiperMarkup.ConvertCarousels(banner);
-            foreach (var child in banner.ChildNodes.ToArray()) container.AppendChild(child);
+            if ((ownBanner || legacyHome) && page.Banner != null
+                && SameNode(content, SiteLayoutScanner.FindBanner(page.Content)) is { } oldBanner)
+            {
+                if (ownBanner)
+                {
+                    foreach (var child in ConvertedBanner(page.Banner)) oldBanner.ParentNode!.InsertBefore(child, oldBanner);
+                    bannerPlaced = true;
+                }
+                oldBanner.Remove();
+            }
+            if ((keepFooter || legacyHome) && SameNode(content, SiteLayoutScanner.FindFooter(page.Content)) is { } oldFooter)
+                oldFooter.Remove();
         }
-        // 舊站內頁的標題圖（#titleImg）在內文區外面，原本只有文章子頁會放（例 drhsu-biotech 聯絡我們上方的圖被略過）。
-        if (page.TitleImage != null)
-            container.AppendChild(HtmlNode.CreateNode(
-                $"<div class=\"text-center mb-3\"><img class=\"img-fluid\" src=\"{System.Web.HttpUtility.HtmlAttributeEncode(page.TitleImage.AbsoluteUri)}\" " +
-                $"alt=\"{System.Web.HttpUtility.HtmlAttributeEncode(page.SubTitle ?? page.Title ?? "")}\"></div>"));
-        if (page.MissedImages is { Count: > 0 } missed)
-            result.AddWarningAt(page.Url, $"舊站頁面有 {missed.Count} 張圖片不在內文區，沒有匯入，請人工確認：" +
-                string.Join("、", missed.Take(5).Select(x => Path.GetFileName(x.AbsolutePath))) + (missed.Count > 5 ? " 等" : ""));
+        if (ownBanner && page.Banner != null && !bannerPlaced)
+            foreach (var child in ConvertedBanner(page.Banner)) container.AppendChild(child);
+        // 舊站內頁的標題圖（#titleImg）等 #cont 外面的區塊，四種頁面共用同一個方法。
+        foreach (var node in SitePageParts.PageTop(page, null)) container.AppendChild(node);
         var title = PageTitleHtml(page.SubTitle);
         if (title != null) container.AppendChild(HtmlNode.CreateNode(title));
-        foreach (var child in PrepareContent(page.Content!).ChildNodes.ToArray()) container.AppendChild(child.CloneNode(true));
+        foreach (var child in content.ChildNodes.ToArray()) container.AppendChild(child.CloneNode(true));
         // 頁尾不用 container 包（使用者 2026-12-07 要求）。
-        if (ownFooter && page.Footer != null) wrapper.AppendChild(PrepareFooter(page.Footer));
+        if (keepFooter) wrapper.AppendChild(PrepareFooter(page.Footer!));
 
         var forms = SiteFormConverter.Extract(wrapper, recipient);
         var css = await html.CleanAsync(wrapper, page.Url, result, allowIframes: true, checkpoint, token);
@@ -181,11 +200,19 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
     private const string PageTitleClass = "import-article-title";
     private const string PageTitleSelector = ".//*[contains(concat(' ',normalize-space(@class),' '),' " + PageTitleClass + " ')]";
 
-    private static string? PageTitleHtml(string? subTitle) =>
+    // 相簿頁：#cont 外面的共用區塊放在內文最前面，跟著相簿一起清理、匯入圖片。
+    private static HtmlNode WithPageTop(HtmlNode content, SiteLayoutScanner.LayoutPage page)
+    {
+        var top = SitePageParts.PageTop(page, null);
+        for (var i = top.Count - 1; i >= 0; i--) content.PrependChild(top[i]);
+        return content;
+    }
+
+    internal static string? PageTitleHtml(string? subTitle) =>
         string.IsNullOrWhiteSpace(subTitle) ? null
             : $"<div class=\"{PageTitleClass} mb-3\"><span class=\"d-inline-block fw-bold p-2\">{System.Net.WebUtility.HtmlEncode(subTitle.Trim())}</span></div>";
 
-    private static string WithTitleCss(string? titleHtml, string css) =>
+    internal static string WithTitleCss(string? titleHtml, string css) =>
         titleHtml == null ? css : SiteBuiltInTemplates.ArticleTitleCss + "\n" + css;
 
     private static HtmlNode WithoutPageTitle(HtmlNode wrapper)
@@ -195,11 +222,35 @@ public sealed class SiteContentImporter(SiteCrawlHtml html, SiteGalleryBuilder g
         return copy;
     }
 
-    private async Task HideGlobalFooterAsync(long menuId, long websiteId, CancellationToken token)
+    // 頁面自己的版頭（例 superiorlink 首頁輪播和內頁不同）是腳本讀出的輪播時，轉成新站輪播，不要變成一疊圖片。
+    private static HtmlNode[] ConvertedBanner(HtmlNode source)
+    {
+        var banner = HtmlNode.CreateNode("<div></div>");
+        banner.AppendChild(source.CloneNode(true));
+        SiteSwiperMarkup.ConvertCarousels(banner);
+        return banner.ChildNodes.ToArray();
+    }
+
+    // 原始內文裡找到的區塊在整理過的內文中對應的那一個（用 id 對；沒有 id 就對不到，照舊另外補）。
+    private static HtmlNode? SameNode(HtmlNode prepared, HtmlNode? original)
+    {
+        var id = original?.GetAttributeValue("id", "") ?? "";
+        return id.Length == 0 || id.Contains('\'') ? null : prepared.SelectSingleNode($".//*[@id='{id}']");
+    }
+
+    // 舊系統版頭（Logo、圖片主選單、語系列、熱門連結），獨立首頁只匯內容時拿掉。
+    private const string LegacyHeader = ".//*[@id='head']";
+
+    // 新站版頭頁尾的開關；null＝不動。頁面自己的頁尾已放進內容時關新站頁尾，獨立首頁一定開新站版頭（主選單在裡面）。
+    private async Task SetGlobalChromeAsync(long menuId, long websiteId, bool? footer, bool? header, CancellationToken token)
     {
         var entity = await db.WebMenus.FirstOrDefaultAsync(x => x.Id == menuId && x.FK_WebsiteId == websiteId, token);
-        if (entity is not { VisibleFooter: true }) return;
-        entity.VisibleFooter = false;
+        if (entity == null) return;
+        var visibleFooter = footer ?? entity.VisibleFooter;
+        var visibleHeader = header ?? entity.VisibleHeader;
+        if (entity.VisibleFooter == visibleFooter && entity.VisibleHeader == visibleHeader) return;
+        entity.VisibleFooter = visibleFooter;
+        entity.VisibleHeader = visibleHeader;
         await user.SaveChanges(entity);
     }
 

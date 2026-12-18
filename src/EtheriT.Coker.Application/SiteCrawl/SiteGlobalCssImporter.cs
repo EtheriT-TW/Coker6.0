@@ -28,35 +28,63 @@ public sealed class SiteGlobalCssImporter(SiteCrawlHttp http, SiteCrawlHtml html
         "//link[@href and contains(translate(@rel,'STYLEHS','stylehs'),'stylesheet')]" +
         " | //style[not(ancestor::*[@id='cont'] or ancestor::main or ancestor::article)]";
 
+    // 獨立首頁（result.LegacyMenuPage 有值）時全站樣式改從內頁讀：獨立首頁的樣式檔只給首頁用，
+    // 例 長青 evergrn.css 的 .container{max-width:100%} 進了全站 CSS，內頁的 container 就沒有左右留白（2026-12-17）。
     internal async Task ImportAsync(Uri entry, SiteLayoutSelection layout, SiteLayoutResult result,
         Func<Task> checkpoint, CancellationToken token)
     {
+        var source = result.LegacyMenuPage ?? entry;
         try
         {
-            result.Logs.EnterPage(entry);
+            result.Logs.EnterPage(source);
             // 舊站沒有自訂樣式也要存，統一行高的規則才會寫進去。
-            var css = await CollectAsync(entry, layout, result, checkpoint, token);
-            await SaveAsync(css, token);
+            var parts = await ReadPartsAsync(source, layout, result, checkpoint, token);
+            await SaveAsync(await JoinAsync(parts, result, checkpoint, token), token);
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
         {
-            logger.LogError(ex, "Site crawl global CSS import failed for {Entry}", entry);
+            logger.LogError(ex, "Site crawl global CSS import failed for {Entry}", source);
             result.AddError("全站樣式匯入失敗，請查看匯入紀錄。", ex);
         }
     }
 
-    private async Task<string> CollectAsync(Uri entry, SiteLayoutSelection layout, SiteLayoutResult result,
+    // 獨立首頁自己才有的樣式（內頁沒有同一個樣式檔或同一段 <style>），內容匯入前先讀好，放進首頁選單自己的 CSS。
+    internal async Task<string?> CollectHomeOnlyAsync(Uri entry, SiteLayoutSelection layout, SiteLayoutResult result,
         Func<Task> checkpoint, CancellationToken token)
     {
+        if (result.LegacyMenuPage is not { } inner) return null;
+        try
+        {
+            result.Logs.EnterPage(entry);
+            var shared = (await ReadPartsAsync(inner, layout, result, checkpoint, token, countSheets: false))
+                .Select(part => part.Key).ToHashSet(StringComparer.Ordinal);
+            var own = (await ReadPartsAsync(entry, layout, result, checkpoint, token, countSheets: false))
+                .Where(part => !shared.Contains(part.Key)).ToList();
+            return own.Count == 0 ? null : sanitizer.SanitizePublicCss(await JoinAsync(own, result, checkpoint, token));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
+        {
+            logger.LogError(ex, "Site crawl home CSS import failed for {Entry}", entry);
+            result.AddError("首頁自己的樣式匯入失敗，請查看匯入紀錄。", ex);
+            return null;
+        }
+    }
+
+    // Key：樣式檔用網址、<style> 用內容本身，比對首頁和內頁是不是同一份。SheetUrl 為 null＝<style>。
+    private sealed record CssPart(string Key, string Css, Uri BaseUrl, Uri? SheetUrl);
+
+    private async Task<List<CssPart>> ReadPartsAsync(Uri page, SiteLayoutSelection layout, SiteLayoutResult result,
+        Func<Task> checkpoint, CancellationToken token, bool countSheets = true)
+    {
         await checkpoint();
-        var reply = await http.GetAsync(entry, entry.IdnHost, false, MaxStylesheetBytes, token);
+        var reply = await http.GetAsync(page, page.IdnHost, false, MaxStylesheetBytes, token);
         HtmlDocument document;
         await using (var content = reply.Content)
             document = SiteLayoutScanner.ReadDocument(content, reply.Charset);
 
         var footerStyles = (layout.FooterPage?.Footer?.SelectNodes(".//style") ?? Enumerable.Empty<HtmlNode>())
             .Select(node => node.InnerHtml.Trim()).ToHashSet(StringComparer.Ordinal);
-        var css = new StringBuilder();
+        var parts = new List<CssPart>();
         foreach (var node in document.DocumentNode.SelectNodes(GlobalStyles) ?? Enumerable.Empty<HtmlNode>())
         {
             await checkpoint();
@@ -64,16 +92,26 @@ public sealed class SiteGlobalCssImporter(SiteCrawlHttp http, SiteCrawlHtml html
             {
                 var text = node.InnerHtml.Trim();
                 if (text.Length == 0 || footerStyles.Contains(text)) continue;
-                css.AppendLine(await html.RewriteCssUrlsAsync(
-                    SiteCrawlHtml.StripLineHeights(StripBodyBackgrounds(StripHtmlComments(text))), reply.Url, result, checkpoint, token));
+                parts.Add(new CssPart("style:" + text, StripHtmlComments(text), reply.Url, null));
                 continue;
             }
             var sheet = await ReadStylesheetAsync(node, reply.Url, result, token);
             if (sheet == null) continue;
-            css.AppendLine($"/* 來源：{sheet.Value.Url.AbsolutePath} */");
+            parts.Add(new CssPart("sheet:" + SiteLayoutScanner.PageKey(sheet.Value.Url), sheet.Value.Css, sheet.Value.Url, sheet.Value.Url));
+            if (countSheets) result.StylesheetsImported++;
+        }
+        return parts;
+    }
+
+    private async Task<string> JoinAsync(IEnumerable<CssPart> parts, SiteLayoutResult result,
+        Func<Task> checkpoint, CancellationToken token)
+    {
+        var css = new StringBuilder();
+        foreach (var part in parts)
+        {
+            if (part.SheetUrl != null) css.AppendLine($"/* 來源：{part.SheetUrl.AbsolutePath} */");
             css.AppendLine(await html.RewriteCssUrlsAsync(
-                SiteCrawlHtml.StripLineHeights(StripBodyBackgrounds(sheet.Value.Css)), sheet.Value.Url, result, checkpoint, token));
-            result.StylesheetsImported++;
+                SiteCrawlHtml.StripLineHeights(StripBodyBackgrounds(part.Css)), part.BaseUrl, result, checkpoint, token));
         }
         return css.ToString();
     }

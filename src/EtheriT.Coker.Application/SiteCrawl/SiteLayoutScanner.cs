@@ -17,7 +17,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
         IReadOnlySet<string>? ContentLinks = null, IReadOnlyList<string>? Breadcrumb = null,
         IReadOnlyList<SiteMarqueeItem>? Marquee = null, IReadOnlyList<SiteMenuLink>? SectionLinks = null,
         string? SubTitle = null, IReadOnlyList<Uri>? SubCategories = null, Uri? Logo = null,
-        Uri? ExternalUrl = null, Uri? TitleImage = null, IReadOnlyList<Uri>? MissedImages = null);
+        Uri? ExternalUrl = null, Uri? TitleImage = null, HtmlNode? CenterExtras = null);
     private const string Banner = "contains(@class,'banner') or contains(@class,'swiper') or contains(@class,'carousel') or contains(@class,'slider') or contains(@class,'hero') or contains(@id,'banner')";
     private const string Footer = "//*[@role='contentinfo' or @id='footer' or contains(concat(' ',normalize-space(@class),' '),' footer ')]";
     private const string LegacyFooter = "//*[ @id='foorerContent' or contains(concat(' ',normalize-space(@class),' '),' foorerContent ') or @id='footerContent' or contains(concat(' ',normalize-space(@class),' '),' footerContent ')]";
@@ -48,6 +48,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
         var brokenByPage = new List<(string? From, string Link)>();
         var externalRedirects = new List<(Uri Url, string Message)>();
         var entryRedirects = 0;
+        var paging = new SitePaging();
         await using var renderer = new SiteCrawlRenderSession(browsers, root.IdnHost, result, logger);
         Enqueue(root, root, pending, seen, variants, result);
         while (pending.TryDequeue(out var uri))
@@ -92,7 +93,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
                 {
                     Content = contentNode,
                     TitleImage = SitePageParts.ReadTitleImage(rendered ?? page, reply.Url),
-                    MissedImages = SitePageParts.ReadMissedImages(rendered ?? page, reply.Url),
+                    CenterExtras = SitePageParts.ReadCenterExtras(rendered ?? page),
                     Title = SiteArticleDetector.PageName(rendered ?? page),
                     SubTitle = SiteArticleDetector.ReadSubTitle(rendered ?? page),
                     Breadcrumb = SiteArticleDetector.ReadBreadcrumb(rendered ?? page, reply.Url, root.IdnHost),
@@ -112,21 +113,25 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
                 // 只有 sub_id 的項目照常掃描：要掃到才知道它是子分類列表還是單一內容頁（ResolveSubPages）。
                 foreach (var item in list?.Items ?? [])
                     if (!SiteArticleDetector.IsSubPageKey(item.Key)) listedArticles.Add(PageKey(item.Url));
+                var deadEnd = paging.IsDeadEnd(rendered ?? page, canonical, list);
                 foreach (var link in (links ?? Enumerable.Empty<HtmlNode>()).Concat(renderedLinks ?? Enumerable.Empty<HtmlNode>()))
                     if (Uri.TryCreate(reply.Url, HtmlEntity.DeEntitize(link.GetAttributeValue("href", "")), out var target)
                         && SiteCrawlHttp.IsAllowed(target, root.IdnHost)
-                        && !listedArticles.Contains(PageKey(target)))
+                        && !listedArticles.Contains(PageKey(target))
+                        && !(deadEnd && SitePaging.IsPageLink(link, reply.Url, target)))
                     {
                         referrers.TryAdd(PageKey(target), canonical.PathAndQuery);
                         Enqueue(target, root, pending, seen, variants, result);
                     }
             }
             // 舊站本身的失效連結：記下是哪一頁連過去的，最後合併成一則，不逐筆報錯。
-            catch (HttpRequestException ex) when (!token.IsCancellationRequested && ex.StatusCode == HttpStatusCode.NotFound)
+            // 500 也算：舊站對不存在的大類（例 妙管家 au_id=29）回 500 而不是 404，直接開也一樣（2026-12-17 實測）。
+            catch (HttpRequestException ex) when (!token.IsCancellationRequested && IsBrokenLink(ex.StatusCode))
             {
                 var from = referrers.GetValueOrDefault(PageKey(uri));
-                brokenByPage.Add((from, uri.PathAndQuery));
-                brokenLinks.Add(from == null ? uri.PathAndQuery : $"{uri.PathAndQuery}（來自 {from}）");
+                var link = ex.StatusCode == HttpStatusCode.NotFound ? uri.PathAndQuery : $"{uri.PathAndQuery}（500）";
+                brokenByPage.Add((from, link));
+                brokenLinks.Add(from == null ? link : $"{link}（來自 {from}）");
             }
             // 轉到外站的可能是列表裡的文章，掃完才知道；是的話由文章匯入建成外部連結，不算錯誤。
             catch (SiteCrawlExternalRedirectException ex)
@@ -142,13 +147,13 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
             if (pending.Count > 0) await Task.Delay(500, token);
         }
         if (brokenLinks.Count > 0)
-            result.AddMessage($"舊站有 {brokenLinks.Count} 個連結找不到頁面（404），已略過：" +
+            result.AddMessage($"舊站有 {brokenLinks.Count} 個連結打不開（找不到頁面 404 或舊站錯誤 500），已略過：" +
                 string.Join("、", brokenLinks.Take(MaxBrokenLinksShown)) + (brokenLinks.Count > MaxBrokenLinksShown ? " 等" : "") + "。");
         // 匯入紀錄依「放這些失效連結的頁面」各記一筆；匯入結果畫面仍是上面合併的一句。
         foreach (var group in brokenByPage.GroupBy(item => item.From))
         {
             result.Logs.EnterPage(group.Key == null ? root : new Uri(root, group.Key));
-            result.Logs.Warning($"這一頁有 {group.Count()} 個連結找不到頁面（404），已略過：{string.Join("、", group.Select(item => item.Link))}。");
+            result.Logs.Warning($"這一頁有 {group.Count()} 個連結打不開（找不到頁面 404 或舊站錯誤 500），已略過：{string.Join("、", group.Select(item => item.Link))}。");
         }
         var listedKeys = pages.SelectMany(page => page.List?.Items ?? []).Select(item => item.Key).ToHashSet(StringComparer.Ordinal);
         foreach (var (url, message) in externalRedirects)
@@ -223,7 +228,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
         await AppendDownloadPagesAsync(contentNode, reply.Url, host, result, token);
         return new LayoutPage(Normalize(reply.Url), null, null, contentNode, article,
             Title: SiteArticleDetector.PageName(page), SubTitle: SiteArticleDetector.ReadSubTitle(page),
-            TitleImage: SitePageParts.ReadTitleImage(page, reply.Url));
+            TitleImage: SitePageParts.ReadTitleImage(page, reply.Url), CenterExtras: SitePageParts.ReadCenterExtras(page));
     }
 
     private void Enqueue(Uri uri, Uri root, Queue<Uri> pending, HashSet<string> seen,
@@ -251,6 +256,9 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
         seen.Add(uri.AbsoluteUri);
         pending.Enqueue(uri);
     }
+
+    private static bool IsBrokenLink(HttpStatusCode? status) =>
+        status is HttpStatusCode.NotFound or HttpStatusCode.InternalServerError;
 
     internal static Uri Normalize(Uri uri)
     {
@@ -335,17 +343,24 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
     private static LayoutPage ReadLayout(Uri url, HtmlDocument document)
     {
         var root = document.DocumentNode;
-        var header = root.SelectSingleNode("//header[not(ancestor::article or ancestor::main)]");
-        var banner = root.SelectSingleNode("//*[@id='bannerCont']") ??
-            header?.SelectSingleNode($".//*[{Banner}]") ??
-            root.SelectSingleNode($"//*[{Banner}][not(ancestor::footer or ancestor::article)]");
-        var footer = root.SelectSingleNode("//*[@id='foorerContent']")
-            ?? root.SelectSingleNode("//*[@id='foot']")
-            ?? root.SelectSingleNode("//footer[not(ancestor::article or ancestor::main)]")
-            ?? root.SelectSingleNode(Footer) ?? root.SelectSingleNode(LegacyFooter);
-        return new LayoutPage(url, ReadScriptedBanner(root) ?? Detach(banner), DetachWithSiblingStyles(footer),
+        return new LayoutPage(url, ReadScriptedBanner(root) ?? Detach(FindBanner(root)), DetachWithSiblingStyles(FindFooter(root)),
             Logo: SitePageParts.ReadLogo(document, url));
     }
+
+    // 版頭輪播與頁尾的位置（root 底下找）；內文是整個 body 時，內容匯入也用這兩個在內文裡找到同一塊。
+    internal static HtmlNode? FindBanner(HtmlNode root)
+    {
+        var header = root.SelectSingleNode(".//header[not(ancestor::article or ancestor::main)]");
+        return root.SelectSingleNode(".//*[@id='bannerCont']") ??
+            header?.SelectSingleNode($".//*[{Banner}]") ??
+            root.SelectSingleNode($".//*[{Banner}][not(ancestor::footer or ancestor::article)]");
+    }
+
+    internal static HtmlNode? FindFooter(HtmlNode root) =>
+        root.SelectSingleNode(".//*[@id='foorerContent']")
+        ?? root.SelectSingleNode(".//*[@id='foot']")
+        ?? root.SelectSingleNode(".//footer[not(ancestor::article or ancestor::main)]")
+        ?? root.SelectSingleNode("." + Footer) ?? root.SelectSingleNode("." + LegacyFooter);
 
     private const string DownloadRows = ".//*[contains(concat(' ',normalize-space(@class),' '),' myDonwload ')]";
     private const int MaxDownloadPages = 50;

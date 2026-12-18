@@ -129,9 +129,18 @@ public static partial class SiteMenuSelection
         }
     }
 
+    // 主選單沒有「首頁」時，匯入會另建首頁（內容用舊站入口頁，例 獨立首頁 amah.asp、evergrn.asp），
+    // 確認畫面最上面也固定列一列，讓使用者知道首頁用哪一頁（使用者 2026-12-17 要求）；畫面會鎖住勾選、路徑名稱固定 Home。
     internal static List<SiteMenuCandidate> Describe(IReadOnlyList<SiteMenuLink> links, Uri entry, ISet<string> listKeys,
-        IReadOnlyDictionary<string, SiteMenuRoute> routes) =>
-        DescribeLevel(links, entry.IdnHost, SiteMenuImporter.FindHomeLink(links, entry), listKeys, routes, null);
+        IReadOnlyDictionary<string, SiteMenuRoute> routes)
+    {
+        var home = SiteMenuImporter.FindHomeLink(links, entry);
+        var menus = DescribeLevel(links, entry.IdnHost, home, listKeys, routes, null);
+        if (home == null)
+            menus.Insert(0, new SiteMenuCandidate(Key(null, SiteMenuImporter.HomeTitle), SiteMenuImporter.HomeTitle,
+                entry.AbsoluteUri, External: false, IsHome: true, ListKey: null, Children: []));
+        return menus;
+    }
 
     // 同一層同名的項目匯入時只會建第一個（CreateChildrenAsync 依標題去重），畫面也只列第一個。
     private static List<SiteMenuCandidate> DescribeLevel(IReadOnlyList<SiteMenuLink> links, string host,

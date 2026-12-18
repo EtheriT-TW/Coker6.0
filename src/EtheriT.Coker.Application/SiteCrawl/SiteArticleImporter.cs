@@ -74,6 +74,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
                 return new ListPage(page, menu, Truncate(menu?.SourceTitle.Trim() ?? page.List!.Name, MaxTagLength),
                     IsProductList(page, result));
             }).ToList();
+        lists = SeparateSameNames(lists, result);
         if (lists.Count == 0)
         {
             await BindCategoryPagesAsync(categoryPages, menus, websiteId, handledMenus, result, checkpoint, token);
@@ -131,6 +132,23 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             + result.TagsCreated + result.DirectoriesCreated > 0 || result.DirectoryBindingsChanged)
             await cacheState.TouchByWebsiteIdAsync(websiteId, WebsiteCacheKeys.DirectoryContent);
         return handledMenus;
+    }
+
+    // 不同品牌底下的同名商品分類（例 妙管家、超能 都有「洗衣粉系列」）加上上層名稱，否則會共用標籤與目錄，商品混在一起。
+    private static List<ListPage> SeparateSameNames(List<ListPage> lists, SiteLayoutResult result)
+    {
+        var names = lists.Where(list => list is { IsProduct: true, Menu: not null })
+            .GroupBy(list => list.TagName, StringComparer.Ordinal)
+            .Where(group => group.Select(list => list.Menu!.Id).Distinct().Count() > 1)
+            .SelectMany(group => group)
+            .Select(list => (Key: SiteListDetector.ListKey(list.Page.Url), list.TagName,
+                Parent: result.ImportedMenus.FirstOrDefault(menu => menu.Id == list.Menu!.ParentId)?.Title))
+            .Where(item => item.Parent != null)
+            .DistinctBy(item => item.Key)
+            .ToDictionary(item => item.Key, item => Truncate($"{item.Parent} {item.TagName}", MaxTagLength), StringComparer.Ordinal);
+        // 用 ListKey 對回，同一個分類的其他分頁也跟著改名。
+        return lists.Select(list => names.TryGetValue(SiteListDetector.ListKey(list.Page.Url), out var name)
+            ? list with { TagName = name } : list).ToList();
     }
 
     // 舊站麵包屑的大類網址（例 index.asp?au_id=1）會列出該類所有頁面；這些頁面都已是選單，不必再建空目錄。
@@ -467,9 +485,8 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
     {
         var content = SiteContentImporter.PrepareContent(page.Content!);
         // 只有 sub_id 的文章才放標題圖；一般詳細頁的標題圖是整個分類共用的，放進去每篇都會重複。
-        if (page.TitleImage != null && SiteArticleDetector.IsSubPageKey(page.Article!.Key))
-            content.PrependChild(HtmlNode.CreateNode(
-                $"<div class=\"text-center mb-3\"><img class=\"img-fluid\" src=\"{HttpUtility.HtmlAttributeEncode(page.TitleImage.AbsoluteUri)}\" alt=\"{HttpUtility.HtmlAttributeEncode(page.Article.Title)}\"></div>"));
+        var top = SitePageParts.PageTop(page, page.Article!.Title, SiteArticleDetector.IsSubPageKey(page.Article.Key));
+        for (var i = top.Count - 1; i >= 0; i--) content.PrependChild(top[i]);
         result.ContentSource = SiteLayoutResult.SourceName(page.Article?.Title ?? page.Title, page.Url, "文章");
         var built = await gallery.BuildAsync(content, page.Url, websiteId, isArticle: true, page.SubTitle, result, checkpoint, token,
             photoArticleTitle: page.Article!.Title);
@@ -688,13 +705,16 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
     private async Task<(string Html, string Css)> BuildListIntroAsync(SiteLayoutScanner.LayoutPage page,
         HtmlNode? intro, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
     {
-        if (intro == null) return ("", "");
+        // 舊站列表頁 #cont 上方的標題圖（例 長青 家庭用油），和一般頁面走同一個方法。
+        var top = SitePageParts.PageTop(page, null, withSubTitle: true);
+        if (intro == null && top.Count == 0) return ("", "");
         result.ContentSource = SiteLayoutResult.SourceName(page.SubTitle ?? page.Title, page.Url, "列表頁");
         var wrapper = HtmlNode.CreateNode("<div></div>");
-        foreach (var child in intro.ChildNodes.ToArray()) wrapper.AppendChild(child.CloneNode(true));
+        foreach (var node in top) wrapper.AppendChild(node);
+        foreach (var child in intro?.ChildNodes.ToArray() ?? []) wrapper.AppendChild(child.CloneNode(true));
         var css = await html.CleanAsync(wrapper, page.Url, result, allowIframes: true, checkpoint, token);
         if (!SiteContentImporter.HasContent(wrapper)) return ("", "");
-        var cleanCss = sanitizer.SanitizePublicCss(css);
+        var cleanCss = SiteContentImporter.WithTitleCss(SiteContentImporter.PageTitleHtml(page.SubTitle), sanitizer.SanitizePublicCss(css));
         // 目錄樣板自己有 container，介紹也要包，左右才會對齊。
         return ($"<div class=\"container\">{sanitizer.SanitizePublicHtml(wrapper.InnerHtml)}</div>", cleanCss.Length == 0 ? "" : cleanCss + "\n");
     }
@@ -705,14 +725,14 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         SiteLayoutResult result, CancellationToken token)
     {
         if (kind == ArticleKind)
-            return (SiteBuiltInTemplates.ArticleDirectoryHtml, SiteBuiltInTemplates.ArticleDirectoryCss);
+            return (WithoutSvgPlaceholders(SiteBuiltInTemplates.ArticleDirectoryHtml), SiteBuiltInTemplates.ArticleDirectoryCss);
         var template = await gallery.FindTemplateAsync(websiteId, kind.PurposeCode, token);
         if (template == null)
         {
             result.AddError($"沒有勾選「{kind.PurposeName}」用途的元件，{kind.Name}列表頁改存成匯入當下的快照。");
             return null;
         }
-        var templateHtml = SiteImportTemplates.DecodeComponentHtml(template.Html);
+        var templateHtml = WithoutSvgPlaceholders(SiteImportTemplates.DecodeComponentHtml(template.Html));
         if (!HasDirectoryMarker(kind, templateHtml))
         {
             result.AddError($"「{kind.PurposeName}」元件裡找不到目錄區塊（data-import-role 目錄標記或 catalog_frame），{kind.Name}列表頁改存成快照。");
@@ -720,6 +740,13 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         }
         return (templateHtml, template.Css ?? "");
     }
+
+    // 目錄卡片樣板（.templatecontent.d-none，前台複製後填入圖片）裡 GrapesJS 的 SVG 佔位圖 src="data:image/svg+xml…"：
+    // 選單存檔會檢查內嵌圖片只收 PNG／JPEG／GIF／WebP／BMP，整頁存檔失敗（2026-12-17 妙管家「產品介紹」「常見問題類別」）。
+    // 佔位圖不會顯示，src 清空即可。
+    private static string WithoutSvgPlaceholders(string html) =>
+        System.Text.RegularExpressions.Regex.Replace(html, "src\\s*=\\s*([\"'])data:image/svg\\+xml[^\"']*\\1", "src=\"\"",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     private static bool HasDirectoryMarker(ImportKind kind, string templateHtml)
     {

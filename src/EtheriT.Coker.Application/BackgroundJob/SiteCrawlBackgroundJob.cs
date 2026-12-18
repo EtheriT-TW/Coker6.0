@@ -291,7 +291,7 @@ public sealed class SiteCrawlBackgroundJob(
     private async Task ImportMenusAsync(BackgroundTaskRecord task, string sourceUrl, string[] productLists,
         SiteMenuChoice[] menus, string[] adjustments, CancellationToken cancellationToken, Dictionary<string, string>? priorNames = null)
     {
-        var result = new SiteLayoutResult();
+        var result = new SiteLayoutResult { SourceUrl = sourceUrl };
         result.Logs.Stage = "選單";
         if (priorNames != null)
             foreach (var (key, name) in priorNames) result.QuotaRouteNames[key] = name;
@@ -393,6 +393,8 @@ public sealed class SiteCrawlBackgroundJob(
             importingContent = true;
             result.Logs.Stage = "頁面內容";
             listMenuIds.UnionWith(result.HandledMenuIds);
+            // 獨立首頁自己的樣式要在首頁內容寫入時一起存進首頁選單的 CSS。
+            result.HomePageCss = await globalCssImporter.CollectHomeOnlyAsync(entry, layout, result, Checkpoint, timeout.Token);
             await contentImporter.ImportAsync(layout, listMenuIds, result, Checkpoint, timeout.Token);
             await Checkpoint();
             result.Logs.Stage = "版頭頁尾與樣式";

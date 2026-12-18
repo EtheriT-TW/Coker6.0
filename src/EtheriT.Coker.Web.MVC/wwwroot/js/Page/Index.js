@@ -827,6 +827,8 @@
             const isDetection = result?.mode === "detect";
             current = status;
             currentMode = isDetection ? "detect" : "import";
+            // 偵測中、匯入中切換站台再回來，網址欄要填回這個任務的來源網址（已固定網址的站台不受影響）。
+            if (!lockedUrl && result?.sourceUrl && !field("Url").value.trim()) field("Url").value = result.sourceUrl;
             field("ProgressPanel").classList.toggle("d-none", !status);
             field("Progress").value = status?.progress ?? 0;
             field("Message").textContent = status?.message ?? "";

@@ -17,6 +17,8 @@ namespace EtheriT.Coker.Application.SiteCrawl;
 internal sealed class SiteLayoutResult
 {
     internal Dictionary<string, string> QuotaRouteNames { get; } = new(StringComparer.Ordinal);
+    // 匯入的來源網址；畫面在匯入中（第一次匯入還沒有固定網址時）切換站台回來，靠這個填回網址欄。
+    public string? SourceUrl { get; set; }
     public int MenusCreated { get; set; }
     public int MenusUpdated { get; set; }
     public int Unchanged { get; private set; }
@@ -97,6 +99,11 @@ internal sealed class SiteLayoutResult
     internal Dictionary<string, string> DetailRoutes { get; } = new(StringComparer.Ordinal);
     // 讀主選單時入口頁跳轉經過的網址（例 / → default1.asp），都算舊站首頁。
     internal List<Uri> EntryRedirects { get; } = [];
+    // 舊系統獨立首頁（入口不是 /tw/index.asp?au_id= 內頁）時，讀主選單用的內頁；null＝不是獨立首頁。
+    // 有值時：首頁關閉新站版頭頁尾、內容不包 container，全站 CSS 改從這頁讀（SiteMenuImporter.ReadLegacyMenuAsync）。
+    internal Uri? LegacyMenuPage { get; set; }
+    // 獨立首頁自己才有的樣式（內頁沒有的樣式檔與 <style>），放進首頁選單自己的 CSS，不進全站 CSS。
+    internal string? HomePageCss { get; set; }
 
     internal static string SourceName(string? title, Uri url, string kind) =>
         $"「{(string.IsNullOrWhiteSpace(title) ? url.PathAndQuery : title.Trim())}」{kind}";
@@ -197,7 +204,7 @@ internal sealed class SiteLayoutResult
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ReportImportStateWriteFailure();
+            ReportImportStateWriteFailure(ex);
         }
     }
 
@@ -210,15 +217,16 @@ internal sealed class SiteLayoutResult
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ReportImportStateWriteFailure();
+            ReportImportStateWriteFailure(ex);
         }
     }
 
-    private void ReportImportStateWriteFailure()
+    // 例外訊息放進技術細節，才分得出是權限不足還是檔案被佔用。
+    private void ReportImportStateWriteFailure(Exception ex)
     {
         if (importStateWriteFailed) return;
         importStateWriteFailed = true;
-        AddError("網站匯入對照未能儲存，請確認站台 Upload 目錄可寫入。");
+        AddError("網站匯入對照未能儲存，請確認站台 Upload 目錄可寫入。", ex.Message);
     }
 }
 

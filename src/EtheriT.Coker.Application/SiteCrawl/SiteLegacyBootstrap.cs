@@ -4,8 +4,11 @@ using HtmlAgilityPack;
 namespace EtheriT.Coker.Application.SiteCrawl;
 
 // 新站不搬舊站的 Bootstrap 2（使用者決定），舊 class 在新站沒有效果；匯入時補上對應的 Bootstrap 5 class（使用者 2026-12-07 要求）。
-// 只加 class 不拿掉舊的：後面切簡述（.row-fluid 當邊界）和匯入的舊站自訂樣式都還會用到舊名稱。
-// 頁籤、折疊、彈窗靠 data-* 與 JS 動作，不在這裡處理。
+// Convert 只加 class 不拿掉舊的：後面切簡述（.row-fluid 當邊界）還會用到舊名稱；
+// 舊名稱等內容清理的最後一步（SiteCrawlHtml.CleanAsync）才由 RemoveLegacy 拿掉，新站頁面不再留 span12 等舊 class
+// （使用者 2026-12-17 決定；實測拿掉後最大位移 10px，只差舊站共用樣式裡寫在舊 class 上的小間距）。
+// 頁籤一併轉成 Bootstrap 5（.fade.in → .show、data-toggle → data-bs-toggle、nav-item／nav-link），
+// 否則頁籤內容透明度 0 看不到、也切換不了（2026-12-17 妙管家 55 頁）。折疊、彈窗不處理。
 internal static partial class SiteLegacyBootstrap
 {
     private const int FullWidth = 12;
@@ -71,12 +74,52 @@ internal static partial class SiteLegacyBootstrap
     [GeneratedRegex("^offset(?<size>[1-9]|1[01])$")]
     private static partial Regex OffsetClass();
 
+    // 轉換完、內容清理最後要拿掉的舊名稱（ClassMap、VisibilityMap、ListClassMap 的鍵另外拿掉）。
+    private static readonly HashSet<string> LegacyOnly = new(StringComparer.Ordinal)
+        { "row-fluid", "thumbnails", "tabbable", "container-fluid" };
+    private static readonly HashSet<string> ToggleKinds = new(StringComparer.Ordinal) { "tab", "pill", "collapse", "dropdown" };
+
+    internal static void RemoveLegacy(HtmlNode root)
+    {
+        foreach (var element in root.DescendantsAndSelf().Where(node => node.NodeType == HtmlNodeType.Element))
+            foreach (var name in element.GetClasses().ToArray())
+                if (LegacyOnly.Contains(name) || SpanClass().IsMatch(name) || OffsetClass().IsMatch(name)
+                    || ClassMap.ContainsKey(name) || VisibilityMap.ContainsKey(name)
+                    || element.Name is "ul" or "ol" && ListClassMap.ContainsKey(name)
+                    || name == "in" && element.HasClass("fade"))
+                    element.RemoveClass(name);
+    }
+
+    private static void ConvertTabs(HtmlNode element)
+    {
+        if (element.HasClass("fade") && element.HasClass("in")) element.AddClass("show");
+        var toggle = element.GetAttributeValue("data-toggle", "");
+        if (ToggleKinds.Contains(toggle))
+        {
+            element.SetAttributeValue("data-bs-toggle", toggle);
+            if (element.GetAttributeValue("data-target", "") is { Length: > 0 } target)
+                element.SetAttributeValue("data-bs-target", target);
+        }
+        if (element.Name != "ul" || !element.HasClass("nav-tabs") && !element.HasClass("nav-pills")) return;
+        foreach (var item in element.Elements("li"))
+        {
+            item.AddClass("nav-item");
+            if (item.Element("a") is not { } link) continue;
+            link.AddClass("nav-link");
+            if (item.HasClass("active")) link.AddClass("active");
+            // 舊站頁籤連結常沒寫 data-toggle（舊站 JS 自己綁），href 指到頁籤內容 id 就補上。
+            if (link.GetAttributeValue("href", "").StartsWith('#') && link.GetAttributeValue("data-bs-toggle", "").Length == 0)
+                link.SetAttributeValue("data-bs-toggle", element.HasClass("nav-pills") ? "pill" : "tab");
+        }
+    }
+
     internal static void Convert(HtmlNode root)
     {
         var elements = root.DescendantsAndSelf().Where(node => node.NodeType == HtmlNodeType.Element).ToArray();
         foreach (var row in elements.Where(node => RowClasses.Any(node.HasClass))) ConvertRow(row);
         foreach (var column in elements.Where(node => node != root)) ConvertColumn(column);
         foreach (var element in elements) ConvertClasses(element);
+        foreach (var element in elements) ConvertTabs(element);
     }
 
     // 兩欄以上的列補上 Bootstrap 5 格線：md 以上照舊站欄寬並排，md 以下一欄一列（和舊站 bootstrap-responsive 767px 以下相同）。

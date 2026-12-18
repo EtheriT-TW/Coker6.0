@@ -120,24 +120,40 @@ internal static partial class SitePageParts
         return src.Length > 0 && Uri.TryCreate(pageUrl, src, out var url) && url.Scheme is "http" or "https" ? url : null;
     }
 
-    // 頁中區（#center）裡、內文區外的圖片：匯入只搬內文、標題圖、輪播與跑馬燈，其他區塊的圖片會被略過。
-    // 列出來寫進匯入紀錄，匯入完就看得到哪一頁漏了什麼（使用者 2026-12-14 要求，例 drhsu-biotech 聯絡我們）。
-    private const string MissedImages = "//*[@id='center']//img[not(ancestor::*[@id='cont' or @id='titleImg' or @id='bannerCont' " +
-        "or @id='road' or @id='hd_marquee' or self::noscript])]";
+    // 頁中區 #center 裡、內文區 #cont 外面的其他區塊，一律跟著頁面匯入（使用者 2026-12-18 要求「center 區塊一律匯入」）。
+    // 拿掉的只有新站自己會產生、或另外處理的：內文 #cont、標題圖與標題（PageTop 另外放）、跑馬燈、麵包屑、
+    // 列印分享列（靠舊站 JS，新站有自己的分享）、輪播、noscript／腳本、無障礙定位點。
+    private const string CenterSkipped = ".//*[@id='cont' or @id='titleImg' or @id='titleBlock' or @id='hd_marquee' or @id='road' " +
+        "or @id='socal_bar' or @id='bannerCont' or self::noscript or self::script " +
+        "or contains(concat(' ',normalize-space(@class),' '),' accesskey ')] | .//comment()";
 
-    internal static IReadOnlyList<Uri> ReadMissedImages(HtmlDocument document, Uri pageUrl)
+    internal static HtmlNode? ReadCenterExtras(HtmlDocument document)
     {
-        var images = new List<Uri>();
-        foreach (var image in document.DocumentNode.SelectNodes(MissedImages) ?? Enumerable.Empty<HtmlNode>())
-        {
-            var src = HtmlEntity.DeEntitize(SiteCrawlHtml.ImageSource(image)).Trim();
-            // 舊站的載入動畫與驗證碼圖不是內容。
-            if (src.Length == 0 || src.Contains("loading", StringComparison.OrdinalIgnoreCase)
-                || src.Contains("ValidateCode", StringComparison.OrdinalIgnoreCase)) continue;
-            if (Uri.TryCreate(pageUrl, src, out var url) && url.Scheme is "http" or "https" && !images.Contains(url))
-                images.Add(url);
-        }
-        return images;
+        var center = document.DocumentNode.SelectSingleNode("//*[@id='center']")?.CloneNode(true);
+        if (center == null) return null;
+        foreach (var node in center.SelectNodes(CenterSkipped)?.ToArray() ?? []) node.Remove();
+        return string.IsNullOrWhiteSpace(center.InnerText) && center.SelectSingleNode(".//img|.//iframe|.//video") == null
+            ? null : center;
+    }
+
+    // 頁面上方、內文區 #cont 外面的共用區塊：標題圖 #titleImg、（列表頁才放的）標題，以及 #center 裡的其他區塊。
+    // 一般頁、相簿頁、列表頁（目錄元件）、分類頁（選單目錄）、文章子頁都呼叫這裡；之後要補新區塊只改這裡，
+    // 不會再發生某一種頁面漏掉（使用者 2026-12-18 決定，起因是長青列表頁改用目錄元件後少了標題圖）。
+    // withTitleImage：一般文章詳細頁傳 false，它的標題圖是整個分類共用的，放進每篇會重複。
+    // withSubTitle：一般頁與文章自己會加標題列，只有列表頁、分類頁要這裡補。
+    internal static List<HtmlNode> PageTop(SiteLayoutScanner.LayoutPage page, string? alt,
+        bool withTitleImage = true, bool withSubTitle = false)
+    {
+        var nodes = new List<HtmlNode>();
+        if (withTitleImage && page.TitleImage != null)
+            nodes.Add(HtmlNode.CreateNode(
+                $"<div class=\"text-center mb-3\"><img class=\"img-fluid\" src=\"{HttpUtility.HtmlAttributeEncode(page.TitleImage.AbsoluteUri)}\" " +
+                $"alt=\"{HttpUtility.HtmlAttributeEncode(alt ?? page.SubTitle ?? page.Title ?? "")}\"></div>"));
+        if (withSubTitle && SiteContentImporter.PageTitleHtml(page.SubTitle) is { } title)
+            nodes.Add(HtmlNode.CreateNode(title));
+        if (page.CenterExtras != null)
+            nodes.AddRange(page.CenterExtras.ChildNodes.Select(node => node.CloneNode(true)));
+        return nodes;
     }
 
     internal static Uri? ReadLogo(HtmlDocument document, Uri pageUrl)

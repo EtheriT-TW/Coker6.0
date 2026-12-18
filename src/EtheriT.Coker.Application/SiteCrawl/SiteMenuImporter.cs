@@ -19,7 +19,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
     CokerDbContext db, LoginUserData user, IMapper mapper, ISiteCrawlBrowserFactory browsers,
     SiteCrawlMenuContent menuContent, SiteRouteNamer routeNamer, ILogger<SiteMenuImporter> logger)
 {
-    private const string HomeTitle = "首頁";
+    internal const string HomeTitle = "首頁";
     private const string HomeRouterName = "Home";
     private static readonly HashSet<string> HomeTitles = new(StringComparer.OrdinalIgnoreCase) { HomeTitle, "Home" };
     internal async Task<Uri> ImportAsync(Uri root, long websiteId, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
@@ -446,7 +446,18 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
     // 從內頁匯入時，主選單有同網址的項目就被當成首頁，從不同頁匯入首頁會不一樣）。
     // 主選單也從首頁讀，回傳的入口同時是掃描起點，首頁內容一定掃得到。
     // 根網址打不開或讀不到主選單（例 只有語系選擇的入口頁）才退回使用者輸入的網址。
+    // 例外：舊系統的獨立首頁，主選單改從內頁讀（ReadLegacyMenuAsync），入口仍是首頁。
     internal async Task<(Uri Entry, IReadOnlyList<SiteMenuLink> Links)> ReadNavigationAsync(
+        Uri root, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
+    {
+        var navigation = await ReadNavigationCoreAsync(root, result, checkpoint, token);
+        if (SiteMenuExtractor.CountUnnamed(navigation.Links) is > 0 and var unnamed)
+            result.AddError($"主選單有 {unnamed} 個項目讀不到名稱（多半是沒有文字的圖片按鈕），"
+                + $"暫時命名為「{SiteMenuExtractor.UnnamedTitle} 1」起的流水號，子選單已放在它們底下，請到網站地圖修改名稱。");
+        return navigation;
+    }
+
+    private async Task<(Uri Entry, IReadOnlyList<SiteMenuLink> Links)> ReadNavigationCoreAsync(
         Uri root, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
     {
         var siteRoot = new Uri(root, "/");
@@ -454,6 +465,11 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         try
         {
             var home = await ReadEntryAsync(siteRoot, root.IdnHost, result, checkpoint, token);
+            if (await ReadLegacyMenuAsync(home.Entry, home.InnerLink, root, result, checkpoint, token) is { Count: > 0 } legacy)
+            {
+                result.EntryRedirects.AddRange(home.Redirects);
+                return (home.Entry, legacy);
+            }
             if (home.Links.Count > 0 || isSiteRoot)
             {
                 result.EntryRedirects.AddRange(home.Redirects);
@@ -470,7 +486,43 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         return (input.Entry, input.Links);
     }
 
-    private async Task<(Uri Entry, IReadOnlyList<SiteMenuLink> Links, List<Uri> Redirects)> ReadEntryAsync(
+    // 舊系統的獨立首頁（使用者 2026-12-17 決定）：入口頁不是 /tw/index.asp?au_id=… 這種內頁（例 妙管家 / 與 amah.asp、
+    // 長青 evergrn.asp、晶夜 default1.asp），主選單一律改從內頁讀；首頁內容仍是獨立首頁本身（回傳的入口不變）。
+    // 起因：妙管家首頁主選單是純圖片沒有文字、長青首頁只有頁尾連結沒有主選單，內頁的主選單才完整。
+    // 內頁優先用使用者輸入的網址（它本身是內頁時），否則用首頁上第一個內頁連結。讀不到就回 null，照原本流程走。
+    private async Task<IReadOnlyList<SiteMenuLink>?> ReadLegacyMenuAsync(Uri entry, Uri? innerLink, Uri input,
+        SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
+    {
+        if (innerLink == null || IsLegacyContentPage(entry)) return null;
+        var inner = IsLegacyContentPage(input) ? input : innerLink;
+        try
+        {
+            var menu = await ReadEntryAsync(inner, input.IdnHost, result, checkpoint, token);
+            if (menu.Links.Count > 0) result.LegacyMenuPage = menu.Entry;
+            return menu.Links;
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested && ex is HttpRequestException or InvalidOperationException)
+        {
+            logger.LogWarning(ex, "Site crawl legacy inner page {Url} unreadable, using entry menu", inner);
+            return null;
+        }
+    }
+
+    // 舊系統的一般頁面：/{語系}/index.asp?au_id=…
+    private static bool IsLegacyContentPage(Uri url) =>
+        url.AbsolutePath.EndsWith("/index.asp", StringComparison.OrdinalIgnoreCase)
+        && !string.IsNullOrWhiteSpace(System.Web.HttpUtility.ParseQueryString(url.Query)["au_id"]);
+
+    private static Uri? FindLegacyContentLink(HtmlDocument document, Uri pageUrl, string host)
+    {
+        foreach (var anchor in document.DocumentNode.SelectNodes("//a[@href]") ?? Enumerable.Empty<HtmlNode>())
+            if (Uri.TryCreate(pageUrl, HtmlEntity.DeEntitize(anchor.GetAttributeValue("href", "")).Trim(), out var target)
+                && SiteCrawlHttp.IsAllowed(target, host) && IsLegacyContentPage(target))
+                return target;
+        return null;
+    }
+
+    private async Task<(Uri Entry, IReadOnlyList<SiteMenuLink> Links, List<Uri> Redirects, Uri? InnerLink)> ReadEntryAsync(
         Uri start, string host, SiteLayoutResult result, Func<Task> checkpoint, CancellationToken token)
     {
         var entry = start;
@@ -490,11 +542,15 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
                 result.PagesScanned = 1;
                 result.FirstPageDiagnostic = SiteLayoutScanner.DescribePage(response.Url, document, bytes,
                     document.DocumentNode.SelectNodes("//a[@href]")?.Count ?? 0);
+                var innerLink = FindLegacyContentLink(document, response.Url, host);
                 var links = SiteMenuExtractor.Extract(document, response.Url);
-                if (links.Count > 0) return (response.Url, links, redirects);
+                if (links.Count > 0)
+                    return (response.Url, SiteMenuExtractor.AttachProductMenu(links, document, response.Url), redirects, innerLink);
                 await using var renderer = new SiteCrawlRenderSession(browsers, host, result, logger);
                 var rendered = await renderer.TryRenderAsync(response.Url, false, token);
-                return (response.Url, rendered == null ? links : SiteMenuExtractor.Extract(rendered, response.Url), redirects);
+                return (response.Url, rendered == null ? links : SiteMenuExtractor.AttachProductMenu(
+                        SiteMenuExtractor.Extract(rendered, response.Url), rendered, response.Url), redirects,
+                    innerLink ?? (rendered == null ? null : FindLegacyContentLink(rendered, response.Url, host)));
             }
             redirects.Add(entry);
             entry = target;
@@ -623,7 +679,8 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
                     result[key] = new SiteMenuRoute(null, false, false, NeedsName: true);
                     unnamed.Add(new SiteRouteNameRequest(key, link.Title.Trim(), SiteMenuSelection.ParentPath(key), url?.AbsoluteUri));
                 }
-                Walk(link.Children, key, hasExisting ? found.Id : null, url == null ? null : pageKey);
+                // 沒網址的群組（例 商品分類的品牌）把上層頁面往下傳，底下和上層同一頁的分類才認得出來。
+                Walk(link.Children, key, hasExisting ? found.Id : null, url == null ? parentPage : pageKey);
             }
         }
     }
@@ -747,6 +804,12 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         var isLocal = url != null && SiteCrawlHttp.IsAllowed(url, state.Host);
         var key = isLocal ? SiteLayoutScanner.Normalize(url!).AbsoluteUri : null;
         var duplicate = key != null && state.ImportedUrls.Contains(key);
+        // 商品分類和上層是同一頁（例 妙管家 洗衣精系列＝產品介紹的網址）：仍要列在左側選單，建成連到那個選單。
+        if (duplicate && link.IsSection && link.Children.Count == 0)
+        {
+            state.LinkToMenu.Add(SiteLayoutScanner.PageKey(url!));
+            duplicate = false;
+        }
         if (duplicate && link.Children.Count == 0) return null;
         if (duplicate) url = null;
         if (!isLocal && url?.AbsoluteUri.Length > 255)
@@ -775,7 +838,11 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         else
         {
             siblings.Existing.TryGetValue(title, out existing);
-            if (existing != null && state.ReservedIds.Contains(existing.Id)) existing = null;
+            // 已對照到其他舊站頁的選單不讓出去；但隱藏頁樹的上層（麵包屑大類，例 妙管家 產品介紹 au_id=7）
+            // 本來就是這次已匯入的同名主選單，要接回它。重新匯入時它已在對照裡被保留，原本會另建一個同名選單、路徑名稱撞名（2026-12-17）。
+            if (existing != null && state.ReservedIds.Contains(existing.Id)
+                && !(state.HiddenByDefault && state.Result.ImportedMenus.Any(x => x.Id == existing.Id && !x.IsAlias)))
+                existing = null;
         }
         var moved = false;
         var isHome = ReferenceEquals(link, state.HomeLink);
@@ -835,7 +902,7 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
             dto.Target = external && sameAsMenu == null;
             if (external && existing == null) dto.RouterName = "";
         }
-        // 隱藏選單（含主選單沒有、另建的首頁）第一次建立時關閉；重新匯入時保留使用者後來的設定。
+        // 隱藏選單第一次建立時關閉；重新匯入時保留使用者後來的設定。另建的首頁在下方另外處理。
         dto.Visible = state.HiddenByDefault || isHome && state.HomeHidden ? existing?.Visible ?? false : true;
         dto.IsFromShelves = true;
         dto.ShowToMenu = true;
@@ -843,6 +910,15 @@ public sealed class SiteMenuImporter(SiteCrawlHttp http, IWebMenuApplication web
         // 已經是「不顯示於主選單」的表示之前就這樣匯入過，保留使用者後來對 Visible 的設定。
         // 左欄子頁同樣處理。
         if (link.IsCategory || link.IsSection)
+        {
+            dto.Visible = existing is { ShowToMenu: false } ? existing.Visible : true;
+            dto.ShowToMenu = false;
+        }
+        // 主選單沒有「首頁」、另建的首頁：開啟但不顯示於主選單（使用者 2026-12-17 決定，取代原本的關閉）。
+        // 前台會把關閉的頁面設成 NoIndex（WebMenuApplication.GetFrontConten），首頁關著等於不給搜尋引擎收錄。
+        // 只在第一次匯入（含沿用網站原有的首頁選單）時套用；重新匯入走 KeepExisting，不改使用者後來的設定。
+        // 原有首頁已是「不顯示於主選單」時保留它的開關。
+        if (isHome && state.HomeHidden)
         {
             dto.Visible = existing is { ShowToMenu: false } ? existing.Visible : true;
             dto.ShowToMenu = false;

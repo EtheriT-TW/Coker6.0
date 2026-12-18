@@ -24,8 +24,10 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
     private const int MaxAdjustmentLength = 5000;
     // WebMenu.RouterName 的資料庫欄位長度。
     private const int MaxRouterNameLength = 50;
-    // 偵測任務一建立就標上 mode，畫面在排隊中就知道是第 2 步（偵測）而不是第 4 步（匯入）。
-    private const string DetectTaskTag = """{"mode":"detect"}""";
+    // 任務一建立就標上 mode 和來源網址：畫面在排隊中就知道是第 2 步（偵測）還是第 5 步（匯入），
+    // 中途切換站台再回來也能把網址填回網址欄。
+    private static string TaskTag(string mode, string url) =>
+        System.Text.Json.JsonSerializer.Serialize(new { mode, sourceUrl = url });
 
     // productLists：確認畫面標成商品的列表（偵測結果的 key）；menus：舊站主選單的勾選與路徑名稱；adjustments：勾選的建議調整。
     [HttpPost]
@@ -45,7 +47,8 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
         if (adjustments.Length > MaxMenus || adjustments.Any(id => id is not { Length: > 0 and <= MaxAdjustmentLength }))
             return BadRequest(new { message = "建議調整的資料不正確，請重新偵測。" });
         return await CreateAndScheduleAsync(websiteId,
-            task => jobs.Enqueue<SiteCrawlBackgroundJob>(job => job.Run(task, url, productLists, menus, adjustments, CancellationToken.None)));
+            task => jobs.Enqueue<SiteCrawlBackgroundJob>(job => job.Run(task, url, productLists, menus, adjustments, CancellationToken.None)),
+            TaskTag("import", url));
     }
 
     private static string? ParseMenus(SiteMenuChoice[]? input, out SiteMenuChoice[] menus)
@@ -86,7 +89,7 @@ public sealed class SiteCrawlController(LoginUserData user, BackgroundTaskServic
             return StatusCode(503, new { message = "無法讀取網站匯入對照，請確認站台 Upload 目錄與權限。" });
         }
         return await CreateAndScheduleAsync(websiteId,
-            task => jobs.Enqueue<SiteCrawlBackgroundJob>(job => job.Detect(task, url, CancellationToken.None)), DetectTaskTag);
+            task => jobs.Enqueue<SiteCrawlBackgroundJob>(job => job.Detect(task, url, CancellationToken.None)), TaskTag("detect", url));
     }
 
     // 確認畫面單列「重新建議」：請 AI 依頁面標題重新取路徑名稱，避開畫面上已用的名稱與網站既有的路徑名稱。

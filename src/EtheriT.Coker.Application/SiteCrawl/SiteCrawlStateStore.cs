@@ -105,16 +105,28 @@ public sealed class SiteCrawlStateStore(IUploadPathResolver paths)
         await using (var stream = File.Create(temporary))
             await JsonSerializer.SerializeAsync(stream, state, JsonOptions);
 
-        if (File.Exists(path))
+        // 匯入中每建一筆就存一次，Windows 上防毒或索引服務剛好開著檔案時 File.Replace 會丟 IOException；
+        // 短暫等待後重試，不讓一次碰撞就整份對照沒存（2026-12-17 妙管家重新匯入）。
+        for (var attempt = 1; ; attempt++)
         {
-            // 正式檔損毀時保留仍可用的備份，避免用壞檔蓋掉最後一份有效對照。
-            File.Replace(temporary, path, recovered ? null : path + ".bak");
-        }
-        else
-        {
-            File.Move(temporary, path);
+            try
+            {
+                if (File.Exists(path))
+                    // 正式檔損毀時保留仍可用的備份，避免用壞檔蓋掉最後一份有效對照。
+                    File.Replace(temporary, path, recovered ? null : path + ".bak");
+                else
+                    File.Move(temporary, path);
+                return;
+            }
+            catch (IOException) when (attempt < MaxWriteAttempts)
+            {
+                await Task.Delay(WriteRetryDelay * attempt);
+            }
         }
     }
+
+    private const int MaxWriteAttempts = 4;
+    private static readonly TimeSpan WriteRetryDelay = TimeSpan.FromMilliseconds(200);
 }
 
 public sealed class SiteCrawlSourceMismatchException(string original, string requested) : InvalidOperationException(

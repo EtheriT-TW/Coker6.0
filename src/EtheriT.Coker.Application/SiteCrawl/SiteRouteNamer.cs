@@ -26,7 +26,8 @@ public sealed record SiteRouteNameResult(IReadOnlyDictionary<string, string> Nam
 // 帶著被退原因再請 AI 重新命名一次，仍失敗就留空，由確認畫面標紅讓使用者填；不加 -2 流水號。
 public sealed partial class SiteRouteNamer(IWebsiteAiService ai, CokerDbContext db, ILogger<SiteRouteNamer> logger)
 {
-    private const int ChunkSize = 40;
+    // 一批 40 頁曾整批回空（2026-12-17 妙管家），改 20 頁，回空時再對半拆。
+    private const int ChunkSize = 20;
     private const int Rounds = 2;
     private const int MaxTaken = 2000;
     private const int MaxOutputTokens = 4000;
@@ -66,10 +67,19 @@ public sealed partial class SiteRouteNamer(IWebsiteAiService ai, CokerDbContext 
         for (var round = 0; round < Rounds && pending.Count > 0; round++)
         {
             var failed = new List<SiteRouteNameRequest>();
-            foreach (var chunk in pending.Chunk(ChunkSize))
+            var batches = new Queue<SiteRouteNameRequest[]>(pending.Chunk(ChunkSize));
+            while (batches.TryDequeue(out var chunk))
             {
-                var (suggested, error, unavailable, quota) = await RequestAsync(chunk, used, rejected, token);
+                var (suggested, error, unavailable, quota, empty) = await RequestAsync(chunk, used, rejected, token);
                 if (unavailable) return new(names, error) { QuotaExhausted = quota };
+                // AI 整批回空內容（多半是輸出額度在思考時就用完）時拆成兩半再問，不讓整批一起失敗
+                // （2026-12-17 妙管家匯入 40 頁剛好一整批全部沒名稱）。
+                if (empty && chunk.Length > 1)
+                {
+                    batches.Enqueue(chunk[..(chunk.Length / 2)]);
+                    batches.Enqueue(chunk[(chunk.Length / 2)..]);
+                    continue;
+                }
                 lastError = error ?? lastError;
                 for (var index = 0; index < chunk.Length; index++)
                 {
@@ -110,7 +120,7 @@ public sealed partial class SiteRouteNamer(IWebsiteAiService ai, CokerDbContext 
         return await NameAsync([page], siteRoutes.Concat(taken), token);
     }
 
-    private async Task<(Dictionary<int, string> Names, string? Error, bool Unavailable, bool QuotaExhausted)> RequestAsync(
+    private async Task<(Dictionary<int, string> Names, string? Error, bool Unavailable, bool QuotaExhausted, bool Empty)> RequestAsync(
         IReadOnlyList<SiteRouteNameRequest> pages, IReadOnlySet<string> used,
         IReadOnlyDictionary<string, string> rejected, CancellationToken token)
     {
@@ -122,16 +132,18 @@ public sealed partial class SiteRouteNamer(IWebsiteAiService ai, CokerDbContext 
         };
         var response = await ai.ChatAsync(input, token);
         if (response.QuotaExhausted || response.Status is 401 or 403 or 409 or 501)
-            return ([], response.Message, true, response.QuotaExhausted);
+            return ([], response.Message, true, response.QuotaExhausted, false);
+        // 422＝AI 有回應但沒有可用文字（AiClient 的「沒有回傳完整可用的文字結果」）。
+        var empty = response.Status == 422 || response.Status == 200 && string.IsNullOrWhiteSpace(response.Content);
         if (response.Status != 200 || string.IsNullOrWhiteSpace(response.Content))
-            return ([], string.IsNullOrWhiteSpace(response.Message) ? "AI 沒有回覆。" : response.Message, false, false);
+            return ([], string.IsNullOrWhiteSpace(response.Message) ? "AI 沒有回覆。" : response.Message, false, false, empty);
         try
         {
-            return (ParseResponse(response.Content), null, false, false);
+            return (ParseResponse(response.Content), null, false, false, false);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            return ([], "AI 回覆的格式不正確。", false, false);
+            return ([], "AI 回覆的格式不正確。", false, false, false);
         }
     }
 

@@ -9,10 +9,10 @@ public static class SiteCrawlFingerprint
     // 清理規則變更時調整版本，讓已有對照的來源內容重新比對一次。
     // 2：表格高度、連結開啟方式、影片彈窗、表情圖。3：切換鈕、表情外層樣式、直排照片套相簿、照片名稱。4：標題圖、預設封面改用內文照片。5：沒套樣板的文章補標題列。
     // 6：影片改用 YTmodal_frame。7：拿掉舊站行高（統一 2rem）。
-    // 8：一般頁面放上舊站標題圖（#titleImg）、頁尾補滿版。
-    private const int RuleVersion = 8;
-    // 3：目錄前的介紹包 container。4：移除切換鈕與載入圖。5：影片改用 YTmodal_frame。6：拿掉舊站行高。
-    private const int ListRuleVersion = 6;
+    // 8：一般頁面放上舊站標題圖（#titleImg）、頁尾補滿版。9：#center 裡 #cont 外的區塊一律匯入、舊版 Bootstrap class 換新。
+    private const int RuleVersion = 9;
+    // 3：目錄前的介紹包 container。4：移除切換鈕與載入圖。5：影片改用 YTmodal_frame。6：拿掉舊站行高。7：列表頁補標題圖、標題與 #center 其他區塊。
+    private const int ListRuleVersion = 7;
 
     public static string ComputeSource(HtmlNode? content, string? title, DateTime? listDate = null,
         string? description = null, string? imageUrl = null)

@@ -857,6 +857,13 @@
       ],
       "cases": [
         {
+          "id": "ProductManagement.ProductList.animated-images-browser",
+          "title": "商品動畫圖片與尺寸版本",
+          "mode": "review",
+          "steps": "在已啟用商品功能的獨立測試站，以一般商品編輯及規格圖片上傳 GIF、動畫 WebP／AVIF。先重新產生 bundle，核對原檔送後端、三份尺寸版本、預設圖片、儲存重開、前台列表／詳細及下載；切換唯讀、撤銷編輯權與其他站台商品。",
+          "expected": "圖片仍可播放，尺寸版本與媒體關聯順序正確，不能因 Canvas 或伺服器單張縮放失去影格。有限循環與零延遲保留原動畫格式；既有商品權限與站台隔離維持。人工規格無 executor，不列入自動通過數，尚未執行。"
+        },
+        {
           "id": "ProductManagement.ProductList.browser-page",
           "title": "商品頁面與程式載入",
           "steps": "在獨立記憶體站台開啟實際商品頁面，載入已部署的 JavaScript 與樣式，收集頁面例外、Console error 與必要請求失敗。",
@@ -1394,9 +1401,31 @@
         "../EtheriT.Coker.Web.Public/Services/PageArtifactStore.cs",
         "../EtheriT.Coker.Web.Public/Controllers/PageController.cs",
         "../EtheriT.Coker.Web.Public/Program.cs",
-        "Diagnostics/BackofficeSandboxPageTimingChecks.cs"
+        "Diagnostics/BackofficeSandboxPageTimingChecks.cs",
+        "Controllers/api/FileUploadController.cs",
+        "../EtheriT.Coker.Application/FileUpload/AnimatedRasterImage.cs",
+        "../EtheriT.Coker.Application/FileUpload/FileUploadAppService.cs",
+        "../EtheriT.Coker.Application/FileUpload/ProductImageVariants.cs",
+        "../EtheriT.Coker.Application/FileUpload/ImageDownloadAppService.cs",
+        "wwwroot/js/CokerCore/FileListManager.js",
+        "Diagnostics/BackofficeSandboxAnimatedImageChecks.cs"
       ],
       "cases": [
+        {
+          "id": "Page.Index.animated-images",
+          "title": "動畫圖片上傳、圖庫縮放與下載",
+          "steps": "使用獨立 InMemory 與暫存目錄，建立含透明、局部影格、不同延遲及清除方式的 20 影格 GIF。呼叫正式一般上傳、AVIF 再上傳、圖庫及 ensure、關閉轉檔的媒體上傳與下載服務；重新解碼比較影格、時間、外觀、尺寸及 MIME。另檢查有限循環、零延遲、201 影格拒絕、損壞圖片、其他站台圖庫來源及下載路徑跳脫；靜態 AVIF 下載仍轉 JPG。",
+          "expected": "一般上傳壓縮為有效動畫 AVIF；大圖、中圖與伺服器尺寸版本保留影格、透明及時間且符合尺寸限制，舊靜態中圖會重建。有限次循環及零延遲不強制轉 AVIF，保留原動畫格式；動畫 AVIF/WebP 下載直接提供原檔。僅隔離記憶體與暫存檔，不代表 SQL、HTTP 或瀏覽器已通過。尚未執行。",
+          "mode": "isolated",
+          "executor": "sandbox/animated-images"
+        },
+        {
+          "id": "Page.Index.animated-images-browser",
+          "title": "動畫圖片實際上傳與瀏覽器播放",
+          "steps": "測試站先重新產生前端 bundle 並編譯 MVC/Public。以 bg_03_ani.gif 及有限循環、透明 GIF／動畫 WebP／動畫 AVIF，從畫布圖庫、共用媒體元件選取上傳、儲存、重開及發布；確認 Network 傳送原動畫、尺寸版本連結及下載回應。測試登入／撤權、站台隔離、失敗提示、Chrome/Edge/Firefox/Safari 的播放、透明、速度及循環；列表縮圖為靜態，正式展示不可誤用縮圖。",
+          "expected": "動畫不經 Canvas 單張化；各正式展示版本和下載均可播放，時間與循環符合來源。有限循環／零延遲或編碼無效時保留動畫，不以靜態圖替代。沒有編輯權或其他站台來源依既有規則拒絕，錯誤不可誤報成功；舊靜態檔須重傳原始 GIF。人工規格無 executor，不列自動通過數，尚未執行。",
+          "mode": "review"
+        },
         {
           "id": "Page.Index.browser-page",
           "title": "自訂頁面與程式載入",

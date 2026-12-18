@@ -222,6 +222,11 @@
     }
 
     async function compressImage(file) {
+        // Canvas compression keeps only one frame. Let the server create all
+        // variants for formats that can contain animation (including static WebP).
+        if (/^image\/(gif|webp|avif)$/i.test(file.type) || /\.(gif|webp|avif)$/i.test(file.name)) {
+            return { files: [file], link: await dataUrlOf(file), name: file.name };
+        }
         const width = await imageWidthOf(file);
         const largeOption = width < 500
             ? { quality: 0.5, width: 500, imageType: file.type }

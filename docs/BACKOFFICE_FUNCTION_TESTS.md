@@ -1,3 +1,13 @@
+## 2026-12-18 動畫 GIF／AVIF 上傳、圖庫與下載
+
+維持 Magick.NET-Q8-AnyCPU 15.1.2。新增 AnimatedRasterImage 共用多影格處理：先讀 metadata 限制最多 200 影格、總畫布像素一億、播放 120 秒，同時最多兩份解碼／編碼；Coalesce 還原局部與清除方式，統一時間基準後縮放並輸出動畫 AVIF。重新解碼核對影格、逐張時間與尺寸，編碼失敗保留動畫；有限循環及零延遲保留來源格式，避免目前 AVIF writer 改變播放語意。未縮放且 AVIF 不較小時回原始位元組；需縮放時保存多影格版本，無法保留則回報失敗，不退回超尺寸或靜態圖。
+
+FileUploadAppService 的一般轉檔、關閉轉檔的解析度限制、圖庫大／中圖及 ensure 靜態中圖修復共用此流程；圖庫縮圖仍為靜態。ProductImageVariants 增加非同步動畫尺寸版本；FileListManager 將 GIF/WebP/AVIF 原檔送後端，避免 Canvas 先丟掉影格。ImageDownloadAppService 在舊靜態快取查詢前辨識動畫 AVIF/WebP，直接下載原檔並提供正確 MIME。現有站台／路徑政策沿用，沒有 schema 變更。
+
+新增 Page.Index.animated-images → sandbox/animated-images，實作 BackofficeSandboxAnimatedImageChecks，僅用獨立 InMemory 與暫存根目錄，斷言20影格、透明／局部／清除方式、不同時間、4096／2048／1600縮放、再上傳、靜態中圖重建、三份媒體版本、有限循環／零延遲保留、過量影格與損壞拒絕、異站圖庫來源／下載跳脫拒絕、動畫下載與靜態下載回歸。新增 animated-images-browser 內部人工規格，包含前端原檔傳送、保存／發布、權限撤銷、站台隔離、瀏覽器與循環；人工規格不綁 executor、不計入自動通過數。另新增 ProductManagement.ProductList.animated-images-browser 商品／規格圖內部人工規格，依商品功能自身範圍篩選，不擴大 Page 的功能依賴。保留其他案例 ID，依目前站台適用範圍執行。
+
+尚未編譯、執行隔離案例、SQL、HTTP 或瀏覽器驗收，不宣稱通過。使用者需於 Visual Studio 編譯並重新啟動 MVC 與 Public（可能還原套件、寫入 bin/obj，耗時依環境），再執行目前站台適用的後台功能檢測。前端需在 src/EtheriT.Coker.Web.MVC 手動執行 npm run create-bundles；已確認 package.json 先檢查授權，再 yarn && gulp buildDev，可能下載套件、改動 lock／大量產物並啟動監看，可能耗時較長。此次未執行任何上述流程，未修改 generated assets／套件版本，無需 Migration。舊檔已失去的影格無法從靜態圖還原，請重新上傳原始動畫。
+
 ## 2026-12-15 誤報清單排除與重掃去重
 
 沿用 SecurityMonitoring.Index.contracts → sandbox/security-monitoring：新增正式 Query／Job／Lifecycle 的獨立 InMemory 斷言，NotApplicable 從追蹤與含已關閉兩種清單／風險計數排除但保留單一 ID 供去重；相同判定不重複事件，Unknown 不重開已排除或已修補項目，有正面受影響證據才重開同 ID，Fixed 歷史仍保留。browser 內部人工規格同步驗收兩次掃描的明細／通知、排除與修補區別。案例已實作未執行，不列通過。

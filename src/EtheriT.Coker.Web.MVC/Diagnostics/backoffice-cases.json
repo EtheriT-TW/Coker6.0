@@ -1404,26 +1404,44 @@
         "Diagnostics/BackofficeSandboxPageTimingChecks.cs",
         "Controllers/api/FileUploadController.cs",
         "../EtheriT.Coker.Application/FileUpload/AnimatedRasterImage.cs",
+        "../EtheriT.Coker.Application/FileUpload/UploadProcessingProgress.cs",
         "../EtheriT.Coker.Application/FileUpload/FileUploadAppService.cs",
         "../EtheriT.Coker.Application/FileUpload/ProductImageVariants.cs",
         "../EtheriT.Coker.Application/FileUpload/ImageDownloadAppService.cs",
         "wwwroot/js/CokerCore/FileListManager.js",
-        "Diagnostics/BackofficeSandboxAnimatedImageChecks.cs"
+        "Diagnostics/BackofficeSandboxAnimatedImageChecks.cs",
+        "wwwroot/js/CokerCore/File.js",
+        "Diagnostics/BackofficeBrowserUploadChecks.cs"
       ],
       "cases": [
         {
+          "id": "Page.Index.upload-feedback",
+          "title": "上傳進度、圖片處理提示與失敗恢復",
+          "mode": "isolated",
+          "executor": "browser/upload-feedback",
+          "steps": "在隔離瀏覽器載入正式 File.js 與 Grapes/index.js 原始碼，以固定編輯器及 XHR 替身執行正式 uploadFile callback。模擬50%傳送進度、傳送結束但伺服器尚未回覆、成功、業務拒絕、無效回應、網路失敗、同步XHR例外、資產加入失敗、部分失敗及無可計算總長；重複提交、關閉提示、重試及銷毀編輯器。 以隔離時鐘推進35秒與125秒，重送傳送完成事件，核對等待秒數、長等待說明與單一定時器；全部成功自動關閉，失敗／部分失敗保留。 處理中以同一計時器輪詢 uploadProgress（帶上傳的 progressId，前一次未回覆不重送），模擬伺服器回覆「大圖（1/3）AVIF 準備影格 12/48」，完成後再推進計時器確認停止輪詢。",
+          "expected": "傳送中顯示真實百分比；傳送結束只顯示圖片處理中，不提前成功；等待期間鎖住選檔並阻止重複請求。所有終態恢復原輸入停用狀態並發送完成事件，全部成功自動移除提示，不需客戶確認；失敗與部分失敗保留可關閉結果；例外不永久等待，銷毀清除提示。原始檔、上傳網址、驗證標頭及gallery欄位保持，無實際HTTP或客戶資料寫入，不代表網路速度、轉檔或真實GrapesJS端到端通過。需本機檢測瀏覽器與可讀原始JS；尚未執行。 等待秒數僅表示等候伺服器回覆，不代表後端仍運作或真實編碼百分比；完成與銷毀均清除計時器。 伺服器有回報時顯示目前檔案、版本、階段與「第 N / M 張」影格並以影格數更新進度條；此數字只代表伺服器已處理的影格，不代表完成，仍以上傳回應為準。"
+        },
+        {
+          "id": "Page.Index.upload-feedback-browser",
+          "title": "大檔案上傳等待與錯誤提示",
+          "mode": "review",
+          "steps": "在隔離測試站更新bundle後，從畫布選圖／圖庫拖入單張及多張大型GIF（既有10MB限制內），以瀏覽器限速觀察傳送百分比及伺服器處理等待。傳送期間再次拖放／選檔，關閉並重開視窗；分別確認成功、部分失敗、格式拒絕、401/403、斷網、重試及編輯器關閉；再以圖片編輯儲存上傳確認按鈕恢復。",
+          "expected": "畫面可見傳送與圖片處理狀態，無可計算總長時不虛構百分比。100%傳送不代表轉檔完成，伺服器回覆後才完成；重複操作不送出第二份上傳，失敗可重試且原本停用的控制仍停用，提示可關閉，編輯器關閉不留提示。壓縮、影格、尺寸及既有驗證限制不變。人工規格無executor，不列自動通過數，尚未執行。 全部成功自動移除上傳提示；不得另關閉正在操作的輪播／圖片編輯視窗。僅失敗或部分失敗保留結果。處理中每秒更新等待時間，30秒／120秒顯示長等待說明，不宣稱後端心跳或虛構百分比。 上傳動畫 GIF 時，處理中應依序看到「讀取動畫影格」「縮放影格」「AVIF 準備影格 第 N / M 張」「AVIF 整體編碼中」（不分張數，大圖可達數分鐘）「檢查壓縮結果」，圖庫上傳另標示大圖／中圖／縮圖；多台負載平衡或查無進度時退回只顯示等待秒數。"
+        },
+        {
           "id": "Page.Index.animated-images",
           "title": "動畫圖片上傳、圖庫縮放與下載",
-          "steps": "使用獨立 InMemory 與暫存目錄，建立含透明、局部影格、不同延遲及清除方式的 20 影格 GIF。呼叫正式一般上傳、AVIF 再上傳、圖庫及 ensure、關閉轉檔的媒體上傳與下載服務；重新解碼比較影格、時間、外觀、尺寸及 MIME。另檢查有限循環、零延遲、201 影格拒絕、損壞圖片、其他站台圖庫來源及下載路徑跳脫；靜態 AVIF 下載仍轉 JPG。",
-          "expected": "一般上傳壓縮為有效動畫 AVIF；大圖、中圖與伺服器尺寸版本保留影格、透明及時間且符合尺寸限制，舊靜態中圖會重建。有限次循環及零延遲不強制轉 AVIF，保留原動畫格式；動畫 AVIF/WebP 下載直接提供原檔。僅隔離記憶體與暫存檔，不代表 SQL、HTTP 或瀏覽器已通過。尚未執行。",
+          "steps": "使用獨立 InMemory 與暫存目錄，建立含透明、局部影格、不同延遲及清除方式的 20 影格 GIF。呼叫正式一般上傳、動畫 WebP 再上傳、AVIF 來源上傳、圖庫及 ensure、關閉轉檔的媒體上傳與下載服務；重新解碼比較影格、時間、外觀、尺寸及 MIME。另檢查有限循環、零延遲、201 影格拒絕、損壞圖片、其他站台圖庫來源及下載路徑跳脫；靜態 AVIF 下載仍轉 JPG。 補直接以4200px動畫 AVIF上傳，核對4096／2048／1600／640尺寸版本；模擬尺寸合規但無動畫的中圖與縮圖，確認 ensure 重建。共用 size=2/3 圖片查詢不得將相簿衍生縮圖依容量誤選為展示版本。",
+          "expected": "一般上傳壓縮為有效動畫 WebP（2026-12-18 由 AVIF 改為 WebP：AVIF 整段集中最後編碼，bg_03_ani.gif 需約 104 秒，WebP 約 3 秒且較小）；大圖、中圖、相簿列表縮圖與伺服器尺寸版本保留影格、透明及時間且符合尺寸限制，舊靜態中圖與縮圖會重建。有限次循環及零延遲不強制轉 WebP，保留原動畫格式；動畫 AVIF/WebP 下載直接提供原檔。僅隔離記憶體與暫存檔，不代表 SQL、HTTP 或瀏覽器已通過。尚未執行。",
           "mode": "isolated",
           "executor": "sandbox/animated-images"
         },
         {
           "id": "Page.Index.animated-images-browser",
           "title": "動畫圖片實際上傳與瀏覽器播放",
-          "steps": "測試站先重新產生前端 bundle 並編譯 MVC/Public。以 bg_03_ani.gif 及有限循環、透明 GIF／動畫 WebP／動畫 AVIF，從畫布圖庫、共用媒體元件選取上傳、儲存、重開及發布；確認 Network 傳送原動畫、尺寸版本連結及下載回應。測試登入／撤權、站台隔離、失敗提示、Chrome/Edge/Firefox/Safari 的播放、透明、速度及循環；列表縮圖為靜態，正式展示不可誤用縮圖。",
-          "expected": "動畫不經 Canvas 單張化；各正式展示版本和下載均可播放，時間與循環符合來源。有限循環／零延遲或編碼無效時保留動畫，不以靜態圖替代。沒有編輯權或其他站台來源依既有規則拒絕，錯誤不可誤報成功；舊靜態檔須重傳原始 GIF。人工規格無 executor，不列自動通過數，尚未執行。",
+          "steps": "測試站先重新產生前端 bundle 並編譯 MVC/Public。以 bg_03_ani.gif 及有限循環、透明 GIF／動畫 WebP／動畫 AVIF，從畫布圖庫、共用媒體元件選取上傳、儲存、重開及發布；確認 Network 傳送原動畫、尺寸版本連結及下載回應。測試登入／撤權、站台隔離、失敗提示、Chrome/Edge/Firefox/Safari 的播放、透明、速度及循環；相簿列表縮圖、大圖及手機中圖均需保留動畫。",
+          "expected": "動畫不經 Canvas 單張化；相簿列表縮圖也應播放，管理檔案清單的預覽縮圖可為靜態且不得覆寫原檔。圖片裁切／濾鏡編輯器仍使用單張 Canvas 輸出，不包含在動畫保存保證，需人工確認操作後是否靜態化；各正式展示版本和下載均可播放，時間與循環符合來源。有限循環／零延遲或編碼無效時保留動畫，不以靜態圖替代。沒有編輯權或其他站台來源依既有規則拒絕，錯誤不可誤報成功；舊靜態檔須重傳原始 GIF。人工規格無 executor，不列自動通過數，尚未執行。",
           "mode": "review"
         },
         {

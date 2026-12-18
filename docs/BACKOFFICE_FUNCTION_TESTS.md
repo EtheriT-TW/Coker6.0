@@ -1,8 +1,38 @@
+## 2026-12-18 處理等待時間與成功自動關閉
+
+圖庫目前依序進行大圖／中圖／640px動畫縮圖的編碼及解碼驗證，HTTP上傳傳送完成不代表轉檔完成；未量測實際伺服器耗時，不能宣稱卡在特定編碼階段。本輪維持壓縮參數、影格與尺寸，僅在File.js補每秒等待秒數，30秒說明動畫逐影格處理、120秒明確顯示仍等待伺服器回覆且尚未確認完成；這是前端等候計時，不是伺服器心跳或處理百分比。重複傳送完成事件不重設時鐘，終態及銷毀清除定時器。
+
+依使用者指示，全部成功直接移除提示，不增加確認操作，也不關閉輪播／圖片編輯視窗；僅失敗或部分失敗保留可關閉結果。沿用Page.Index.upload-feedback → browser/upload-feedback，隔離時鐘新增35／125秒、單一定時器、重複事件、成功自動移除與清理斷言；原ID與scope保留。人工規格同步更新。
+
+只做JS語法、JSON／ID與diff靜態檢查；未build、test、restore、實際上傳、瀏覽器或bundle，亦未量測轉檔時間。需手動編譯MVC納入檢測（可能還原相依並寫bin/obj，耗時依環境），並於src/EtheriT.Coker.Web.MVC執行npm run create-bundles；已確認授權檢查後執行yarn && gulp buildDev，可能下載相依、改lock與大量產物、啟動監看且耗時較長。無套件、schema或Migration變更。
+
+## 2026-12-18 GrapesJS 上傳進度與處理提示
+
+維持目前GIF／AVIF壓縮、尺寸、影格及既有10MB驗證邏輯。CokerCore/File.Upload新增選用XHR傳送事件callback，既有呼叫不帶callback時保持原設定；CreateUploadFeedback提供百分比、不定進度、圖片處理等待、成功／部分失敗／失敗結果及關閉。Grapes/index.js每個編輯器維護單一上傳狀態，傳送完成不當作伺服器成功；暫停選檔及拖放、阻止重複請求，所有終態先釋放控制再通知既有資產／圖片編輯器完成事件，資產或XHR同步例外也恢復；編輯器銷毀清除面板與鎖定。
+
+新增Page.Index.upload-feedback → browser/upload-feedback，BackofficeBrowserUploadChecks以無網路瀏覽器載入正式兩份JS，使用固定編輯器與XHR替身執行正式上傳callback，斷言50%、傳送後等待、重複提交、成功／拒絕／無效回應／網路與同步失敗／資產例外／部分成功／無總長、原控制狀態恢復、原始檔與header不變、關閉及銷毀。此為JS整合與DOM隔離，不宣稱實際GrapesJS、HTTP、轉檔或資料庫端到端通過；未啟動或執行。新增upload-feedback-browser內部人工規格，涵蓋大GIF／多檔、限速、關閉視窗、401/403與圖片編輯器儲存；未綁executor、不計自動通過數。沿用Page本站功能篩選，保留其他ID。
+
+僅做來源、JS語法、JSON／ID／executor與diff靜態檢查，未build、test、restore、bundle、資料庫或實際上傳。需手動編譯MVC以納入檢測程式（可能還原相依及寫bin/obj，耗時依環境），並在src/EtheriT.Coker.Web.MVC執行npm run create-bundles。已確認package.json的授權檢查後接yarn && gulp buildDev，可能下載相依、修改lock、產生大量資產與啟動監看，可能耗時較長。此輪不修改generated assets、套件或資料庫，無Migration；壓縮邏輯沒有變更。
+
+## 2026-12-18 動畫檢測編譯引用修正
+
+BackofficeSandboxAnimatedImageChecks 原引用檔案所在資料夾名稱對應的 namespace，但 FileBindTypeEnum 實際宣告於 EtheriT.Coker.Application.Dto，導致 CS0103。改為引用實際命名空間，保留 Page.Index.animated-images 與 sandbox/animated-images 及全部斷言，不修改業務流程或新增通過數。已靜態核對宣告、引用與 diff；未編譯或執行檢測。請在 Visual Studio 重新編譯 MVC，再執行原動畫圖片檢測；編譯可能還原套件並寫入 bin/obj，耗時依環境。本修正不需重新 bundle 或 Migration。
+
+## 2026-12-18 動畫 AVIF 全流程複查與相簿列表補漏
+
+確認相簿 imageListPlugin 使用 thumbnailSrc 作為正式列表 img 的 src/data-src，因此原靜態640px縮圖會讓前台列表無動畫。FileUploadAppService 改為動畫來源的大圖／中圖／640px縮圖全部使用多影格流程，ensure 同時檢查縮圖與中圖的影格／時間／循環並重建舊靜態版本。一般圖片查詢僅讀壓縮圖片關聯，避免相簿管理衍生圖混入以檔案容量排序的展示候選。補齊後端及 Grapes 上傳 AVIF MIME／副檔名對應。
+
+沿用 Page.Index.animated-images → sandbox/animated-images，新增實際4200px動畫AVIF上傳、4096縮放、相簿2048／1600／640三版本、合規尺寸靜態中圖／縮圖重建與size=2/3展示查詢隔離斷言。保留原案例ID與scope，不列為已通過。人工規格補前台列表、桌面燈箱／手機中圖、圖庫挑選為一般圖片與管理縮圖界線。
+
+前台靜態檔服務直接回傳AVIF並已有image/avif對應；ContentImageLoadingHtml只調整HTML載入屬性，Swiper燈箱優先大／中圖，不另轉碼。檔案管理ThumbnailGeneratorService仍產生獨立靜態PNG供管理預覽，不覆寫原圖。另確認TUI裁切／濾鏡編輯器會以toDataURL輸出單張圖片；此為明確的影像編輯操作，仍可能使動畫靜態化，本輪未改造為多影格編輯器，人工規格明列限制。SaveCanvasImageAsync的單張讀取僅辨識格式，實際將原buffer送入已保留動畫的SaveFile，不會在辨識時覆寫影格。
+
+僅靜態閱讀、JSON／唯一ID與diff、JavaScript語法檢查；未編譯、執行案例、SQL、HTTP、瀏覽器或bundle。使用者請編譯MVC/Public後執行隔離檢測，並在src/EtheriT.Coker.Web.MVC手動執行npm run create-bundles以套用Grapes/index.js的MIME對應。此流程先檢查授權，接著yarn && gulp buildDev，可能下載套件、修改lock與大量產物、啟動監看且耗時較長。編譯可能還原套件並寫bin/obj；沒有套件升級或Migration。既有內容需在圖庫重新處理後保存發布，原檔本身已靜態化時須重傳原動畫。
+
 ## 2026-12-18 動畫 GIF／AVIF 上傳、圖庫與下載
 
 維持 Magick.NET-Q8-AnyCPU 15.1.2。新增 AnimatedRasterImage 共用多影格處理：先讀 metadata 限制最多 200 影格、總畫布像素一億、播放 120 秒，同時最多兩份解碼／編碼；Coalesce 還原局部與清除方式，統一時間基準後縮放並輸出動畫 AVIF。重新解碼核對影格、逐張時間與尺寸，編碼失敗保留動畫；有限循環及零延遲保留來源格式，避免目前 AVIF writer 改變播放語意。未縮放且 AVIF 不較小時回原始位元組；需縮放時保存多影格版本，無法保留則回報失敗，不退回超尺寸或靜態圖。
 
-FileUploadAppService 的一般轉檔、關閉轉檔的解析度限制、圖庫大／中圖及 ensure 靜態中圖修復共用此流程；圖庫縮圖仍為靜態。ProductImageVariants 增加非同步動畫尺寸版本；FileListManager 將 GIF/WebP/AVIF 原檔送後端，避免 Canvas 先丟掉影格。ImageDownloadAppService 在舊靜態快取查詢前辨識動畫 AVIF/WebP，直接下載原檔並提供正確 MIME。現有站台／路徑政策沿用，沒有 schema 變更。
+FileUploadAppService 的一般轉檔、關閉轉檔的解析度限制、圖庫大／中圖及 ensure 靜態中圖修復共用此流程；圖庫縮圖依下方全流程複查修正為保留動畫。ProductImageVariants 增加非同步動畫尺寸版本；FileListManager 將 GIF/WebP/AVIF 原檔送後端，避免 Canvas 先丟掉影格。ImageDownloadAppService 在舊靜態快取查詢前辨識動畫 AVIF/WebP，直接下載原檔並提供正確 MIME。現有站台／路徑政策沿用，沒有 schema 變更。
 
 新增 Page.Index.animated-images → sandbox/animated-images，實作 BackofficeSandboxAnimatedImageChecks，僅用獨立 InMemory 與暫存根目錄，斷言20影格、透明／局部／清除方式、不同時間、4096／2048／1600縮放、再上傳、靜態中圖重建、三份媒體版本、有限循環／零延遲保留、過量影格與損壞拒絕、異站圖庫來源／下載跳脫拒絕、動畫下載與靜態下載回歸。新增 animated-images-browser 內部人工規格，包含前端原檔傳送、保存／發布、權限撤銷、站台隔離、瀏覽器與循環；人工規格不綁 executor、不計入自動通過數。另新增 ProductManagement.ProductList.animated-images-browser 商品／規格圖內部人工規格，依商品功能自身範圍篩選，不擴大 Page 的功能依賴。保留其他案例 ID，依目前站台適用範圍執行。
 

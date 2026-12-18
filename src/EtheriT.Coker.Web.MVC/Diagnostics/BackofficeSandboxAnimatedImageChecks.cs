@@ -1,7 +1,7 @@
 using EtheriT.Coker.Application;
 using EtheriT.Coker.Application.Configuration;
 using EtheriT.Coker.Application.Shared;
-using EtheriT.Coker.Application.Shared.Dto.enumType;
+using EtheriT.Coker.Application.Dto;
 using ImageMagick;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,23 +29,32 @@ public static partial class BackofficeSandboxChecks
         Require(uploaded.Success && uploaded.Files.Count == 1, "Animated upload failed.");
         var stored = await box.Db.FileUploads.AsNoTracking().SingleAsync(f => f.Id == uploaded.Files[0].Id);
         var physical = paths.GetPhysicalPathFromDownloadFileName("diagnostics", stored.DownloadFileName!);
-        Require(stored.ContentType == "image/avif" && physical.EndsWith(".avif"), "GIF was not encoded as animated AVIF.");
+        Require(stored.ContentType == "image/webp" && physical.EndsWith(".webp"), "GIF was not encoded as animated WebP.");
         AssertAnimation(physical, source, 4096);
 
-        // Re-uploading an animated AVIF must not enter the existing single-frame AVIF shortcut.
-        await using (var avif = File.OpenRead(physical))
+        // Re-uploading the produced animated WebP must keep every frame.
+        await using (var webpAgain = File.OpenRead(physical))
         {
             var again = await service.uploadTempFiles(new List<IFormFile>
             {
-                new FormFile(avif, 0, avif.Length, "files", "again.avif")
-                { Headers = new HeaderDictionary(), ContentType = "image/avif" }
+                new FormFile(webpAgain, 0, webpAgain.Length, "files", "again.webp")
+                { Headers = new HeaderDictionary(), ContentType = "image/webp" }
             });
-            Require(again.Success && again.Files.Count == 1, "Animated AVIF re-upload failed.");
+            Require(again.Success && again.Files.Count == 1, "Animated WebP re-upload failed.");
             AssertAnimation(paths.GetPhysicalPathFromDownloadFileName("diagnostics", again.Files[0].Path!), source, 4096);
         }
 
-        stream.Position = 0;
-        var gallery = await service.uploadGalleryFiles(new List<IFormFile> { form });
+        // Use an actual oversized AVIF source for gallery and non-converting media paths.
+        using var avifInput = new MemoryStream();
+        await source.WriteAsync(avifInput, MagickFormat.Avif);
+        avifInput.Position = 0;
+        var avifForm = new FormFile(avifInput, 0, avifInput.Length, "files", "oversized.avif")
+        { Headers = new HeaderDictionary(), ContentType = "image/avif" };
+        var avifUpload = await service.uploadTempFiles(new List<IFormFile> { avifForm });
+        Require(avifUpload.Success, "Oversized animated AVIF upload failed.");
+        AssertAnimation(paths.GetPhysicalPathFromDownloadFileName("diagnostics", avifUpload.Files.Single().Path!), source, 4096);
+        avifInput.Position = 0;
+        var gallery = await service.uploadGalleryFiles(new List<IFormFile> { avifForm });
         Require(gallery.Success && gallery.Files.Count == 1, "Animated gallery upload failed.");
         var item = gallery.Files[0];
         Require(!string.IsNullOrEmpty(item.MediumPath), "Gallery medium variant missing.");
@@ -53,20 +62,41 @@ public static partial class BackofficeSandboxChecks
         var mediumPath = paths.GetPhysicalPathFromDownloadFileName("diagnostics", item.MediumPath!);
         AssertAnimation(largePath, source, 2048);
         AssertAnimation(mediumPath, source, 1600);
-        using (var thumb = new MagickImage(paths.GetPhysicalPathFromDownloadFileName("diagnostics", item.ThumbnailPath!)))
-            Require(thumb.Width <= 640, "Gallery thumbnail exceeds its size limit.");
+        var thumbnailPath = paths.GetPhysicalPathFromDownloadFileName("diagnostics", item.ThumbnailPath!);
+        AssertAnimation(thumbnailPath, source, 640);
+        foreach (var size in new[] { 2, 3 })
+        {
+            var links = await service.getImgFilesById(new List<long> { item.Id!.Value }, size);
+            Require(links.Single().EndsWith(Path.GetFileName(largePath), StringComparison.Ordinal),
+                "Generic display lookup selected a gallery thumbnail by byte size.");
+        }
         var ensured = await service.ensureGalleryImages(new[] { item.Path! });
         Require(ensured.Success && ensured.Files.Single().Id == item.Id, "Compliant animated gallery was recreated.");
         // Simulate an old static medium: ensure must regenerate the display animation.
-        using (var still = source[0].Clone()) await still.WriteAsync(mediumPath, MagickFormat.Avif);
+        using (var still = source[0].Clone())
+        {
+            still.Resize(1600, 0);
+            await still.WriteAsync(mediumPath, MagickFormat.Avif);
+        }
         var repaired = await service.ensureGalleryImages(new[] { item.Path! });
         Require(repaired.Success && repaired.Files.Single().Id != item.Id, "Static gallery medium was accepted for animated content.");
         AssertAnimation(paths.GetPhysicalPathFromDownloadFileName("diagnostics", repaired.Files.Single().MediumPath!), source, 1600);
+        var repairedItem = repaired.Files.Single();
+        var repairedThumbnail = paths.GetPhysicalPathFromDownloadFileName("diagnostics", repairedItem.ThumbnailPath!);
+        using (var still = source[0].Clone())
+        {
+            still.Resize(640, 0);
+            await still.WriteAsync(repairedThumbnail, MagickFormat.Avif);
+        }
+        var repairedList = await service.ensureGalleryImages(new[] { repairedItem.Path! });
+        Require(repairedList.Success && repairedList.Files.Single().Id != repairedItem.Id,
+            "A correctly sized static thumbnail was accepted for animated gallery content.");
+        AssertAnimation(paths.GetPhysicalPathFromDownloadFileName("diagnostics", repairedList.Files.Single().ThumbnailPath!), source, 640);
         Require(!(await service.ensureGalleryImages(new[] { "/upload/other-site/htmlConten/foreign.gif" })).Success,
             "Foreign gallery source was accepted.");
 
-        stream.Position = 0;
-        var unconverted = await service.uploadMediaFiles(new List<IFormFile> { form },
+        avifInput.Position = 0;
+        var unconverted = await service.uploadMediaFiles(new List<IFormFile> { avifForm },
             (int)FileBindTypeEnum.網站Logo, 999000001, 0, "Website", false);
         Require(unconverted.Success && unconverted.Files.Count == 3, "Server image variants missing.");
         for (var i = 0; i < unconverted.Files.Count; i++)
@@ -79,10 +109,10 @@ public static partial class BackofficeSandboxChecks
         {
             var output = await animation.EncodeAsync(4096, true);
             Require(output.Extension == ".gif" && output.Bytes.SequenceEqual(tinyBytes),
-                "A larger AVIF must retain the original GIF bytes.");
+                "A larger WebP must retain the original GIF bytes.");
         }
 
-        // A finite repeat count and zero-delay GIF cannot be safely mapped by this AVIF writer.
+        // Finite repeat counts and zero-delay GIFs keep their original format (conservative rule kept from the AVIF era).
         foreach (var finite in new[] { true, false })
         {
             var original = AnimationFixture(16, 2, finite ? 3u : 0u, !finite);
@@ -123,8 +153,8 @@ public static partial class BackofficeSandboxChecks
         { ["WebConfig:SiteId"] = "999000001" }).Build();
         var download = new ImageDownloadAppService(box.Db, paths, config, NullLogger<ImageDownloadAppService>.Instance);
         var result = await download.PrepareAsync(uploaded.Files[0].Path, CancellationToken.None);
-        Require(result.Success && result.PhysicalPath == physical && result.ContentType == "image/avif"
-            && result.FileName.EndsWith(".avif"), "Downloading an animation used a static conversion.");
+        Require(result.Success && result.PhysicalPath == physical && result.ContentType == "image/webp"
+            && result.FileName.EndsWith(".webp"), "Downloading an animation used a static conversion.");
         using (var webp = new MemoryStream())
         {
             await source.WriteAsync(webp, MagickFormat.WebP);

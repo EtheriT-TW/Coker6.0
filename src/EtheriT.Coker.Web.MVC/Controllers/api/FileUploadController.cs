@@ -39,7 +39,39 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
         }
         [HttpPost]
         //[ValidateAntiForgeryToken]
-        public async Task<ResponseMessageDto> uploadFiles(IList<IFormFile> files, [FromForm] string? areakey, [FromForm] string? filename, [FromForm] int type, [FromForm] long? id, [FromForm] long? sid, [FromForm] int serno, [FromForm] bool isVisible, [FromForm] bool convert = true, [FromForm] bool isEncryption = false, [FromForm] bool gallery = false)
+        public async Task<ResponseMessageDto> uploadFiles(IList<IFormFile> files, [FromForm] string? areakey, [FromForm] string? filename, [FromForm] int type, [FromForm] long? id, [FromForm] long? sid, [FromForm] int serno, [FromForm] bool isVisible, [FromForm] bool convert = true, [FromForm] bool isEncryption = false, [FromForm] bool gallery = false, [FromForm] string? progressId = null)
+        {
+            // 前端帶 progressId 時，動畫圖片逐格處理的進度可由 uploadProgress 輪詢。
+            using var progress = UploadProcessingProgress.IsValidId(progressId)
+                ? UploadProcessingProgress.Begin(await loginUserData.GetUserId(), progressId)
+                : null;
+            return await uploadFilesCore(files, areakey, filename, type, id, sid, serno, isVisible, convert, isEncryption, gallery);
+        }
+
+        /// <summary>查詢上傳後伺服器處理進度（例如 GIF 第幾張影格）。查無資料時 found=false。</summary>
+        [HttpGet]
+        public async Task<IActionResult> uploadProgress(string? id)
+        {
+            var snapshot = UploadProcessingProgress.Find(await loginUserData.GetUserId(), id);
+            Response.Headers.CacheControl = "no-store";
+            return snapshot == null
+                ? Json(new { found = false })
+                : Json(new
+                {
+                    found = true,
+                    fileIndex = snapshot.FileIndex,
+                    fileCount = snapshot.FileCount,
+                    fileName = snapshot.FileName,
+                    step = snapshot.Step,
+                    stage = snapshot.Stage,
+                    current = snapshot.Current,
+                    total = snapshot.Total,
+                    finished = snapshot.Finished,
+                    secondsSinceUpdate = snapshot.SecondsSinceUpdate
+                });
+        }
+
+        private async Task<ResponseMessageDto> uploadFilesCore(IList<IFormFile> files, string? areakey, string? filename, int type, long? id, long? sid, int serno, bool isVisible, bool convert, bool isEncryption, bool gallery)
         {
             if (gallery)
                 return await fileUploadAppService.uploadGalleryFiles(files);

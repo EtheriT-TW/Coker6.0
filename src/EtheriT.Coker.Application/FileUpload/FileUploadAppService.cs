@@ -101,8 +101,10 @@ namespace EtheriT.Coker.Application
                 ErrorFiles = new List<string>()
             };
 
-            foreach (var file in files)
+            for (var fileIndex = 0; fileIndex < files.Count; fileIndex++)
             {
+                var file = files[fileIndex];
+                UploadProcessingProgress.Current?.BeginFile(fileIndex, files.Count, file.FileName);
                 try
                 {
                     if (!IsAllowedFileType(file.ContentType))
@@ -189,7 +191,8 @@ namespace EtheriT.Coker.Application
                     {
                         using var thumbnailInspection = new MagickImage(thumbnailPhysicalPath);
                         thumbnailIsCompliant = thumbnailInspection.Width <= GalleryThumbnailMaxEdge
-                            && thumbnailInspection.Height <= GalleryThumbnailMaxEdge;
+                            && thumbnailInspection.Height <= GalleryThumbnailMaxEdge
+                            && (!sourceIsAnimated || AnimatedRasterImage.HasMatchingAnimation(physicalPath, thumbnailPhysicalPath));
                     }
                     var mediumPhysicalPath = medium == null
                         ? null
@@ -1002,7 +1005,7 @@ namespace EtheriT.Coker.Application
             var directoryPath = uploadPathResolver.GetDirectoryPath(orgName, directory);
             System.IO.Directory.CreateDirectory(directoryPath);
 
-            // Keep full animation for display variants; the list thumbnail is intentionally static.
+            // Gallery list thumbnails are also published as visible front-end images.
             using var buffer = new MemoryStream();
             await input.CopyToAsync(buffer);
             buffer.Position = 0;
@@ -1026,11 +1029,20 @@ namespace EtheriT.Coker.Application
                 ConfigureGalleryOutput(medium);
             ConfigureGalleryOutput(thumbnail);
 
+            var progress = animation == null ? null : UploadProcessingProgress.Current;
+            var versionCount = medium == null ? 2 : 3;
+            progress?.SetStep($"大圖（1/{versionCount}）");
             var largeAnimation = animation == null ? null : await animation.EncodeAsync(GalleryLargeMaxEdge, true, 82);
+            progress?.SetStep($"中圖（2/{versionCount}）");
             var mediumAnimation = animation == null || medium == null
                 ? null : await animation.EncodeAsync(GalleryMediumMaxEdge, true, 82);
+            progress?.SetStep($"縮圖（{versionCount}/{versionCount}）");
+            var thumbnailAnimation = animation == null ? null : await animation.EncodeAsync(GalleryThumbnailMaxEdge, true, 82);
+            progress?.SetStep(null);
+            progress?.Report("儲存檔案");
             var largeExtension = largeAnimation?.Extension ?? ".webp";
             var mediumExtension = mediumAnimation?.Extension ?? ".webp";
+            var thumbnailExtension = thumbnailAnimation?.Extension ?? ".webp";
             var largeKey = Guid.NewGuid();
             var mediumKey = medium == null ? (Guid?)null : Guid.NewGuid();
             var thumbnailKey = Guid.NewGuid();
@@ -1038,7 +1050,7 @@ namespace EtheriT.Coker.Application
             var mediumPath = mediumKey.HasValue
                 ? Path.Combine(directoryPath, $"{mediumKey.Value}{mediumExtension}")
                 : null;
-            var thumbnailPath = Path.Combine(directoryPath, $"{thumbnailKey}.webp");
+            var thumbnailPath = Path.Combine(directoryPath, $"{thumbnailKey}{thumbnailExtension}");
             if (largeAnimation != null) await File.WriteAllBytesAsync(largePath, largeAnimation.Bytes);
             else await large.WriteAsync(largePath);
             if (medium != null && mediumPath != null)
@@ -1046,7 +1058,8 @@ namespace EtheriT.Coker.Application
                 if (mediumAnimation != null) await File.WriteAllBytesAsync(mediumPath, mediumAnimation.Bytes);
                 else await medium.WriteAsync(mediumPath);
             }
-            await thumbnail.WriteAsync(thumbnailPath);
+            if (thumbnailAnimation != null) await File.WriteAllBytesAsync(thumbnailPath, thumbnailAnimation.Bytes);
+            else await thumbnail.WriteAsync(thumbnailPath);
 
             var largeUpload = new FileUpload
             {
@@ -1077,9 +1090,9 @@ namespace EtheriT.Coker.Application
                 FK_WebsiteId = websiteId,
                 FileGuid = thumbnailKey,
                 GuidKey = Guid.NewGuid(),
-                DownloadFileName = $"/upload/{directory}/{thumbnailKey}.webp",
+                DownloadFileName = $"/upload/{directory}/{thumbnailKey}{thumbnailExtension}",
                 OriginalFileName = originalFileName,
-                ContentType = "image/webp",
+                ContentType = thumbnailAnimation?.ContentType ?? "image/webp",
                 Size = new FileInfo(thumbnailPath).Length,
                 CreatorUserId = userId
             };
@@ -1171,8 +1184,10 @@ namespace EtheriT.Coker.Application
             };
             try
             {
-                foreach (var file in files)
+                for (var fileIndex = 0; fileIndex < files.Count; fileIndex++)
                 {
+                    var file = files[fileIndex];
+                    UploadProcessingProgress.Current?.BeginFile(fileIndex, files.Count, file.FileName);
                     FileItemDto item = await SaveFile(file, "", type, isTemp);
                     response.Files.Add(item);
                 }
@@ -2094,7 +2109,8 @@ namespace EtheriT.Coker.Application
                 {
                     var more = await db.FileBindMores
                         .AsNoTracking()
-                        .Where(m => !m.IsDeleted && guids.Contains(m.FK_FileBindGuid) && m.FK_FileUploadId.HasValue)
+                        .Where(m => !m.IsDeleted && m.type == (int)FileBindMoreEnum.壓縮圖片
+                            && guids.Contains(m.FK_FileBindGuid) && m.FK_FileUploadId.HasValue)
                         .Select(m => new { m.FK_FileBindGuid, FK_FileUploadId = m.FK_FileUploadId!.Value })
                         .ToListAsync();
 
@@ -2323,6 +2339,7 @@ namespace EtheriT.Coker.Application
                 { "image/jpg", "jpg" },
                 { "image/gif", "gif" },
                 { "image/webp", "webp" },
+                { "image/avif", "avif" },
                 { "image/svg+xml", "svg" },
                 { "image/bmp", "bmp" },
 

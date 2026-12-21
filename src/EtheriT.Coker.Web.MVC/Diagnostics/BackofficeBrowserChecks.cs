@@ -7,7 +7,7 @@ using Microsoft.Playwright;
 
 namespace EtheriT.Coker.Web.MVC.Diagnostics;
 
-public static class BackofficeBrowserChecks
+public static partial class BackofficeBrowserChecks
 {
     private static readonly HashSet<string> Pages = new(StringComparer.Ordinal)
     { "ProductManagement.ProductList", "ContentManagement.Article", "SearchManagement.CustSearch", "Page.Index" };
@@ -15,6 +15,7 @@ public static class BackofficeBrowserChecks
     public static bool Supports(string page, string? executor) =>
         (executor == "browser/page" && Pages.Contains(page)) ||
         (executor == "browser/guards" && page == "SystemDiagnostics.Backoffice") ||
+        (executor == "browser/upload-feedback" && page == "Page.Index") ||
         (executor == "browser/product-list" && page == "ProductManagement.ProductList");
 
     public static async Task<BackofficeCheckOutcome?> ExecuteAsync(BackofficeTestPage selected, string? executor,
@@ -32,6 +33,7 @@ public static class BackofficeBrowserChecks
         }
 
         if (executor == "browser/guards") return await VerifyErrorDetectionAsync(browser, token);
+        if (executor == "browser/upload-feedback") return await UploadFeedbackAsync(browser, environment, logger, token);
         await using var sandbox = await factory.CreateAsync(mapper, level, token, BackofficeBrowserHost.Configure);
         if (selected.Id == "ProductManagement.ProductList")
         {

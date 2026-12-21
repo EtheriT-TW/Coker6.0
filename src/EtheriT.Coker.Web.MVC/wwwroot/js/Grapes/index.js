@@ -74,6 +74,7 @@ var grapesInit = function (options) {
 
     const pendingCanvasProcessorClasses = new Set();
     let canvasProcessorDebounceTimer = null;
+    let uploadFeedback = null;
 
     var editor = window.EtheriTCokerGrapesJS.createEditor({
         container: container,
@@ -115,6 +116,11 @@ var grapesInit = function (options) {
             assetManager: {
                 custom: false,
                 uploadFile: function (e, uploadDone) {
+                    uploadFeedback = uploadFeedback || co.File.CreateUploadFeedback(editor);
+                    if (uploadFeedback.busy || uploadFeedback.disposed) {
+                        e.preventDefault?.();
+                        return;
+                    }
                     const sourceFiles = e.dataTransfer ? e.dataTransfer.files : e.target.files;
                     const files = Array.from(sourceFiles || []);
                     const maxFileSize = 10 * 1024 * 1024;
@@ -127,6 +133,7 @@ var grapesInit = function (options) {
                         'image/jpeg': 'jpg',
                         'image/png': 'png',
                         'image/webp': 'webp',
+                        'image/avif': 'avif',
                         'video/mp4': 'mp4',
                         'video/webm': 'webm',
                         'video/ogg': 'ogv',
@@ -135,15 +142,19 @@ var grapesInit = function (options) {
                     const completeUpload = typeof uploadDone === "function"
                         ? uploadDone
                         : function () {};
-                    const finishUpload = function (data, success) {
-                        completeUpload({ data: data });
-                        editor.trigger('coker:asset-upload:complete', {
-                            success: success,
-                            assets: data
-                        });
-                        editor.trigger('coker:image-editor:upload:complete', {
-                            success: success
-                        });
+                    let completed = false;
+                    const finishUpload = function (data, success, failedCount) {
+                        if (completed) return;
+                        completed = true;
+                        uploadFeedback.finish(success, data.length, failedCount || 0);
+                        try { completeUpload({ data: data }); }
+                        finally {
+                            try {
+                                editor.trigger('coker:asset-upload:complete', { success: success, assets: data });
+                            } finally {
+                                editor.trigger('coker:image-editor:upload:complete', { success: success });
+                            }
+                        }
                     };
                     const selectedComponent = typeof editor.getSelected === "function"
                         ? editor.getSelected()
@@ -261,48 +272,65 @@ var grapesInit = function (options) {
                     formData.append("type", 0);
                     if (isGalleryUpload) formData.append("gallery", "true");
 
-                    co.File.Upload(formData).done(function (result) {
-                        if (result.success) {
-                            var myJSON = [];
+                    uploadFeedback.start(files);
+                    try {
+                        co.File.Upload(formData, {
+                            started: uploadFeedback.track,
+                            progress: uploadFeedback.progress,
+                            transferred: uploadFeedback.processing
+                        }).done(function (result) {
+                            if (uploadFeedback.disposed) return;
+                            try {
+                                if (result && result.success) {
+                                    var myJSON = [];
 
-                            $(result.files).each(function (index) {
-                                const submittedFile = submittedFiles.find(file => file.name === this.name) ||
-                                    submittedFiles[index];
-                                myJSON.push({
-                                    src: this.thumbnailPath || this.path,
-                                    fullSrc: this.path,
-                                    mediumSrc: this.mediumPath || '',
-                                    thumbnailSrc: this.thumbnailPath || this.path,
-                                    name: this.name,
-                                    guid: this.guid,
-                                    mediumGuid: this.mediumGuid,
-                                    thumbnailGuid: this.thumbnailGuid,
-                                    width: this.width,
-                                    height: this.height,
-                                    type: submittedFile?.type?.startsWith('image/')
-                                        ? 'image'
-                                        : submittedFile?.type?.startsWith('video/')
-                                            ? 'video'
-                                            : 'file',
-                                    mimeType: submittedFile?.type || ''
-                                });
-                            });
+                                    $(result.files).each(function (index) {
+                                        const submittedFile = submittedFiles.find(file => file.name === this.name) ||
+                                            submittedFiles[index];
+                                        myJSON.push({
+                                            src: this.thumbnailPath || this.path,
+                                            fullSrc: this.path,
+                                            mediumSrc: this.mediumPath || '',
+                                            thumbnailSrc: this.thumbnailPath || this.path,
+                                            name: this.name,
+                                            guid: this.guid,
+                                            mediumGuid: this.mediumGuid,
+                                            thumbnailGuid: this.thumbnailGuid,
+                                            width: this.width,
+                                            height: this.height,
+                                            type: submittedFile?.type?.startsWith('image/')
+                                                ? 'image'
+                                                : submittedFile?.type?.startsWith('video/')
+                                                    ? 'video'
+                                                    : 'file',
+                                            mimeType: submittedFile?.type || ''
+                                        });
+                                    });
 
-                            editor.AssetManager.add(myJSON);
-                            finishUpload(myJSON, myJSON.length > 0);
-                        } else {
-                            finishUpload([], false);
+                                    editor.AssetManager.add(myJSON);
+                                    finishUpload(myJSON, myJSON.length > 0, result.errorFiles?.length || 0);
+                                } else {
+                                    finishUpload([], false);
 
-                            if (result.errorFiles && result.errorFiles[0] == "Type Error") {
-                                co.sweet.error("錯誤", "不支援的檔案格式", null, false);
-                            } else {
-                                co.sweet.error("錯誤", "圖片上傳失敗", null, false);
+                                    if (result?.errorFiles && result.errorFiles[0] == "Type Error") {
+                                        co.sweet.error("錯誤", "不支援的檔案格式", null, false);
+                                    } else {
+                                        co.sweet.error("錯誤", "圖片上傳失敗", null, false);
+                                    }
+                                }
+                            } catch (error) {
+                                finishUpload([], false);
+                                co.sweet.error("錯誤", "圖片上傳結果處理失敗，請重新整理後確認", null, false);
                             }
-                        }
-                    }).fail(function () {
+                        }).fail(function () {
+                            if (uploadFeedback.disposed) return;
+                            finishUpload([], false);
+                            co.sweet.error("錯誤", "圖片上傳失敗", null, false);
+                        });
+                    } catch (error) {
                         finishUpload([], false);
                         co.sweet.error("錯誤", "圖片上傳失敗", null, false);
-                    });
+                    }
                 }
             },
 

@@ -27,7 +27,7 @@
             5: "匯入進行中可以關閉面板，稍後再打開查看進度。",
             done: "匯入完成，可以打開「網站地圖」檢查選單。要再匯入請按「重新偵測」。",
             detectFailed: "偵測失敗，請確認網址後重新偵測。",
-            importFailed: "匯入沒有完成，請看上方錯誤，重新偵測後再匯入。"
+            importFailed: "匯入沒有完成，請依錯誤訊息或匯入紀錄確認原因，重新偵測後再匯入。"
         };
         const logoStatusText = {
             imported: " 網站Logo已匯入。",
@@ -587,6 +587,7 @@
                 (logoStatusText[result.logoStatus] ?? "") +
                 (result.articlesCreated > 0 || result.articlesUpdated > 0 ?
                     ` 文章新增 ${result.articlesCreated} 篇、更新 ${result.articlesUpdated} 篇。` : "") +
+                (result.articlesDuplicated > 0 ? ` 內容重複，已略過文章 ${result.articlesDuplicated} 篇。` : "") +
                 (result.productsCreated > 0 || result.productsUpdated > 0 ?
                     ` 商品新增 ${result.productsCreated} 個、更新 ${result.productsUpdated} 個。` : "");
         }
@@ -803,6 +804,20 @@
         field("KeepAll")?.addEventListener("click", () => conflictSelects().forEach(select => { select.value = "keep"; }));
         field("ApplyConflicts")?.addEventListener("click", applyConflicts);
 
+        // 匯入的警告與錯誤只顯示數量，明細在「AI 管理 › 匯入紀錄」；紀錄在任務結束時才寫入，所以結束後才給連結。
+        function renderIssues(status, result) {
+            const warnings = result?.loggedWarnings ?? 0;
+            const errors = result?.loggedErrors ?? 0;
+            // 改版前的匯入結果沒有分開計數，只有合計。
+            const legacyTotal = result?.loggedWarnings == null ? result?.errorCount ?? 0 : 0;
+            field("Issues").classList.toggle("d-none", warnings + errors + legacyTotal === 0);
+            field("IssuesText").textContent = legacyTotal > 0
+                ? `有 ${legacyTotal} 個警告或錯誤。` : `有 ${warnings} 個警告、${errors} 個錯誤。`;
+            field("IssuesLink").classList.toggle("d-none", isRunning());
+            field("IssuesLink").href = "/AiManagement/ImportLogs?"
+                + new URLSearchParams({ taskId: status?.taskId ?? "", _site: websiteId });
+        }
+
         function renderErrors(result) {
             const errors = (result?.errors ?? []).map(message => {
                 const item = document.createElement("li");
@@ -810,11 +825,6 @@
                 return item;
             });
             field("Errors").replaceChildren(...errors);
-            for (const path of result?.queryLimitPaths ?? []) {
-                const item = document.createElement("li");
-                item.textContent = "已停止展開查詢參數：" + path;
-                field("Errors").append(item);
-            }
             if (result?.pageLimitReached || result?.errorCount > errors.length) {
                 const item = document.createElement("li");
                 item.textContent = result.pageLimitReached ? "已達掃描頁數上限。" : "其餘錯誤未列出。";
@@ -841,7 +851,9 @@
             field("Summary").textContent = summarize(result, isDetection, status?.status === "Succeeded");
             renderImportDetails("Conflicts", "ConflictTitles", result?.conflictTitles);
             renderImportDetails("Unchanged", "UnchangedMenuTitles", result?.unchangedMenuTitles);
-            renderErrors(result);
+            renderImportDetails("Duplicates", "DuplicateArticles", result?.duplicateArticles);
+            renderErrors(isDetection ? result : null);
+            renderIssues(status, isDetection ? null : result);
             const hasReview = result?.conflicts > 0 || result?.removed > 0 || result?.notScanned > 0;
             void showConflicts(!isDetection && status?.status === "Succeeded" && hasReview ? status.taskId : undefined, result?.conflicts > 0);
 

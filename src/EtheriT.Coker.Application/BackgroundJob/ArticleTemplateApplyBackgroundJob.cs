@@ -6,7 +6,7 @@ using Newtonsoft.Json;
 
 namespace EtheriT.Coker.Application.BackgroundJob;
 
-// 把目錄目前的文章樣板套用到目錄內所有有欄位資料的文章（草稿＋發布一起改）。
+// 把目錄目前的文章樣板套用到目錄內所有可套用的文章（草稿＋發布一起改）。
 public sealed class ArticleTemplateApplyBackgroundJob(
     BackgroundTaskService tasks,
     BackgroundOperationContext operationContext,
@@ -29,8 +29,8 @@ public sealed class ArticleTemplateApplyBackgroundJob(
                 directoryId,
                 (progress, message) => tasks.UpdateProgressAsync(taskId, progress, message));
 
-            var message = $"已套用 {result.AppliedCount} 篇";
-            if (result.NoDataCount > 0) message += $"，略過 {result.NoDataCount} 篇非匯入文章";
+            var message = $"「{result.DirectoryTitle}」已套用 {result.AppliedCount} 篇";
+            if (result.NoDataCount > 0) message += $"，略過 {result.NoDataCount} 篇沒有欄位資料的文章";
             if (result.NoPermissionCount > 0) message += $"，略過 {result.NoPermissionCount} 篇無編輯權限";
             if (result.Failures.Count > 0) message += $"，{result.Failures.Count} 篇失敗";
             await tasks.CompleteAsync(taskId, message + "。", resultJson: JsonConvert.SerializeObject(result));

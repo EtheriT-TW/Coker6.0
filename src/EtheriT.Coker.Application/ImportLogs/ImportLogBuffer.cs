@@ -12,6 +12,11 @@ public sealed class ImportLogBuffer
     private const int MaxEntries = 500;
     private List<ImportLogEntry> pending = [];
     private int total;
+
+    // 寫進匯入紀錄的筆數，匯入完成畫面只顯示這兩個數字，和紀錄頁一致。
+    public int Warnings { get; private set; }
+    public int Errors { get; private set; }
+
     private string stage = "";
     private Uri? pageUrl;
     private string? pageTitle;
@@ -79,9 +84,14 @@ public sealed class ImportLogBuffer
         if (level != ImportLogLevelEnum.Fatal && ++total > MaxEntries)
         {
             if (total == MaxEntries + 1)
+            {
                 pending.Add(new(ImportLogLevelEnum.Warning, stage, null, null, $"問題超過 {MaxEntries} 筆，之後的不再記錄。", null));
+                Warnings++;
+            }
             return;
         }
+        if (level == ImportLogLevelEnum.Warning) Warnings++;
+        else if (level == ImportLogLevelEnum.Error) Errors++;
         // 畫面會做成連結，只收 http／https。
         var url = pageUrl is { IsAbsoluteUri: true, Scheme: "http" or "https" } ? pageUrl.AbsoluteUri : null;
         pending.Add(new(level, stage, subject ?? pageTitle, url, message, detail?.ToString()));

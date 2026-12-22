@@ -80,6 +80,27 @@
                     dataType: "json"
                 });
             });
+        },
+        GetArticleTemplateDirectories: function () {
+            return $.ajax({
+                url: "/api/ArticleTemplate/GetDirectories",
+                type: "GET",
+                headers: _c.Data.Header,
+                cache: false,
+                dataType: "json"
+            });
+        },
+        ApplyArticleTemplateBatch: function (templateKey, directoryIds) {
+            return _c.ArticleImport.WithToken(function (headers) {
+                return $.ajax({
+                    url: "/api/ArticleTemplate/ApplyBatch",
+                    type: "POST",
+                    contentType: 'application/json; charset=utf-8',
+                    headers: headers,
+                    data: JSON.stringify({ TemplateKey: templateKey, DirectoryIds: directoryIds }),
+                    dataType: "json"
+                });
+            });
         }
     },
     // 目錄管理「匯入資料」（api/ArticleImport）。上傳用 FormData，其餘 JSON。

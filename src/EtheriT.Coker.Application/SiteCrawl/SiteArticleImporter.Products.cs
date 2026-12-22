@@ -225,7 +225,7 @@ public sealed partial class SiteArticleImporter
         }
         detail.value = NoPayNoShowValue;
         await user.SaveChanges(detail);
-        result.AddMessage("舊站商品沒有標示價格，商品販售設定已改為「不開放購物且不顯示商品售價」。");
+        result.AddWarning("舊站商品沒有標示價格，商品販售設定已改為「不開放購物且不顯示商品售價」。");
     }
 
     private static bool ShowsPrice(HtmlNode? content) =>

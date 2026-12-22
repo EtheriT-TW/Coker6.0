@@ -68,6 +68,9 @@ Coker.extend({
             }, websiteId),
             // 匯入紀錄 { rows }；versionId 為 null＝清除所有匯入資料，有值＝還原到該版本之前；selected：勾選要一併處理的項目 id。
             history: websiteId => request("History?" + restoreQuery(websiteId, null), { cache: "no-store" }),
+            // 舊網址對照 { rows: [{ oldUrl, kind, newUrl }], total, page, pageCount }；newUrl 為 null＝目的地已失效；kind 空字串＝全部。
+            oldUrls: (websiteId, keyword, kind, page) => request("OldUrls?"
+                + new URLSearchParams({ websiteId, keyword, page, ...(kind && { kind }) }), { cache: "no-store" }),
             restorePreview: (websiteId, versionId) => request("RestorePreview?" + restoreQuery(websiteId, versionId), { cache: "no-store" }),
             restore: (websiteId, versionId, selected) => request("Restore?" + restoreQuery(websiteId, versionId), {
                 method: "POST", body: JSON.stringify({ selected })

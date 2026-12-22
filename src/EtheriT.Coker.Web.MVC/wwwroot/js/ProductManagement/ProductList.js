@@ -1815,6 +1815,7 @@ function FormDataClear() {
     })
     spec_num = 0;
     keyId = 0;
+    void co.OldUrl.show("Product", 0);
     $removedFromShelves.prop("checked", false);
     $display.prop("checked", false);
     $popularVisible.prop("checked", true);
@@ -2087,6 +2088,7 @@ function FormDataSet(result) {
     startDate = result.startTime;
     endDate = result.endTime;
     keyId = result.id;
+    void co.OldUrl.show("Product", keyId);
     disp_opt = result.disp_Opt;
     $removedFromShelves.prop("checked", !result.removedFromShelves);
     $display.prop("checked", result.visible);

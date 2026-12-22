@@ -5249,6 +5249,9 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                     b.Property<int?>("Service_Charge")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("ShippedDate")
+                        .HasColumnType("datetime2");
+
                     b.Property<long>("Shipping")
                         .HasColumnType("bigint");
 
@@ -8711,6 +8714,9 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                         .HasColumnType("bit")
                         .HasDefaultValue(false);
 
+                    b.Property<bool>("IsManual")
+                        .HasColumnType("bit");
+
                     b.Property<int>("Kind")
                         .HasColumnType("int");
 
@@ -8821,6 +8827,22 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                     b.ToTable("StoreSet");
 
                     b.HasData(
+                        new
+                        {
+                            Id = 42L,
+                            CreationTime = new DateTime(2026, 12, 22, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "false",
+                            FK_StoreSetGroupId = 2L,
+                            IsDeleted = false,
+                            jobID = "M001",
+                            key = "OrderAutoComplete",
+                            maxlength = 5,
+                            memo = "啟用後，訂單改為已出貨滿 14 天仍未改狀態時，系統會在半夜自動改為已完成並發放回饋紅利，不寄送通知信。",
+                            name = "出貨後自動完成訂單",
+                            pattern = "",
+                            type = 4
+                        },
                         new
                         {
                             Id = 41L,
@@ -11676,6 +11698,17 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations
                     b.ToTable("StoreSetItems");
 
                     b.HasData(
+                        new
+                        {
+                            Id = 38L,
+                            CreationTime = new DateTime(2026, 12, 22, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            FK_StoreSetId = 42L,
+                            IsDefault = false,
+                            IsDeleted = false,
+                            Key = "true",
+                            Value = "已出貨滿 14 天自動完成"
+                        },
                         new
                         {
                             Id = 37L,

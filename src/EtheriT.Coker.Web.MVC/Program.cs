@@ -227,6 +227,7 @@ builder.Services.AddScoped<SiteCrawlRemovalService>();
 builder.Services.AddScoped<SiteMenuAdjuster>();
 builder.Services.AddScoped<SiteImportRecorder>();
 builder.Services.AddScoped<SiteImportHistory>();
+builder.Services.AddScoped<OldUrlEditor>();
 builder.Services.AddScoped<SiteImportLegacyCleaner>();
 builder.Services.AddScoped<SiteImportRestoreService>();
 builder.Services.AddScoped<SiteFullClearService>();
@@ -296,6 +297,7 @@ builder.Services.AddTransient<ITemplatesApplicationService, TemplatesApplication
 builder.Services.AddScoped<UserHabitsWorking>();
 builder.Services.AddScoped<TagProductIdfWorking>();
 builder.Services.AddScoped<LogCleanupWorking>();
+builder.Services.AddScoped<OrderAutoCompleteWorking>();
 builder.Services.AddScoped<AssistantChatRetentionWorking>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantConversationStore>();
 builder.Services.AddOptions<EtheriT.Coker.Application.Shared.Ai.AssistantChatRetentionOptions>()

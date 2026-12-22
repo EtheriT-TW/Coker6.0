@@ -70,6 +70,7 @@ public static partial class BackofficeSandboxChecks
         ["sandbox/marquee-delete"] = "ContentManagement.Marquee"
         , ["sandbox/certificate-crud"] = "ProductManagement.TechnicalCertificate"
         , ["sandbox/directory-crud"] = "ContentManagement.Directory"
+        , ["sandbox/directory-batch-template"] = "ContentManagement.Directory"
         , ["sandbox/article-import-cover"] = "ContentManagement.Directory"
         , ["sandbox/article-import-description"] = "ContentManagement.Directory"
         , ["sandbox/cust-search-settings"] = "SearchManagement.CustSearch"
@@ -105,6 +106,7 @@ public static partial class BackofficeSandboxChecks
         , ["sandbox/site-crawl-conflicts"] = "Page.Index"
         , ["sandbox/site-old-urls"] = "Page.Index"
         , ["sandbox/site-crawl-removals"] = "Page.Index"
+        , ["sandbox/order-auto-complete"] = "OrderManagement.Index"
     };
 
     public static bool Supports(string page, string? executor) =>
@@ -127,11 +129,12 @@ public static partial class BackofficeSandboxChecks
             services.AddSingleton<Hangfire.IBackgroundJobClient>(quotaJobs);
             services.AddSingleton<IHttpClientFactory>(quotaHttp!);
             services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.IAiClient, EtheriT.Coker.Web.MVC.Services.Ai.AiClient>();
-        });
+        }, allowMemoryTransactions: executor == "sandbox/order-auto-complete");
         token.ThrowIfCancellationRequested();
         switch (executor)
         {
             case "sandbox/linepay-v4": await LinePayV4Contracts(sandbox); break;
+            case "sandbox/order-auto-complete": await OrderAutoComplete(sandbox); break;
             case "sandbox/company-address": CompanyAddressContracts(mapper); break;
             case "sandbox/search-indexing": await SearchIndexing(sandbox); break;
             case "sandbox/security-monitoring": await SecurityMonitoringContracts(sandbox); break;
@@ -175,6 +178,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/marquee-delete": await MarqueeDelete(sandbox); break;
             case "sandbox/certificate-crud": await CertificateCrud(sandbox); break;
             case "sandbox/directory-crud": await DirectoryCrud(sandbox); break;
+            case "sandbox/directory-batch-template": await DirectoryBatchTemplate(sandbox); break;
             case "sandbox/article-import-cover": await ArticleImportCover(sandbox); break;
             case "sandbox/article-import-description": await ArticleImportDescription(sandbox); break;
             case "sandbox/cust-search-settings": await CustSearchSettings(sandbox); break;

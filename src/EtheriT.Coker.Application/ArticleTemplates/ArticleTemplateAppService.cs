@@ -16,7 +16,7 @@ using Newtonsoft.Json;
 namespace EtheriT.Coker.Application.ArticleTemplates;
 
 // 目錄文章樣板：查詢套用影響範圍、把目錄的樣板套用到目錄內的文章。
-// 只處理有欄位資料（FieldDataJson，資料匯入產生）的文章；手動建立的文章不動。
+// 只處理有欄位資料（FieldDataJson，資料匯入產生）的文章，以及內容能轉成欄位的舊站職缺文章（JobArticleReader）；其他文章不動。
 public sealed class ArticleTemplateAppService(
     CokerDbContext db,
     LoginUserData loginUserData,
@@ -30,6 +30,55 @@ public sealed class ArticleTemplateAppService(
 
     public IReadOnlyList<ArticleTemplateInfoDto> GetTemplates() => ArticleTemplateCatalog.List();
 
+    // 批次套用樣板視窗的目錄清單。
+    public async Task<IReadOnlyList<ArticleTemplateDirectoryDto>> GetDirectoriesAsync()
+    {
+        var directories = await (await AccessibleDirectoriesAsync()).AsNoTracking()
+            .OrderBy(d => d.SortBy).ThenBy(d => d.Id)
+            .Select(d => new { d.Id, d.Title, d.ArticleTemplateKey })
+            .ToListAsync();
+        return directories.Select(d =>
+        {
+            var template = ArticleTemplateCatalog.Exists(d.ArticleTemplateKey)
+                ? ArticleTemplateCatalog.Get(d.ArticleTemplateKey!)
+                : null;
+            return new ArticleTemplateDirectoryDto(d.Id, d.Title ?? "", template?.Key, template?.Name);
+        }).ToList();
+    }
+
+    public async Task SetTemplateAsync(long directoryId, string templateKey)
+    {
+        if (!ArticleTemplateCatalog.Exists(templateKey))
+            throw new InvalidOperationException("請先選擇文章樣板。");
+
+        // 批次中前一個目錄儲存失敗時，避免殘留的變更跟著這次一起寫入。
+        db.ChangeTracker.Clear();
+        var directory = await (await AccessibleDirectoriesAsync()).FirstOrDefaultAsync(d => d.Id == directoryId)
+            ?? throw new InvalidOperationException("找不到文章目錄。");
+        directory.ArticleTemplateKey = ArticleTemplateCatalog.Get(templateKey).Key;
+        await loginUserData.SaveChanges(directory);
+    }
+
+    // 使用者看得到的文章目錄，權限規則與目錄列表（DirectoryAppService.GetAllList）一致。
+    private async Task<IQueryable<Core.Models.Directory>> AccessibleDirectoriesAsync()
+    {
+        var websiteId = await loginUserData.GetWebsiteId();
+        var directories = db.Directory.Where(d =>
+            d.FK_WebsiteId == websiteId && !d.IsDeleted && d.Type == (int)DirectoryTypeEnum.文章);
+        if (await permissionsAppService.IsPowerUserPermissions()) return directories;
+
+        var userId = await loginUserData.GetUserId();
+        var roleIds = await loginUserData.GetUserRoleIds();
+        var grantedIds = await db.PermissionDetail
+            .Where(p => p.FK_WebsiteId == websiteId
+                && p.Type == (int)PermissionDetailsTypeEnum.目錄
+                && p.IsGranted
+                && (p.FK_UserId == userId || (p.FK_RoleId != null && roleIds.Contains(p.FK_RoleId.Value))))
+            .Select(p => p.FK_TargetId)
+            .ToListAsync();
+        return grantedIds.Count == 0 ? directories : directories.Where(d => grantedIds.Contains(d.Id));
+    }
+
     // templateKey 空白＝目錄目前的樣板；fromTemplateKey 有值時列出「換過去會不顯示」的欄位。
     public async Task<ArticleTemplateChangeInfoDto> GetChangeInfoAsync(
         long directoryId, string? templateKey, string? fromTemplateKey)
@@ -41,7 +90,7 @@ public sealed class ArticleTemplateAppService(
             throw new InvalidOperationException("請先選擇文章樣板。");
 
         var template = ArticleTemplateCatalog.Get(key!);
-        var articles = await LoadDirectoryArticlesAsync(websiteId, directory.Id);
+        var articles = await LoadDirectoryArticlesAsync(websiteId, directory.Id, template);
         var missing = ArticleTemplateCatalog.Exists(fromTemplateKey)
                 && !string.Equals(ArticleTemplateCatalog.Get(fromTemplateKey!).Key, template.Key, StringComparison.Ordinal)
             ? ArticleTemplateCatalog.MissingFields(fromTemplateKey!, template.Key).Select(f => f.Label).ToList()
@@ -68,7 +117,7 @@ public sealed class ArticleTemplateAppService(
 
         var template = ArticleTemplateCatalog.Get(directory.ArticleTemplateKey!);
         var orgName = await loginUserData.GetWebsiteOrgName(websiteId);
-        var articles = await LoadDirectoryArticlesAsync(websiteId, directory.Id);
+        var articles = await LoadDirectoryArticlesAsync(websiteId, directory.Id, template);
         var targets = articles.Where(a => a.HasData && a.CanEdit).ToList();
         var failures = new List<ArticleTemplateApplyFailureDto>();
         var applied = 0;
@@ -93,6 +142,7 @@ public sealed class ArticleTemplateAppService(
 
         return new ArticleTemplateApplyResultDto(
             template.Key,
+            directory.Title ?? "",
             applied,
             articles.Count(a => !a.HasData),
             articles.Count(a => a.HasData && !a.CanEdit),
@@ -106,6 +156,14 @@ public sealed class ArticleTemplateAppService(
         var userId = await loginUserData.GetUserId();
         var article = await db.Article.FirstOrDefaultAsync(a => a.Id == articleId && a.FK_WebsiteId == websiteId)
             ?? throw new InvalidOperationException("文章不存在。");
+        if (string.IsNullOrEmpty(article.FieldDataJson))
+        {
+            var fields = ReadContentFields(template, article.Title, article.SaveHtml)
+                ?? throw new InvalidOperationException("文章沒有可套用的欄位資料。");
+            // 網站匯入的內容不在還原歷程裡，覆蓋前先補一筆，才找得回原本的內容。
+            await WriteHistoryAsync(websiteId, userId, article, "套用文章樣板前的內容");
+            article.FieldDataJson = ArticleFieldValues.Serialize(fields);
+        }
         var tagTitles = await db.Tag_Associates.AsNoTracking()
             .Where(t => !t.IsDeleted && t.Type == TagAssociateTypeEnum.文章 && t.FK_AId == articleId
                 && t.Tag != null && !t.Tag.IsDeleted && t.Tag.FK_WebsiteId == websiteId)
@@ -162,6 +220,11 @@ public sealed class ArticleTemplateAppService(
         await WriteHistoryAsync(websiteId, userId, article, historySource);
     }
 
+    private Dictionary<string, List<string>>? ReadContentFields(ArticleTemplate template, string? title, string? saveHtml)
+        => template.Key == JobArticleReader.TemplateKey
+            ? JobArticleReader.Read(title, stringHandler.HtmlDecode(saveHtml))
+            : null;
+
     // 還原歷程讀 AuditLogs 的 Article／ImportConten，Parameters 要是 {"Id":..,"SaveHtml":..,"SaveCss":..}。
     // 背景任務沒有 HttpContext，LoginUserData.SetLogs 會記成 BackgroundJob，歷程查不到，所以這裡自己寫。
     private async Task WriteHistoryAsync(long websiteId, long userId, Core.Models.Article article, string historySource)
@@ -197,7 +260,9 @@ public sealed class ArticleTemplateAppService(
 
     // 「在目錄裡」＝有任一目錄標籤，且沒有任一排除標籤（與前台目錄顯示一致）。
     // 可編輯＝目錄沒有設定權限、或是管理者、或是文章建立者（與目錄文章列表的 CanEdit 一致）。
-    internal async Task<List<DirectoryArticle>> LoadDirectoryArticlesAsync(long websiteId, long directoryId)
+    // template 有值時，內容能轉成該樣板欄位的文章也算有資料（HasData）。
+    internal async Task<List<DirectoryArticle>> LoadDirectoryArticlesAsync(
+        long websiteId, long directoryId, ArticleTemplate? template = null)
     {
         var userId = await loginUserData.GetUserId();
         var isPowerUser = await permissionsAppService.IsPowerUserPermissions();
@@ -224,11 +289,23 @@ public sealed class ArticleTemplateAppService(
             })
             .ToListAsync();
 
+        var readableIds = new HashSet<long>();
+        if (template?.Key == JobArticleReader.TemplateKey)
+        {
+            var candidateIds = rows.Where(r => !r.HasData).Select(r => r.Id).ToList();
+            var contents = await db.Article.AsNoTracking()
+                .Where(a => candidateIds.Contains(a.Id))
+                .Select(a => new { a.Id, a.Title, a.SaveHtml })
+                .ToListAsync();
+            readableIds = contents.Where(a => ReadContentFields(template, a.Title, a.SaveHtml) != null)
+                .Select(a => a.Id).ToHashSet();
+        }
+
         return rows
             .Select(r => new DirectoryArticle(
                 r.Id,
                 r.Title ?? "",
-                r.HasData,
+                r.HasData || readableIds.Contains(r.Id),
                 !isRestricted || isPowerUser || r.CreatorUserId == userId))
             .ToList();
     }

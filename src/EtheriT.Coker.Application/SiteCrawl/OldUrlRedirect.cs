@@ -6,8 +6,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EtheriT.Coker.Application.SiteCrawl;
 
+// NewUrl 為 null＝目的地已刪除、下架或過期，前台會回 404。
+public sealed record OldUrlRow(string OldUrl, string Kind, string? NewUrl);
+public sealed record OldUrlPage(IReadOnlyList<OldUrlRow> Rows, int Total, int Page, int PageCount);
+
 public static class OldUrlRedirect
 {
+    private const int PageSize = 50;
+
     public static bool Eligible(string method, Microsoft.AspNetCore.Http.PathString path) =>
         (Microsoft.AspNetCore.Http.HttpMethods.IsGet(method) || Microsoft.AspNetCore.Http.HttpMethods.IsHead(method))
         && !Excluded.Any(prefix => path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase));
@@ -66,6 +72,53 @@ public static class OldUrlRedirect
             .Select(x => new { x.Kind, x.TargetId, x.ListMenuId }).Distinct().Take(2).ToListAsync(token);
         return targets.Count == 1 ? new SiteOldUrl { FK_WebsiteId = site, Kind = targets[0].Kind,
             TargetId = targets[0].TargetId, ListMenuId = targets[0].ListMenuId } : null;
+    }
+
+    // shortcut: 每列各查一次目的地（和前台同一套判斷），一頁固定 50 筆；PageSize 要加大時再改成批次查詢。
+    public static async Task<OldUrlPage> ListAsync(CokerDbContext db, long site, string? keyword, OldUrlKind? kind, int page,
+        CancellationToken token)
+    {
+        var query = db.SiteOldUrls.AsNoTracking().Where(x => x.FK_WebsiteId == site && !x.IsDeleted);
+        if (kind != null) query = query.Where(x => x.Kind == kind);
+        // MatchKey 是解碼後的小寫網址，中文路徑要靠它才搜得到。
+        if (keyword?.Trim() is { Length: > 0 } text)
+        {
+            var lower = text.ToLowerInvariant();
+            query = query.Where(x => x.OriginalUrl.Contains(text) || x.MatchKey.Contains(lower));
+        }
+        var total = await query.CountAsync(token);
+        var pageCount = Math.Max(1, (total + PageSize - 1) / PageSize);
+        page = Math.Clamp(page, 1, pageCount);
+        var items = await query.OrderBy(x => x.Kind).ThenBy(x => x.Id).Skip((page - 1) * PageSize).Take(PageSize).ToListAsync(token);
+        var publicUrl = await db.Websites.Where(x => x.Id == site && !x.IsDeleted).Select(x => x.DefaultUrl).SingleOrDefaultAsync(token);
+        var root = Uri.TryCreate(publicUrl?.Trim(), UriKind.Absolute, out var parsed) && parsed.Scheme is "http" or "https" ? parsed : null;
+        var rows = new List<OldUrlRow>(items.Count);
+        foreach (var item in items)
+        {
+            var path = await DestinationAsync(db, site, item, token);
+            rows.Add(new(item.OriginalUrl, item.Kind.ToString(), path == null || root == null ? path : new Uri(root, path).AbsoluteUri));
+        }
+        return new(rows, total, page, pageCount);
+    }
+
+    // 還沒刪除的目的地；下架或過期的仍算存在。
+    internal static async Task<HashSet<(OldUrlKind Kind, long Id)>> ExistingTargetsAsync(CokerDbContext db, long site,
+        IEnumerable<SiteOldUrl> rows, CancellationToken token)
+    {
+        var found = new HashSet<(OldUrlKind Kind, long Id)>();
+        foreach (var group in rows.GroupBy(x => x.Kind))
+        {
+            var ids = group.Select(x => x.TargetId).Distinct().ToArray();
+            var query = group.Key switch
+            {
+                OldUrlKind.Menu => db.WebMenus.Where(x => x.FK_WebsiteId == site && !x.IsDeleted).Select(x => x.Id),
+                OldUrlKind.Article => db.Article.Where(x => x.FK_WebsiteId == site && !x.IsDeleted).Select(x => x.Id),
+                OldUrlKind.Product => db.Prods.Where(x => x.FK_WebsiteId == site && !x.IsDeleted).Select(x => x.Id),
+                _ => db.FileUploads.Where(x => x.FK_WebsiteId == site && !x.IsDeleted).Select(x => x.Id)
+            };
+            foreach (var id in await query.Where(id => ids.Contains(id)).ToListAsync(token)) found.Add((group.Key, id));
+        }
+        return found;
     }
 
     public static async Task<string?> DestinationAsync(CokerDbContext db, long site, SiteOldUrl row, CancellationToken token)

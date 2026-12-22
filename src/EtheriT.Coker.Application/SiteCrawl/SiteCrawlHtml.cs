@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using EtheriT.Coker.Application.Dto;
+using EtheriT.Coker.Application.Shared.Processor;
 using HtmlAgilityPack;
 
 namespace EtheriT.Coker.Application.SiteCrawl;
@@ -17,6 +18,8 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
     private static readonly Regex DefaultDocument = new(@"/(index|default)\.(asp|aspx|php|html?|jsp)$", RegexOptions.IgnoreCase);
     private const string PageParameter = "page";
     private const string VideoFrameClass = "YTmodal_frame";
+    private const string VideoIcon =
+        "<i class=\"fa-brands fa-youtube fs-1 position-absolute start-50 text-danger top-50 translate-middle\" aria-hidden=\"true\"></i>";
     private const string DefaultVideoImage = "/images/defaultImage/video.jpg";
     private static readonly Regex YouTubeId = new(@"(?:/embed/|/shorts/|[?&]v=|youtu\.be/)(?<id>[\w-]{11})", RegexOptions.IgnoreCase);
     private static readonly Regex YouTubeHost = new(@"(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$", RegexOptions.IgnoreCase);
@@ -38,7 +41,7 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         RemoveElements(node);
         await CleanElementsAsync(node, pageUrl, result, allowIframes, checkpoint, token);
         // data-* 在清理時會全部拿掉，所以清理完才換成系統的影片元件。
-        foreach (var (link, video) in videos) ReplaceWithVideoFrame(link, video);
+        foreach (var video in videos) ReplaceWithVideoFrame(video);
         // 最後一步才拿掉舊版 Bootstrap class（新版的已在 PrepareContent 補上），前面切簡述還要用舊名稱。
         SiteLegacyBootstrap.RemoveLegacy(node);
         return await RewriteCssUrlsAsync(css, pageUrl, result, checkpoint, token);
@@ -47,9 +50,10 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
     // 換成系統的「外嵌影片放大檢視」元件（.YTmodal_frame），前台 Frame.js 會補 YouTube 縮圖並開影片彈窗，後台編輯器也認得。
     // 舊站連結裡有圖片就沿用當預覽圖；沒有（例 drhsu-biotech 個人化益生菌，縮圖由舊站 JS 畫）就用預設圖，否則連結是 0×0 看不到。
     // Frame.js 一定要找得到 <img>，沒有會出錯。
-    private static void ReplaceWithVideoFrame(HtmlNode link, Uri video)
+    // 只換縮圖的位置，連結裡的標題、日期照舊站留著（例 nccam 影音頁：左邊縮圖、右邊 .menu_title 與日期）；連結本身改成 div，按鈕不能放在 <a> 裡。
+    internal static void ReplaceWithVideoFrame(VideoLink item)
     {
-        if (link.ParentNode is not { } parent) return;
+        var (link, video, imageHolder) = item;
         var document = link.OwnerDocument;
         var frame = document.CreateElement("div");
         frame.AddClass(VideoFrameClass);
@@ -58,15 +62,28 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
         if (title.Length == 0) title = HtmlEntity.DeEntitize(link.InnerText).Trim();
         if (title.Length > 0) frame.SetAttributeValue("data-yt-title", title);
 
-        var image = link.Descendants("img").FirstOrDefault()?.CloneNode(true) ?? document.CreateElement("img");
+        var source = link.Descendants("img").FirstOrDefault();
+        var image = source?.CloneNode(true) ?? document.CreateElement("img");
         if (string.IsNullOrWhiteSpace(image.GetAttributeValue("src", ""))) image.SetAttributeValue("src", DefaultVideoImage);
         image.AddClass("img-fluid");
         var button = document.CreateElement("button");
         button.SetAttributeValue("type", "button");
+        // class 與播放圖示照編輯器的影片元件，沒有的話會露出瀏覽器預設的按鈕邊框與灰底。
+        button.AddClass("p-0 border-0 position-relative");
         button.AppendChild(image);
+        button.AppendChild(HtmlNode.CreateNode(VideoIcon));
         frame.AppendChild(button);
-        parent.ReplaceChild(frame, link);
+        if (source != null) source.ParentNode.ReplaceChild(frame, source);
+        // 縮圖抓不到時 <img> 已在清理時拿掉，放回原本的位置。
+        else (imageHolder ?? link).PrependChild(frame);
+
+        link.Name = "div";
+        // 舊站 .row-fluid 是滿版寬；.mediaItem 是 inline-block，不補會縮成內容寬、每列對不齊。
+        if (link.HasClass("row-fluid")) link.AddClass("w-100");
+        foreach (var name in new[] { "href", "target", "rel", "title" }) link.Attributes.Remove(name);
     }
+
+    internal sealed record VideoLink(HtmlNode Link, Uri Video, HtmlNode? ImageHolder);
 
     // Frame.js 會在網址後面直接接「?&autoplay=1」，舊站網址自帶參數（例 ?autohide=1）會變成兩個「?」，所以只留影片 ID。
     private static string VideoEmbedUrl(Uri video) =>
@@ -76,15 +93,15 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
 
     // 舊站影片頁（2026-12-08 一心育幼院 影音紀錄）：<a href="#window" link="https://www.youtube.com/embed/…">，由舊站 JS 開視窗。
     // YouTube 改用新站版面內建的影片彈窗；其他影片直接連過去。
-    private static List<(HtmlNode Link, Uri Video)> TakeVideoLinks(HtmlNode node, Uri pageUrl)
+    internal static List<VideoLink> TakeVideoLinks(HtmlNode node, Uri pageUrl)
     {
-        var videos = new List<(HtmlNode, Uri)>();
+        var videos = new List<VideoLink>();
         foreach (var anchor in node.DescendantsAndSelf("a").Where(x => x.Attributes["link"] != null).ToArray())
         {
             var value = HtmlEntity.DeEntitize(anchor.GetAttributeValue("link", "")).Trim();
             anchor.Attributes.Remove("link");
             if (value.Length == 0 || !Uri.TryCreate(pageUrl, value, out var video) || video.Scheme is not ("http" or "https")) continue;
-            if (YouTubeHost.IsMatch(video.IdnHost)) videos.Add((anchor, video));
+            if (YouTubeHost.IsMatch(video.IdnHost)) videos.Add(new(anchor, video, anchor.Descendants("img").FirstOrDefault()?.ParentNode));
             else anchor.SetAttributeValue("href", video.AbsoluteUri);
         }
         return videos;
@@ -432,6 +449,11 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
             RegexOptions.IgnoreCase).Groups["url"].Value.Trim();
     }
 
+    // 前台允許的外站圖片（例 Gmail 表情圖、YouTube 縮圖）不下載，保留原網址；前台是 https，http 圖片會被擋，一律改 https。
+    internal static string? KeepExternalImage(Uri uri, Uri pageUrl) =>
+        !SiteCrawlHttp.IsAllowed(uri, pageUrl.IdnHost) && ExternalImagePolicy.IsAllowed(uri)
+            ? new UriBuilder(uri) { Scheme = Uri.UriSchemeHttps, Port = -1 }.Uri.AbsoluteUri : null;
+
     internal async Task<string?> ImportImageAsync(string src, Uri baseUrl, SiteLayoutResult result,
         Func<Task> checkpoint, CancellationToken token)
     {
@@ -456,6 +478,7 @@ public sealed class SiteCrawlHtml(SiteCrawlHttp http, FileUploadAppService files
             return null;
         // 內文裡的商品 QRcode 一樣略過（圖片會被拿掉），不記警告（2026-12-17 重新匯入後這條路徑仍每個商品一則）。
         if (IsQrCodeImage(uri)) return null;
+        if (KeepExternalImage(uri, baseUrl) is { } external) return external;
         try
         {
             var file = await files.ImportCrawlImageFileAsync(new UriBuilder(uri) { Fragment = "" }.Uri,

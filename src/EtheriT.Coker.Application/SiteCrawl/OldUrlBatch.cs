@@ -75,26 +75,17 @@ internal sealed class OldUrlBatch
         var userId = await user.GetUserId();
         foreach (var batch in pending.Values.Where(x => SiteCrawlHttp.IsAllowed(new Uri(x.OriginalUrl), host)).Chunk(200))
         {
-            var valid = new HashSet<(OldUrlKind Kind, long Id)>();
-            foreach (var group in batch.GroupBy(x => x.Kind))
-            {
-                var ids = group.Select(x => x.TargetId).ToArray();
-                var query = group.Key switch
-                {
-                    OldUrlKind.Menu => db.WebMenus.Where(x => x.FK_WebsiteId == site && !x.IsDeleted).Select(x => x.Id),
-                    OldUrlKind.Article => db.Article.Where(x => x.FK_WebsiteId == site && !x.IsDeleted).Select(x => x.Id),
-                    OldUrlKind.Product => db.Prods.Where(x => x.FK_WebsiteId == site && !x.IsDeleted).Select(x => x.Id),
-                    _ => db.FileUploads.Where(x => x.FK_WebsiteId == site && !x.IsDeleted).Select(x => x.Id)
-                };
-                foreach (var id in await query.Where(id => ids.Contains(id)).ToListAsync())
-                    valid.Add((group.Key, id));
-            }
             var hashes = batch.Select(x => x.Hash).ToArray();
-            var existing = await db.SiteOldUrls.Where(x => x.FK_WebsiteId == site && !x.IsDeleted && hashes.Contains(x.Hash))
-                .ToDictionaryAsync(x => x.Hash);
+            var saved = await db.SiteOldUrls.IgnoreQueryFilters().Where(x => x.FK_WebsiteId == site && hashes.Contains(x.Hash) && (!x.IsDeleted || x.IsManual))
+                .ToListAsync();
+            var existing = saved.Where(x => !x.IsDeleted).ToDictionary(x => x.Hash);
+            var valid = await OldUrlRedirect.ExistingTargetsAsync(db, site, batch.Concat(saved.Where(x => x.IsManual)), CancellationToken.None);
+            // 人工新增或刪除過的以人工為準；目的地已刪除時失效，由這次匯入接手。
+            var manual = saved.Where(x => x.IsManual && valid.Contains((x.Kind, x.TargetId)) && (!x.IsDeleted || !existing.ContainsKey(x.Hash)))
+                .Select(x => x.Hash).ToHashSet();
             foreach (var item in batch)
             {
-                if (!valid.Contains((item.Kind, item.TargetId))) continue;
+                if (manual.Contains(item.Hash) || !valid.Contains((item.Kind, item.TargetId))) continue;
                 if (!existing.TryGetValue(item.Hash, out var row))
                 {
                     row = new SiteOldUrl { FK_WebsiteId = site, Hash = item.Hash, MatchKey = item.MatchKey };
@@ -106,6 +97,7 @@ internal sealed class OldUrlBatch
                 row.ListMenuId = item.ListMenuId;
                 row.OriginalUrl = item.OriginalUrl;
                 row.DetailHash = item.DetailHash;
+                row.IsManual = false;
                 db.Entry(row).DetectChanges();
                 user.setOptionParameter(row, userId);
             }

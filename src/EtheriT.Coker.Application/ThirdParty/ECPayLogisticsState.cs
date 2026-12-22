@@ -62,7 +62,10 @@ namespace EtheriT.Coker.Application.ThirdParty
             // Receipt is not automatic order completion: preserve the merchant's completion/refund window.
             if ((order.State == OrderStatusEnum.待確認 || order.State == OrderStatusEnum.已付款 || order.State == OrderStatusEnum.待付款) &&
                 new[] { "2068", "3032", "3006", "3015", "3120", "3312", "3313", "7004", "3003", "3307", "3308", "3309", "3314", "2063", "2073", "2098", "3018", "3029", "2067", "3022" }.Contains(code))
+            {
                 order.State = OrderStatusEnum.已出貨;
+                order.ShippedDate = DateTime.Now;
+            }
         }
 
         internal static string TrackingNumber(Order_Logistics? logistics, string? fallback)

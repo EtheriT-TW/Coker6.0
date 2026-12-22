@@ -25,6 +25,11 @@ namespace EtheriT.Coker.Application.BackgroundJob
             _recurringJobManager.AddOrUpdate<AssistantChatRetentionWorking>("AssistantChatRetention",
                 job => job.CleanupExpiredAsync(), Cron.Daily(2, 40),
                 new RecurringJobOptions { TimeZone = TimeZoneInfo.Local });
+            _recurringJobManager.AddOrUpdate<OrderAutoCompleteWorking>(
+                "OrderAutoComplete",
+                job => job.CompleteShippedOrdersAsync(),
+                Cron.Daily(2, 10),
+                new RecurringJobOptions { TimeZone = TimeZoneInfo.Local });
             _recurringJobManager.AddOrUpdate<UserHabitsWorking>("UserHabits", job => job.HabitCollection(), Cron.Daily(18,30));
             _recurringJobManager.AddOrUpdate<TagProductIdfWorking>(
                 "TagProductIdf",

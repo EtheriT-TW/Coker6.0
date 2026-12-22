@@ -192,6 +192,7 @@
             this.syncToggles();
             this.syncPopularDisplay();
             this.updatePageTypeUi();
+            void co.OldUrl.show("Menu", $form.find('[name="id"]').val());
         };
 
         this.prepareAdd = function () {
@@ -206,6 +207,7 @@
             this.syncPopularDisplay();
             this.updatePageTypeUi();
             $root.find(".card-header>a").addClass("d-none");
+            void co.OldUrl.show("Menu", 0);
         };
 
         this.clearUploads = function () {

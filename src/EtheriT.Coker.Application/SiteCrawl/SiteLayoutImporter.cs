@@ -31,6 +31,9 @@ internal sealed class SiteLayoutResult
     public int ArticlesUpdated { get; set; }
     public int ArticlesFetched { get; set; }
     public bool ArticleLimitReached { get; set; }
+    // 和其他文章內容相同而沒有匯入的文章；畫面最多列 50 篇，完整清單在匯入紀錄。
+    public int ArticlesDuplicated { get; private set; }
+    public List<string> DuplicateArticles { get; } = [];
     public int TagsCreated { get; set; }
     public int DirectoriesCreated { get; set; }
     public int ListPagesBound { get; set; }
@@ -74,6 +77,8 @@ internal sealed class SiteLayoutResult
     public int LinksRenamed { get; set; }
     public List<string> Errors { get; } = [];
     public int ErrorCount { get; private set; }
+    public int LoggedWarnings => Logs.Warnings;
+    public int LoggedErrors => Logs.Errors;
     internal bool ScanComplete { get; set; }
     internal string? OrgName { get; set; }
     internal SiteCrawlImportState? ImportState { get; set; }
@@ -144,6 +149,13 @@ internal sealed class SiteLayoutResult
     public string Serialize() => JsonSerializer.Serialize(this, JsonSerializerOptions.Web);
 
     internal void CountUnchanged() => Unchanged++;
+
+    internal void AddDuplicateArticle(string message)
+    {
+        ArticlesDuplicated++;
+        if (DuplicateArticles.Count < 50) DuplicateArticles.Add(message);
+        Logs.Info(Logs.Stage, "略過重複文章：" + message);
+    }
 
     internal bool CheckContentUnchanged(SiteCrawlContentSnapshot before, SiteCrawlContentSnapshot? after, string title)
     {

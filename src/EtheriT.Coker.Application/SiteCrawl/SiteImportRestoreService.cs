@@ -189,6 +189,8 @@ public sealed class SiteImportRestoreService(CokerDbContext db, LoginUserData us
                     foreach (var row in rows)
                     {
                         row.IsDeleted = true;
+                        // 跟著檔案回收，不是人工刪除；檔案還原後重新匯入要能再建立。
+                        row.IsManual = false;
                         db.Entry(row).DetectChanges();
                         user.setOptionParameter(row, userId);
                     }

@@ -3588,6 +3588,10 @@ namespace EtheriT.Coker.Application.Order
 
                         break;
 
+                    case OrderStatusEnum.已出貨:
+                        orderHeader.ShippedDate = now;
+                        break;
+
                     case OrderStatusEnum.已完成:
                         orderHeader.CompletedDate = now;
                         break;

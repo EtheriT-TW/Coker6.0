@@ -40,6 +40,7 @@
         "wwwroot/js/CokerCore/Member.js",
         "wwwroot/js/CokerCore/Marketing.js",
         "wwwroot/js/CokerCore/ObjectType.js",
+        "wwwroot/js/CokerCore/OldUrl.js",
         "wwwroot/js/CokerCore/Order.js",
         "wwwroot/js/CokerCore/Others.js",
         "wwwroot/js/CokerCore/PowerManagement.js",

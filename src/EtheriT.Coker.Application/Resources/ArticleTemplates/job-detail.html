@@ -1,0 +1,55 @@
+<div id="jobDetail" class="job-detail">
+    <div id="jobHero" class="hero" data-edit-key="hero" data-edit-label="職缺主視覺" data-edit-type="section">
+        <div id="jobHeroText">
+            <div id="jobHeroTags" class="tags" data-edit-empty="hide">
+                <span id="jobArea" class="tag" data-edit-empty="hide"><i class="material-symbols-outlined notranslate">place</i><span data-edit-order="2" data-edit-key="hero.area" data-edit-label="工作地區（例：苓雅區）" data-edit-type="String"></span></span>
+                <span id="jobTags" class="tags" data-edit-template="jobTagItem" data-edit-type="Tags">
+                    <span id="jobTagItem" class="tag category d-none"><i class="material-symbols-outlined notranslate">storefront</i><a data-edit-format="{value}" data-edit-type="Link"></a></span>
+                </span>
+                <span id="jobTypes" class="tags" data-edit-order="3" data-edit-template="jobTypeItem" data-edit-key="hero.jobTypes" data-edit-label="工作型態（例：工讀可）" data-edit-type="List">
+                    <span id="jobTypeItem" class="tag type d-none"><i class="material-symbols-outlined notranslate">work</i><span data-edit-format="{value}" data-edit-type="String"></span></span>
+                </span>
+            </div>
+            <h1 id="jobTitle" data-edit-order="1" data-edit-required="true" data-edit-key="pageTitle" data-edit-label="職缺名稱" data-edit-type="PageTitle"></h1>
+            <p id="jobPay" class="pay" data-edit-order="4" data-edit-empty="hide" data-edit-key="hero.pay" data-edit-label="薪資（例：時薪 205 元、面議）" data-edit-type="String"></p>
+        </div>
+        <img id="jobImage" alt="" data-edit-order="5" data-edit-key="hero.image" data-edit-label="職缺情境圖片" data-edit-type="Image" />
+    </div>
+    <div id="jobLayout" class="layout">
+        <div id="jobContent" class="panel" data-edit-key="content" data-edit-label="職缺內容" data-edit-type="section">
+            <section id="jobOverview" data-edit-empty="hide">
+                <h2><i class="material-symbols-outlined notranslate">description</i>職缺介紹</h2>
+                <p data-edit-key="content.overview" data-edit-label="職缺介紹" data-edit-type="Textarea"></p>
+            </section>
+            <section id="jobDuties" data-edit-empty="hide">
+                <h2><i class="material-symbols-outlined notranslate">assignment</i>職務說明</h2>
+                <p data-edit-key="content.duties" data-edit-label="職務說明" data-edit-type="Textarea"></p>
+            </section>
+            <section id="jobHours" data-edit-empty="hide">
+                <h2><i class="material-symbols-outlined notranslate">schedule</i>工作時間</h2>
+                <p data-edit-key="content.hours" data-edit-label="工作時間" data-edit-type="Textarea"></p>
+            </section>
+            <section id="jobBenefits" data-edit-empty="hide">
+                <h2><i class="material-symbols-outlined notranslate">featured_seasonal_and_gifts</i>福利制度</h2>
+                <p data-edit-key="content.benefits" data-edit-label="福利制度" data-edit-type="Textarea"></p>
+            </section>
+        </div>
+        <section id="jobContact" class="panel apply" data-edit-empty="hide" data-edit-key="contact" data-edit-label="聯絡方式" data-edit-type="section">
+            <h2><i class="material-symbols-outlined notranslate">place</i>聯絡方式</h2>
+            <p data-edit-empty="hide"><strong data-edit-key="contact.company" data-edit-label="公司／店家名稱" data-edit-type="String"></strong></p>
+            <p data-edit-empty="hide"><span data-edit-key="contact.intro" data-edit-label="聯絡說明" data-edit-type="Textarea"></span></p>
+            <p data-edit-empty="hide">
+                <span id="jobPhones" data-edit-template="jobPhoneItem" data-edit-key="contact.phones" data-edit-label="聯絡電話" data-edit-type="List">
+                    <a id="jobPhoneItem" class="d-block d-none" data-link-type="phone" data-edit-format="{value}" data-edit-type="Link"></a>
+                </span>
+            </p>
+            <address class="address" data-edit-empty="hide">
+                <span data-edit-key="contact.method" data-edit-label="應徵方式（例：意者請親洽）" data-edit-type="String"></span><br />
+                <strong data-edit-key="contact.address" data-edit-label="應徵地址" data-edit-type="String"></strong><br />
+                <span data-edit-key="contact.addressNote" data-edit-label="地址補充（例：近輔仁路）" data-edit-type="String"></span>
+            </address>
+            <p class="note" data-edit-empty="hide"><span data-edit-key="contact.notice" data-edit-label="注意事項（例：不接受電話應徵）" data-edit-type="String"></span></p>
+            <iframe id="jobMap" class="job-map" frameborder="0" title="應徵地點地圖" loading="lazy" data-edit-ref="contact.address" data-edit-type="Map"></iframe>
+        </section>
+    </div>
+</div>

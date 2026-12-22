@@ -1,0 +1,23 @@
+@* 編輯畫面底下的舊網址對照；Model：Menu、Article、Product、File。由 co.OldUrl.show(類型, Id) 載入，沒匯入過的站台維持隱藏。 *@
+@model string
+@inject EtheriT.Coker.Application.LoginUserData OldUrlUser
+
+<section class="border rounded bg-white text-body p-3 mb-3 d-none" data-old-url="@Model" data-website-id="@(await OldUrlUser.GetWebsiteId())"
+         aria-labelledby="OldUrlTitle@(Model)">
+    <h6 id="OldUrlTitle@(Model)" class="fw-bold mb-1">舊網址對照</h6>
+    <div class="alert alert-info fw-bold px-3 py-2 mb-2">
+        訪客開啟下列舊網址時，會跳到這裡。<br />
+        新增、編輯和刪除會立即生效，不用另外儲存。
+    </div>
+    <ul class="list-group mb-2" data-old-url-rows></ul>
+    <div class="row g-2">
+        <div class="col-12 col-sm">
+            <input type="text" class="form-control" maxlength="2048" autocomplete="off" data-old-url-input
+                   placeholder="例如 /about.asp?id=3" aria-label="要新增的舊網址" />
+        </div>
+        <div class="col-12 col-sm-auto">
+            <button type="button" class="btn btn-outline-primary w-100" data-old-url-add>新增舊網址</button>
+        </div>
+    </div>
+    <p class="small mt-2 mb-0" role="status" data-old-url-message></p>
+</section>

@@ -21,6 +21,7 @@ public sealed class SiteImportHistoryController(LoginUserData user, SiteImportHi
 {
     private const int MaxSelected = 50000;
     private const int MaxConfirmLength = 200;
+    private const int MaxKeywordLength = 2048;
     // 全站還原只會列出同名衝突，不需要和清除匯入資料一樣大的上限；勾選的項目會存進背景任務的參數。
     private const int MaxFullRestoreSelected = 2000;
 
@@ -29,6 +30,15 @@ public sealed class SiteImportHistoryController(LoginUserData user, SiteImportHi
     {
         if (!await CanAccessAsync(websiteId)) return Forbid();
         return Ok(new { rows = await history.ListAsync(websiteId, HttpContext.RequestAborted) });
+    }
+
+    // 舊站網址與目前新站網址的對照，只讀。
+    [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> OldUrls(long websiteId, string? keyword, OldUrlKind? kind, int page = 1)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        if (keyword?.Length > MaxKeywordLength) return BadRequest(new { message = "搜尋文字太長。" });
+        return Ok(await history.OldUrlsAsync(websiteId, keyword, kind, page, HttpContext.RequestAborted));
     }
 
     [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]

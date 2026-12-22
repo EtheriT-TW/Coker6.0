@@ -49,6 +49,7 @@ namespace EtheriT.Coker.Core.Models
         public long Payment { get; set; }
         public OrderStatusEnum State { get; set; }
         public DateTime? CompletedDate { get; set; }
+        public DateTime? ShippedDate { get; set; }
         public decimal Subtotal { get; set; }
         public decimal? Discount { get; set; }
         public string? DiscountBreakdownJson { get; set; }

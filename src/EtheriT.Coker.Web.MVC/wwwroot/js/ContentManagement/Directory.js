@@ -33,6 +33,7 @@ function PageReady() {
         $DirectorytTags = DirectorytForms.find(".InputTag").TagListModalInit();
         $DirectoryReverseTags = DirectorytForms.find(".InputReverseTag").TagListModalInit();
         DirectoryEventsInit();
+        BatchTemplateInit();
     }
 
     ArticleManager.init({
@@ -127,6 +128,8 @@ function parseRoute(hash) {
 }
 
 function enterRoute(route) {
+    $("#BtnBatchTemplate").toggleClass("d-none", route.mode !== "directory-list");
+
     // 離開匯入頁時停止輪詢進度。
     if (route.scope === "import") {
         ArticleImport.enterRoute(route);
@@ -136,6 +139,8 @@ function enterRoute(route) {
 
     if (route.scope === "article") {
         ArticleManager.enterRoute(route);
+        // 寫在這裡而不是 ArticleManager：那支是沒帶版本號的 import，瀏覽器會繼續用舊的快取。
+        void co.OldUrl.show("Article", route.mode === "article-editor" ? route.articleId : 0);
         return;
     }
 
@@ -186,7 +191,7 @@ function DirectoryElementInit() {
 function LoadArticleTemplates() {
     co.Directory.GetArticleTemplates().done(function (list) {
         (list || []).forEach(function (item) {
-            $("<option>").val(item.key).text(item.name).attr("title", item.description).appendTo($templateKey);
+            $("<option>").val(item.key).text(item.name).attr("title", item.description).appendTo($templateKey.add("#BatchTemplateKey"));
         });
         // 清單比目錄資料晚回來時，補選目錄已儲存的樣板。
         if (loadedTemplateKey) $templateKey.val(loadedTemplateKey);
@@ -216,7 +221,7 @@ function BuildApplyMessage(info) {
         "是否將此目錄底下 <b>" + info.applicableCount + "</b> 篇文章都改為使用「" + EscapeHtml(info.templateName) + "」樣板？",
         "文章的草稿與發布內容都會被覆蓋，可在各文章的還原歷程找回。"
     ];
-    if (info.noDataCount > 0) lines.push("另有 " + info.noDataCount + " 篇不是由資料匯入建立，不會套用。");
+    if (info.noDataCount > 0) lines.push("另有 " + info.noDataCount + " 篇沒有可套用的欄位資料，樣式不會改變。");
     if (info.noPermissionCount > 0) lines.push("另有 " + info.noPermissionCount + " 篇您沒有編輯權限，不會套用。");
     if (info.missingFieldLabels && info.missingFieldLabels.length > 0) {
         lines.push("新樣板沒有以下欄位，這些資料套用後不會顯示：" + info.missingFieldLabels.map(EscapeHtml).join("、"));
@@ -229,7 +234,7 @@ function AskApplyArticleTemplate(directoryId, templateKey, fromTemplateKey, isMa
     var done = $.Deferred();
     co.Directory.GetArticleTemplateChangeInfo(directoryId, templateKey, fromTemplateKey).done(function (info) {
         if (!info || info.applicableCount === 0) {
-            if (isManual) co.sweet.warn("沒有可套用的文章", "這個目錄沒有由資料匯入建立的文章。");
+            if (isManual) co.sweet.warn("沒有可套用的文章", "這個目錄的文章都沒有可套用到此樣板的欄位資料。");
             else co.sweet.success("已成功儲存", null, true);
             done.resolve();
             return;
@@ -251,6 +256,127 @@ function AskApplyArticleTemplate(directoryId, templateKey, fromTemplateKey, isMa
         done.resolve();
     });
     return done.promise();
+}
+
+function BuildBatchApplyMessage(templateName, infos) {
+    var sum = function (key) {
+        return infos.reduce(function (total, info) { return total + info[key]; }, 0);
+    };
+    var applicableCount = sum("applicableCount");
+    var noDataCount = sum("noDataCount");
+    var noPermissionCount = sum("noPermissionCount");
+    var missingLabels = [...new Set(infos.flatMap(function (info) { return info.missingFieldLabels || []; }))];
+
+    var lines = ["是否將選取的 <b>" + infos.length + "</b> 個目錄都改為使用「" + EscapeHtml(templateName) + "」樣板？"];
+    if (applicableCount > 0) {
+        lines.push("目錄底下共 <b>" + applicableCount + "</b> 篇文章的草稿與發布內容都會被覆蓋，可在各文章的還原歷程找回。");
+    } else {
+        lines.push("<b>這些目錄沒有可套用的文章，文章樣式不會改變</b>，只會更新目錄的樣板設定。");
+    }
+    if (noDataCount > 0) lines.push("另有 " + noDataCount + " 篇沒有可套用的欄位資料，樣式不會改變。");
+    if (noPermissionCount > 0) lines.push("另有 " + noPermissionCount + " 篇您沒有編輯權限，不會套用。");
+    if (infos.length > 1 && applicableCount + noDataCount + noPermissionCount > 0) lines.push("（同一篇文章在多個目錄時會重複計算）");
+    if (missingLabels.length > 0) {
+        lines.push("新樣板沒有以下欄位，這些資料套用後不會顯示：" + missingLabels.map(EscapeHtml).join("、"));
+    }
+    return lines.join("<br>");
+}
+
+function ShowBatchApplyResult(result) {
+    var lines = [];
+    if (result.updatedCount > 0) lines.push("已更新 " + result.updatedCount + " 個目錄的樣板。");
+    if (result.queuedCount > 0) lines.push("其中 " + result.queuedCount + " 個目錄的文章會在背景依序套用，完成後會收到通知。");
+    if (result.failures.length === 0 && result.queuedCount === 0) {
+        co.sweet.warn("文章樣式沒有改變", lines[0] + "<br>但目錄裡沒有可套用的文章，只更新了目錄設定。");
+        return;
+    }
+    if (result.failures.length === 0) {
+        co.sweet.success(lines.join("<br>"));
+        return;
+    }
+    result.failures.forEach(function (failure) {
+        lines.push(EscapeHtml("「" + failure.title + "」未套用：" + failure.message));
+    });
+    co.sweet.warn("部分目錄沒有套用", lines.join("<br>"));
+}
+
+// 目錄列表的「批次套用樣板」：選一個樣板與多個文章目錄一起套用。
+function BatchTemplateInit() {
+    var $modal = $("#BatchTemplateModal");
+    if (!$modal.length) return;
+
+    var $key = $modal.find("#BatchTemplateKey");
+    var $all = $modal.find("#BatchTemplateAll");
+    var $list = $modal.find(".batch-template-list");
+    var $submit = $modal.find(".btn-batch-template-submit");
+    var directories = [];
+
+    function selectedDirectories() {
+        var ids = $list.find("input:checked").map(function () { return Number(this.value); }).get();
+        return directories.filter(function (directory) { return ids.includes(directory.id); });
+    }
+
+    function refresh() {
+        var count = selectedDirectories().length;
+        $all.prop({
+            checked: count > 0 && count === directories.length,
+            indeterminate: count > 0 && count < directories.length,
+            disabled: directories.length === 0
+        });
+        $modal.find(".batch-template-count").text("已選 " + count + " / " + directories.length);
+        $submit.prop("disabled", !$key.val() || count === 0);
+    }
+
+    $("#BtnBatchTemplate").on("click", function () {
+        co.Directory.GetArticleTemplateDirectories().done(function (list) {
+            directories = list || [];
+            $key.val("");
+            $list.empty().append(directories.map(function (directory) {
+                return $("<label class='list-group-item d-flex align-items-start gap-2'></label>").append(
+                    $("<input type='checkbox' class='form-check-input flex-shrink-0'>").val(directory.id),
+                    $("<span class='flex-grow-1 text-break'></span>").text(directory.title || "（未命名）"),
+                    $("<span class='text-muted small flex-shrink-0'></span>").text(directory.templateName || "未設定樣板")
+                );
+            }));
+            $modal.find(".batch-template-empty").toggleClass("d-none", directories.length > 0);
+            refresh();
+            $modal.modal("show");
+        }).fail(function (xhr) {
+            co.sweet.error("無法取得目錄清單", EscapeHtml(ErrorMessage(xhr)));
+        });
+    });
+
+    $key.on("change", refresh);
+    $list.on("change", "input", refresh);
+    $all.on("change", function () {
+        $list.find("input").prop("checked", this.checked);
+        refresh();
+    });
+
+    $submit.on("click", function () {
+        var templateKey = $key.val();
+        var templateName = $key.find("option:selected").text();
+        var selected = selectedDirectories();
+        // 先關掉視窗再跳確認，避免兩層視窗互搶焦點；取消時重新打開並保留選取。
+        $modal.modal("hide");
+        co.sweet.loading("正在確認套用範圍");
+        Promise.all(selected.map(function (directory) {
+            return co.Directory.GetArticleTemplateChangeInfo(directory.id, templateKey, directory.templateKey);
+        })).then(function (infos) {
+            co.sweet.confirm("批次套用樣板", BuildBatchApplyMessage(templateName, infos), "全部套用", "取消", function () {
+                co.sweet.loading("正在套用樣板");
+                co.Directory.ApplyArticleTemplateBatch(templateKey, selected.map(function (directory) { return directory.id; }))
+                    .done(ShowBatchApplyResult)
+                    .fail(function (xhr) {
+                        co.sweet.error("無法套用樣板", EscapeHtml(ErrorMessage(xhr)));
+                    });
+            }, function () {
+                $modal.modal("show");
+            });
+        }, function (xhr) {
+            co.sweet.error("無法取得樣板資訊", EscapeHtml(ErrorMessage(xhr)));
+        });
+    });
 }
 
 function DirectoryEventsInit() {

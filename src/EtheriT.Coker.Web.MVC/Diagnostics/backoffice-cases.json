@@ -1505,8 +1505,8 @@
         {
           "id": "Page.Index.site-old-urls",
           "title": "匯入舊網址與目前頁面、檔案的對照",
-          "steps": "以隔離記憶體站台重複匯入，變更選單路徑，查詢分頁、追蹤參數、不同語系、檔案和跨站網址，再下架、清除與恢復對照。",
-          "expected": "只取得本站有效目的地，重複匯入不增加筆數，改名後取得新路徑，清除後失效，恢復後可用。僅允許 GET 和 HEAD，預設暫時轉址。",
+          "steps": "以隔離記憶體站台重複匯入，變更選單路徑，查詢分頁、追蹤參數、不同語系、檔案和跨站網址，列出對照清單，再下架、清除與恢復對照。最後從編輯畫面的功能新增、編輯、刪除舊網址並再次匯入。",
+          "expected": "只取得本站有效目的地，重複匯入不增加筆數，改名後取得新路徑，清單顯示目前新網址且可搜尋，下架後清單標示失效，清除後失效，恢復後可用。僅允許 GET 和 HEAD，預設暫時轉址。人工新增只接受舊站網域，已屬於其他資料時擋下，重新匯入保留人工新增與刪除，目的地已刪除時由匯入接手。",
           "mode": "isolated",
           "executor": "sandbox/site-old-urls"
         },
@@ -1944,6 +1944,8 @@
       "sources": [
         "Controllers/ContentManagementController.cs",
         "Controllers/api/ArticleImportController.cs",
+        "Controllers/api/ArticleTemplateController.cs",
+        "../EtheriT.Coker.Application/ArticleTemplates/ArticleTemplateAppService.cs",
         "Diagnostics/BackofficeSandboxArticleImportChecks.cs",
         "Views/ContentManagement/Directory.cshtml",
         "Diagnostics/BackofficeBrowserChecks.cs",
@@ -1974,6 +1976,21 @@
           "title": "目錄權限視窗窄版排版與角色操作",
           "steps": "使用啟用目錄功能的測試站台，準備有長標題的測試目錄與多個角色，其中至少一個角色名稱很長。以有設定權限的管理帳號，在 320px、375px、768px 及桌面寬度從目錄列開啟權限視窗。捲動清單、切換勾選，分別測試取消與確認後重開。再以沒有設定權限的帳號核對入口。",
           "expected": "窄版角色使用單欄，寬版依空間並排；長標題及角色名稱可換行，關閉按鈕與底部操作仍可點按，無需橫向捲動。取消不儲存，確認後保留勾選結果，沒有設定權限的帳號無入口。",
+          "mode": "review"
+        },
+        {
+          "id": "ContentManagement.Directory.sandbox-directory-batch-template",
+          "title": "多個目錄更換文章樣板",
+          "steps": "在獨立記憶體資料建立兩個文章目錄、一個商品目錄與一個其他站台目錄，讀取可選目錄後更換兩個文章目錄的樣板，再嘗試商品目錄、其他站台目錄與不存在的樣板。最後對含舊站職缺文章與手動文章的目錄套用職缺詳情樣板。",
+          "expected": "清單只有本站文章目錄並顯示目前樣板；兩個目錄都改為新樣板且記錄修改者，其餘欄位不變；不合法的目錄或樣板遭拒絕且資料不變。舊站職缺文章轉成樣板欄位並保留電話連結，原內容進入還原歷程，手動文章不變。不涵蓋背景工作、HTTP 權限、SQL 或瀏覽器。",
+          "mode": "isolated",
+          "executor": "sandbox/directory-batch-template"
+        },
+        {
+          "id": "ContentManagement.Directory.batch-template-browser",
+          "title": "批次套用樣板視窗與背景套用",
+          "steps": "使用測試站台，準備多個文章目錄（含匯入文章、手動文章、沒有文章、同一篇文章屬於兩個目錄）。在 320px、768px 與桌面寬度從目錄列表開啟視窗，操作全選、部分選取與取消確認後重開，再套用樣板。其中一個目錄先啟動重新套用，未完成時再批次套用。另以沒有修改權限及只授權部分目錄的帳號核對。",
+          "expected": "按鈕在返回選單左側且只於目錄列表顯示；未選樣板或目錄時不能套用；取消確認保留選取。確認訊息顯示目錄數、文章數與不會顯示的欄位。匯入文章依序更新並可由還原歷程找回，手動文章不變，每個有匯入文章的目錄各收到一則含目錄名稱的通知。套用中的目錄列為未套用且樣板不變，其他目錄照常完成。沒有修改權限者無按鈕且直接呼叫被拒，受限帳號只看得到授權目錄。",
           "mode": "review"
         },
         {

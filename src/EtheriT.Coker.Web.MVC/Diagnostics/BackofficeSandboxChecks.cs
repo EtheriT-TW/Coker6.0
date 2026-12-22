@@ -70,6 +70,7 @@ public static partial class BackofficeSandboxChecks
         ["sandbox/marquee-delete"] = "ContentManagement.Marquee"
         , ["sandbox/certificate-crud"] = "ProductManagement.TechnicalCertificate"
         , ["sandbox/directory-crud"] = "ContentManagement.Directory"
+        , ["sandbox/directory-batch-template"] = "ContentManagement.Directory"
         , ["sandbox/article-import-cover"] = "ContentManagement.Directory"
         , ["sandbox/article-import-description"] = "ContentManagement.Directory"
         , ["sandbox/cust-search-settings"] = "SearchManagement.CustSearch"
@@ -177,6 +178,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/marquee-delete": await MarqueeDelete(sandbox); break;
             case "sandbox/certificate-crud": await CertificateCrud(sandbox); break;
             case "sandbox/directory-crud": await DirectoryCrud(sandbox); break;
+            case "sandbox/directory-batch-template": await DirectoryBatchTemplate(sandbox); break;
             case "sandbox/article-import-cover": await ArticleImportCover(sandbox); break;
             case "sandbox/article-import-description": await ArticleImportDescription(sandbox); break;
             case "sandbox/cust-search-settings": await CustSearchSettings(sandbox); break;

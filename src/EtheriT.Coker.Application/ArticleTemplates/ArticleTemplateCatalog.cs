@@ -23,7 +23,8 @@ public static class ArticleTemplateCatalog
 
     private static readonly ArticleTemplateInfoDto[] Definitions =
     [
-        new("vendor-profile", "廠商介紹", "公司主視覺、簡介、營運項目、Logo 圖片與廠商資訊（含地圖）")
+        new("vendor-profile", "廠商介紹", "公司主視覺、簡介、營運項目、Logo 圖片與廠商資訊（含地圖）"),
+        new("job-detail", "職缺詳情", "職缺標籤、薪資、職務說明、工作時間、福利與聯絡方式（含地圖）")
     ];
 
     private static readonly ConcurrentDictionary<string, Lazy<ArticleTemplate>> Cache =

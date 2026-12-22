@@ -17,6 +17,7 @@
 @{
     await Html.RenderPartialAsync(@"GrapesComponents\_ScriptComponents");
     var perm = Context.GetPermission();
+    var canBatchTemplate = !articleOnly && perm.CanUpdate;
 }
 <script type="module"
         data-init-function="ContentManagementDirectoryPageReady"
@@ -27,6 +28,13 @@
     <div id="TopLine" class="py-2 px-4">
         <div class="d-flex">
             <div class="title fw-bold fs-3" data-hash-title>@(articleOnly ? "文章管理" : "目錄管理")</div>
+            @* 只在目錄列表顯示（Directory.js enterRoute）；手機只顯示圖示 *@
+            @if (canBatchTemplate)
+            {
+                <button type="button" id="BtnBatchTemplate" class="btn btn-outline-primary align-self-center text-nowrap ms-auto me-2" aria-label="批次套用樣板" title="批次套用樣板">
+                    <span class="material-symbols-outlined align-middle">library_add_check</span><span class="d-none d-sm-inline ms-1">批次套用樣板</span>
+                </button>
+            }
             <a class="btn btn-primary text-decoration-none align-self-center @(articleOnly ? "d-none" : "")"
                data-role="workspace-back"
                data-default-text="返回選單"
@@ -210,6 +218,41 @@
     </div>
 
 </div>
+
+@if (canBatchTemplate)
+{
+    <div class="modal fade" id="BatchTemplateModal" tabindex="-1" aria-labelledby="BatchTemplateModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="BatchTemplateModalLabel">批次套用樣板</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="關閉"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label" for="BatchTemplateKey">要套用的樣板</label>
+                    <select id="BatchTemplateKey" class="form-select">
+                        <option value="">請選擇樣板</option>
+                    </select>
+                    <div class="form-text mb-3">會重新產生由資料匯入建立的文章；「職缺詳情」樣板也能套用舊站格式的職缺文章。其他文章不受影響。</div>
+
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div class="form-check mb-0">
+                            <input id="BatchTemplateAll" class="form-check-input" type="checkbox">
+                            <label class="form-check-label" for="BatchTemplateAll">全選文章目錄</label>
+                        </div>
+                        <span class="batch-template-count text-muted small" aria-live="polite"></span>
+                    </div>
+                    <div class="batch-template-list list-group" role="group" aria-label="要被套用的目錄"></div>
+                    <div class="batch-template-empty text-muted d-none">目前沒有文章目錄。</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="button" class="btn btn-primary btn-batch-template-submit" disabled>套用</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
 
 <!-- Directory Facet Config Modal -->
 <div class="modal fade" id="facetModal" tabindex="-1" aria-labelledby="facetModalLabel" aria-hidden="true">

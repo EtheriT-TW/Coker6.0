@@ -614,6 +614,8 @@
         "Diagnostics/BackofficeReadOnlyChecks.cs",
         "Controllers/api/ThirdPartyController.cs",
         "Diagnostics/BackofficeSandboxLinePayChecks.cs",
+        "Diagnostics/BackofficeSandboxOrderAutoCompleteChecks.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/OrderAutoCompleteWorking.cs",
         "Diagnostics/BackofficeSandboxChecks.cs",
         "../EtheriT.Coker.Application/ThirdParty/LinePayAppService.cs",
         "../EtheriT.Coker.Application/ThirdParty/LinePayDiagnostics.cs",
@@ -738,6 +740,14 @@
           "expected": "每次簽章涵蓋實際 V4 路徑及原樣 body/query，請求與回應均有本站追蹤紀錄；V4 DTO 保留精確交易編號與清算單位。取消授權不送商品，全額退款省略退款金額。拒絕與未知分開，逾時／HTTP／無效 JSON／缺錯誤碼不重送；Log 不含敏感封包與例外訊息，獨立紀錄不保存呼叫端尚未提交的業務變更，稽核保存失敗仍保留金流成功。這是隔離規則檢測，不代表真實 LINE Pay、SQL、回呼或瀏覽器通過；尚未執行。 編譯回歸：稽核 Entity 使用完整命名空間別名，避免與 Application.AuditLog 命名空間衝突；Application 與 MVC 均需由使用者重新編譯確認，新型別不得改為複製到 MVC。",
           "mode": "isolated",
           "executor": "sandbox/linepay-v4"
+        },
+        {
+          "id": "OrderManagement.Index.order-auto-complete",
+          "title": "已出貨滿 14 天自動完成",
+          "steps": "在獨立記憶體資料庫建立開啟與未開啟「出貨後自動完成訂單」的兩個站，放入依出貨時間、最後編輯時間、下單時間滿 14 天的已出貨訂單，以及未滿 14 天、有退款紀錄、站台未開啟的訂單，執行自動完成排程兩次。環境要求：已編譯部署的後台與記憶體資料庫；不寄信、不修改客戶資料庫。",
+          "expected": "只有開啟站台中滿 14 天且無退款紀錄的訂單改為已完成並寫入完成時間；每筆各發一次回饋紅利、各寫一筆「系統自動完成」AuditLog；其他訂單維持已出貨；第二次執行不重複發紅利或寫紀錄。這是隔離規則檢測，不代表 SQL 交易或真實排程通過。",
+          "mode": "isolated",
+          "executor": "sandbox/order-auto-complete"
         }
       ]
     },

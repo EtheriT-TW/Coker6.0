@@ -97,6 +97,13 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations.Seed
             modelBuilder.Entity<StoreSet>().HasData(
                 new StoreSet
                 {
+                    Id = 42, key = "OrderAutoComplete", name = "出貨後自動完成訂單", FK_StoreSetGroupId = 2,
+                    type = SeoSetDataTypeEnum.checkBox, DefaultValue = "false", maxlength = 5, pattern = "", jobID = "M001",
+                    memo = "啟用後，訂單改為已出貨滿 14 天仍未改狀態時，系統會在半夜自動改為已完成並發放回饋紅利，不寄送通知信。",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
                     Id = 41, key = "SiteNoIndex", name = "禁止全站搜尋收錄", FK_StoreSetGroupId = 10,
                     type = SeoSetDataTypeEnum.checkBox, DefaultValue = "false", maxlength = 5, pattern = "", jobID = "S000",
                     memo = "啟用後，本站公開頁面將禁止搜尋引擎收錄；網站地圖仍依內容本身的顯示與單頁收錄設定產生。訪客仍可透過網址瀏覽，既有搜尋結果不會立即消失。各語系子站需分別設定。",
@@ -659,6 +666,11 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations.Seed
                 }
             );
             modelBuilder.Entity<storeSetItem>().HasData(
+                new storeSetItem
+                {
+                    Id = 38, Key = "true", Value = "已出貨滿 14 天自動完成", FK_StoreSetId = 42,
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Local)
+                },
                 new storeSetItem
                 {
                     Id = 37, Key = "true", Value = "禁止全站搜尋收錄", FK_StoreSetId = 41,

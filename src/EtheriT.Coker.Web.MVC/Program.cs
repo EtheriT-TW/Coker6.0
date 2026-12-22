@@ -296,6 +296,7 @@ builder.Services.AddTransient<ITemplatesApplicationService, TemplatesApplication
 builder.Services.AddScoped<UserHabitsWorking>();
 builder.Services.AddScoped<TagProductIdfWorking>();
 builder.Services.AddScoped<LogCleanupWorking>();
+builder.Services.AddScoped<OrderAutoCompleteWorking>();
 builder.Services.AddScoped<AssistantChatRetentionWorking>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AssistantConversationStore>();
 builder.Services.AddOptions<EtheriT.Coker.Application.Shared.Ai.AssistantChatRetentionOptions>()

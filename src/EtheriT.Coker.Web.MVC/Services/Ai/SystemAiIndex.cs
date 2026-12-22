@@ -129,7 +129,16 @@ public static class SystemAiIndex
             "是哪一筆表單。"),
         new("mail.troubleshoot", "通知信或回覆信寄不出去", ["SMTP", "WebData", "OrderList"],
             "先確認寄信伺服器設定（SMTP）與網站資料的寄件信箱；訂單通知信可在訂單列表重送。",
-            "是哪一種信寄不出去、從什麼時候開始。")
+            "是哪一種信寄不出去、從什麼時候開始。"),
+        new("admin.add", "新增後台管理者並限制只能用部分功能", ["PowerCtrl", "ManagerList"],
+            "在權限控制新增（或選擇）一個角色，逐一勾選要開放的功能與檢視／修改／刪除權限並儲存，再把新使用者加入這個角色；帳號狀態與基本資料在管理者名單調整。",
+            "要開放哪些功能、能不能看到客戶個資（查看客戶隱私資訊）。"),
+        new("audit.who", "查誰在什麼時候改了某個設定", ["AuditLogs"],
+            "到操作紀錄依服務名稱、使用者或時間搜尋，查看參數與回應；小助手套用的修改服務名稱是 AiAssistant。",
+            "大概的時間與是哪個功能。"),
+        new("traffic.check", "看網站有多少人瀏覽、哪些頁面最熱門", ["Dashboard", "RemoteAll", "RemotePage", "FlowSizesList"],
+            "儀表板有瀏覽趨勢、熱門頁面與訪客活躍時段；全站瀏覽數量看每日人數與人次，頁面瀏覽數量看各頁人數與停留時間，使用流量統計看流量。",
+            "要看的期間。")
     });
 
     internal static (string Key, string? Note) Split(string value)

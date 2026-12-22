@@ -440,7 +440,93 @@ public static class SystemAiKnowledge
             Operations = ["填寫 SMTP 設定後儲存。"],
             PublicEffect = "前台與系統寄出的所有通知信。"
         },
-        new SystemAiFeature("AiSettings", "AI 服務與助理設定", "設定 AI 服務、模型與功能開關。", "設定權、助理使用權與商品／文章操作權分開。後台助理開關獨立於原有 AI 輔助開關；網站語氣可由個人偏好覆蓋，但不能改變權限。", "Controllers/api/AssistantChatController.cs")
+        // ===== 第 5 批：統計、帳號與權限、AI 管理（2026-12-22）=====
+        new SystemAiFeature("Dashboard", "儀表板",
+            "後台首頁的營運總覽：待確認、待付款、待出貨、配送中的訂單數，庫存警示規格與已售完商品數，本日／本月／上月有效訂單金額（與昨日、上月同期比較），使用空間、本月流量、在線訪客（最近 2 分鐘），待處理表單數。",
+            "另有近 7 天／30 天有效訂單趨勢（排除已取消、付款失敗與暫存訂單，金額含商品小計與運費）、最近 5 筆未完成訂單、瀏覽趨勢（有效瀏覽人次與不重複訪客，可自訂區間）、熱門頁面（本日／本月／今年前 5 名）、訪客活躍時段熱度圖與前 5 個時段、依表單位置分組的表單處理狀態與最近 5 筆提交。數字來自訂單、商品庫存、瀏覽紀錄與聯絡表單，只能檢視，要處理請到各自的功能頁。",
+            "Views/Dashboard/Index.cshtml") {
+            Settings = ["訂單狀態統計", "庫存警示", "有效訂單金額", "使用空間", "本月流量", "在線訪客", "待處理表單", "訂單趨勢", "瀏覽趨勢", "熱門頁面", "訪客活躍時段", "表單處理狀態"],
+            Operations = ["查看各項統計，切換趨勢與熱門頁面的統計區間。", "從最近未完成訂單點「查看全部」到訂單列表。"]
+        },
+        new SystemAiFeature("RemoteAll", "全站瀏覽數量",
+            "依日期列出全站的瀏覽人數（不重複訪客）與人次。",
+            "只能查詢與搜尋，不能修改。各頁面的明細在頁面瀏覽數量；儀表板也有瀏覽趨勢與熱門頁面。",
+            "Views/Remote/Page.cshtml") {
+            Settings = ["日期", "人數", "人次"], Operations = ["依日期搜尋查看。"]
+        },
+        new SystemAiFeature("RemotePage", "頁面瀏覽數量",
+            "依頁面列出瀏覽統計：類別、頁面名稱、日期、人數、人次與人均停留時間（秒）。",
+            "用來看哪些頁面、商品或文章比較多人看、看多久。只能查詢，不能修改。",
+            "Views/Remote/Index.cshtml") {
+            Settings = ["類別", "頁面名稱", "日期", "人數", "人次", "人均停留時間"], Operations = ["搜尋頁面名稱或日期查看。"]
+        },
+        new SystemAiFeature("FlowSizesList", "使用流量統計",
+            "統計本站的網路流量：可切換以年、月、日統計，列出日期、上傳流量、下載流量與總計。",
+            "統計訪客瀏覽前台網站時用掉的流量，包含看網頁、圖片與下載檔案；在後台操作不計入。儀表板的本月流量也是這個數字。只能檢視。",
+            "Views/FlowSize/Index.cshtml") {
+            Settings = ["統計方式（年／月／日）", "上傳流量", "下載流量", "總計"], Operations = ["切換統計方式查看。"]
+        },
+        new SystemAiFeature("ManagerList", "管理者名單",
+            "列出本站的後台管理者帳號（名稱、電話、角色、狀態），可修改管理者的基本資料（姓名、性別、手機、電話、地址）、帳號狀態（未開通、開通、停權）與登入資料（電子郵件、重設密碼）。",
+            "管理者屬於哪個角色、能用哪些功能，是在權限控制設定；這裡管帳號本身。新密碼需 6 個字元以上並同時含英文字母與數字，不可用特殊符號。小助手不讀取也不修改帳號密碼。",
+            "Views/MemberManagement/ManagerList.cshtml") {
+            Settings = ["姓名", "性別", "手機號碼", "聯絡電話", "地址", "帳號狀態", "電子郵件", "新密碼"],
+            Operations = ["搜尋管理者並開啟編輯基本資料、狀態或重設密碼後儲存。"]
+        },
+        new SystemAiFeature("PowerCtrl", "權限控制",
+            "管理後台角色與每個角色能用的功能。左側角色列表可新增角色；角色成員可加入群組、離開群組；可加入新使用者（帳號、暱稱、姓名、電話、密碼）或用帳號／信箱加入現有使用者，也可移除管理者或發送忘記密碼信。",
+            "權限設定逐一功能勾選啟用、檢視、修改、刪除、執行（依功能而有不同項目）。「總管理者」角色擁有全部權限；「查看客戶隱私資訊」控制訂單、會員、聯絡我們頁面是否顯示完整個資。AI 助理的使用權（AI 輔助）也在這裡給。網站版本沒開的功能，就算勾選權限也不會出現。",
+            "Views/PowerManagement/Index.cshtml") {
+            Settings = ["角色名稱", "角色成員", "總管理者", "查看客戶隱私資訊", "各功能的啟用／檢視／修改／刪除／執行"],
+            Operations = ["新增或修改角色並儲存權限。", "把使用者加入或移出角色。", "加入新使用者或現有使用者。", "移除管理者、發送忘記密碼信。"],
+            PublicEffect = "不影響前台，只影響後台誰能看到與操作哪些功能。"
+        },
+        new SystemAiFeature("UserData", "個人資料修改",
+            "修改目前登入者自己的資料：暱稱、姓名、性別、電話、地址、電子郵件，以及修改密碼。",
+            "電子郵件是忘記密碼時的聯絡信箱，請填正確。新密碼需包含英文大小寫、數字及特殊符號，長度 12 碼以上。只影響自己的帳號。",
+            "Views/MemberManagement/SelfData.cshtml") {
+            Settings = ["暱稱", "姓名", "性別", "電話", "地址", "電子郵件", "密碼"],
+            Operations = ["修改個人資料後儲存。", "輸入目前密碼與新密碼後送出修改密碼。"]
+        },
+        new SystemAiFeature("Theme", "後台配色設定",
+            "選擇後台介面的配色組合（側邊欄、Logo 區、頂部列的深淺色）。",
+            "只改變後台的外觀，不影響前台網站。前台的顏色、字型請到全域設定或自訂 CSS。",
+            "Views/Theme/ThemeColor.cshtml") {
+            Settings = ["後台配色"], Operations = ["點選喜歡的配色即可套用。"], PublicEffect = "不影響前台。"
+        },
+        new SystemAiFeature("AuditLogs", "操作紀錄",
+            "查詢後台的操作紀錄：服務名稱、方法名稱、使用者名稱、執行時間、參數與回應。",
+            "用來追查誰在什麼時候改了什麼。小助手確認卡套用的修改也會記在這裡（服務名稱 AiAssistant），包含對話來由與工具過程。只能查詢。",
+            "Views/AuditLogs/Index.cshtml") {
+            Settings = ["服務名稱", "方法名稱", "使用者名稱", "執行時間", "參數", "回應"], Operations = ["搜尋與查看紀錄。"]
+        },
+        new SystemAiFeature("AiSettings", "AI 服務與助理設定", "設定本站使用的 AI 服務（付費的 Claude、OpenAI、Gemini，或系統預設 AI）、模型與功能開關，包含後台 AI 助理開關、聊天語氣與詳細程度，以及用量餘額。", "設定權、助理使用權與商品／文章操作權分開。後台助理開關獨立於原有 AI 輔助開關；網站語氣可由個人偏好覆蓋，但不能改變權限。估算餘額失準時要在這裡重新填寫目前餘額。", "Controllers/api/AssistantChatController.cs") {
+            Settings = ["AI 服務供應商", "模型", "後台 AI 助理開關", "聊天語氣", "詳細程度", "目前餘額"]
+        },
+        new SystemAiFeature("AiMemory", "本站 AI 記憶",
+            "檢視本站明確保存的 AI 設定與記憶。",
+            "目前已接入網站設定中的名稱、店家名稱、語系與介紹，供助理辨識本站背景（在網站資料維護，不在這裡改）；尚未自動蒐集品牌喜好、操作習慣或業務規則。個人偏好在我的 AI 偏好。",
+            "Views/AiManagement/Memory.cshtml") { Operations = ["查看已保存的紀錄。"] },
+        new SystemAiFeature("AiPersonal", "我的 AI 偏好",
+            "設定自己在本站和助理對話時的偏好（語氣、詳細程度）。",
+            "只影響自己在本站的對話。採用順序：本次對話的明確要求 > 個人偏好 > 本站預設 > 系統預設；偏好不會改變權限或事實。",
+            "Views/AiManagement/Personal.cshtml") { Settings = ["語氣", "詳細程度"], Operations = ["選擇偏好後儲存。"] },
+        new SystemAiFeature("AiActivity", "AI 執行紀錄",
+            "查看自己在本站使用後台聊天小窗的處理紀錄：時間、服務與模型、結果、耗時、採用的聊天偏好、處理功能與工具結果，以及「我的待補需求」（最近 25 筆助理答不出來的主題）。",
+            "不保存對話原文、圖片或金鑰，也不會被當成 AI 記憶。只記錄本人、本站、此功能上線之後的紀錄。",
+            "Views/AiManagement/Activity.cshtml") { Operations = ["查看紀錄與待補需求。"] },
+        new SystemAiFeature("AiUsage", "AI 用量",
+            "查看本站 AI 的用量與花費估算：估算餘額與預估還能用幾天，依日期與功能查詢各模型的呼叫次數、輸入／輸出／快取 token，以及每次呼叫的明細（結果、耗時）。",
+            "日期以 UTC+8 計算、最多查一年。部分模型缺少官方單價時估算可能偏低；顯示餘額失準時到 AI 設定重新填寫目前餘額。",
+            "Views/AiManagement/Usage.cshtml") {
+            Settings = ["起訖日期", "功能"], Operations = ["選擇日期與功能後查詢。"]
+        },
+        new SystemAiFeature("AiImportLog", "匯入紀錄",
+            "列出每次網站匯入（網站爬蟲匯入）的結果與異常；偵測與文章匯入只列出有異常的。可依類型、有無異常、日期篩選，點「查看明細」看每筆異常的等級、時間、階段、舊站頁面、問題與技術細節。",
+            "紀錄保留 90 天。網站匯入本身在自訂頁面的「網站爬蟲匯入」執行。",
+            "Views/AiManagement/ImportLogs.cshtml") {
+            Settings = ["類型", "異常", "起訖日期"], Operations = ["篩選並查看匯入明細。"]
+        }
     });
 
     public static IReadOnlyList<AssistantFeatureAccess> Accessible(IEnumerable<JobMenu> jobs)
@@ -452,9 +538,10 @@ public static class SystemAiKnowledge
             {
                 var usable = enabled && job.Enable;
                 if (!usable) continue;
-                if (job.jobItemModels is { Count: > 0 }) Visit(job.jobItemModels, usable);
-                else if (job.IsView && job.CanVisble && !string.IsNullOrWhiteSpace(job.Controller) && !string.IsNullOrWhiteSpace(job.Action))
+                // 有子項目的節點本身也可能是頁面（例如行銷活動）：有自己的頁面就列入，再看子項目。
+                if (job.IsView && job.CanVisble && !string.IsNullOrWhiteSpace(job.Controller) && !string.IsNullOrWhiteSpace(job.Action))
                     result.Add(new(job.PageName, job.Title, job.CanCreate, job.CanUpdate, job.CanRemove));
+                if (job.jobItemModels is { Count: > 0 }) Visit(job.jobItemModels, usable);
             }
         }
         Visit(jobs, true);

@@ -321,6 +321,10 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
                 {
                     provider = current.EffectiveProvider, model = observedModel, maxSteps, durationMs = clock.ElapsedMilliseconds,
                     unfinished = run.UnfulfilledClaim, verifierIssue = run.VerifierIssue, message = run.Status == 200 ? null : run.Message,
+                    invalidOutput = run.InvalidOutput,
+                    // 送給模型的大約字數：系統指示＋工具說明、對話內容。本機模型 context 有限，太長時前段會被截掉。
+                    promptChars = assistantInstructions.Length + AssistantJsonProtocol.Describe(tools.Select(t => t.Definition).ToArray()).Length,
+                    historyChars = chatMessages.Sum(m => m.Text?.Length ?? 0),
                     steps = run.Steps.Select(step => new
                     {
                         index = step.Index, tool = step.Tool, title = titles.GetValueOrDefault(step.Tool.Replace("(fallback)", "")),
@@ -385,6 +389,91 @@ public sealed class AssistantChatController(LoginUserData user, NavigationProvid
         }
     }
 
+    // ===== 批次測試（系統認知頁）：固定題目逐題執行，不存對話、提案立即作廢 =====
+    private async Task<bool> CanEvaluate() => await CanManagePreference(true, true) && await CanChat();
+
+    [HttpGet("EvalCases")]
+    public async Task<IActionResult> EvalCases()
+    {
+        if (!await CanEvaluate()) return Forbid();
+        var csrf = antiforgery.GetAndStoreTokens(HttpContext);
+        return Ok(new
+        {
+            websiteId = await user.GetWebsiteId(), token = csrf.RequestToken, header = csrf.HeaderName,
+            cases = AssistantEvalCases.All.Select(c => new { c.Id, c.Group, c.Question, page = c.PageController + "/" + c.PageAction, c.Note })
+        });
+    }
+
+    [HttpPost("Eval"), ValidateAntiForgeryToken, RequestSizeLimit(4096)]
+    public async Task<IActionResult> Eval([FromBody] AssistantEvalInput input, [FromServices] AssistantProposalService proposals, CancellationToken token)
+    {
+        if (!await CanEvaluate()) return Forbid();
+        var site = await user.GetWebsiteId();
+        if (site <= 0 || input.WebsiteId != site) return Conflict(new { message = "站台已切換，請重新整理。" });
+        var test = AssistantEvalCases.Find(input.CaseId);
+        if (test == null) return NotFound(new { message = "找不到這個測試題。" });
+        if (await quota.IsSuspendedAsync(site, token)) return StatusCode(429, new { message = AiQuotaError.Message });
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromMinutes(5));
+        var person = await user.GetUserId();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var requestId = Guid.NewGuid();
+        requestContext.PageController = test.PageController; requestContext.PageAction = test.PageAction; requestContext.Canvas = null;
+        try
+        {
+            // 與 Chat 相同的語氣、權限、系統認知與工具組合，只是沒有對話紀錄（每題都是新對話的第一句）。
+            var style = AssistantPreference.Resolve(
+                AssistantPreference.Read(await memory.ReadAsync(AssistantPreference.SystemScope, AssistantPreference.Key, timeout.Token), true),
+                AssistantConversationStyle.Read(await ReadStyle(timeout.Token)),
+                AssistantPreference.Read(await memory.ReadAsync(AssistantPreference.PersonalScope(site, person), AssistantPreference.Key, timeout.Token)));
+            var authorizedSite = await navigation.BuildAuthorizedSiteAsync(false, "Welcome", "Index");
+            var profile = await observations.Profile(site, timeout.Token);
+            var systemContext = (await engine.Context(SystemAiKnowledge.Context(authorizedSite.Jobs, test.PageController, test.PageAction, profile), timeout.Token)).Context;
+            var current = await settings.GetAsync(timeout.Token);
+            current.Enabled = true;
+            var tools = await toolbox.ForCurrentUser(timeout.Token);
+            var caller = new AssistantCaller(site, person, "eval", Guid.NewGuid(), requestId, test.Question);
+            var instructions = CokerAssistantInstructions.Build(style, systemContext, null);
+            var maxSteps = 5;
+            AssistantRunResult run;
+            try
+            {
+                run = await runtime.RunAsync(new CokerAssistantModel(models, current), instructions,
+                    [new AssistantModelMessage("user", test.Question, new AiMessage("user", test.Question))], tools, caller, maxSteps, timeout.Token);
+            }
+            finally
+            {
+                using var discardTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                try { await proposals.DiscardForRequest(site, person, requestId, discardTimeout.Token); }
+                catch (Exception ex) { logger.LogWarning(ex, "Assistant eval proposals were not discarded. Request={Request}", requestId); }
+            }
+            var reasons = AssistantEvalCases.Grade(test, run);
+            var titles = tools.OfType<ICokerAssistantTool>().GroupBy(t => t.Definition.Name).ToDictionary(g => g.Key, g => g.First().Title);
+            logger.LogInformation("Assistant eval. Site={Site} Case={Case} Passed={Passed} Model={Model} Steps={Steps}",
+                site, test.Id, reasons.Count == 0, run.Model, CokerAssistantToolbox.Trace(run.Steps));
+            return Ok(new
+            {
+                caseId = test.Id, passed = reasons.Count == 0, reasons, durationMs = clock.ElapsedMilliseconds,
+                provider = current.EffectiveProvider, model = run.Model, maxSteps, reply = run.Reply ?? run.Message,
+                verifierIssue = run.VerifierIssue, invalidOutput = run.InvalidOutput,
+                promptChars = instructions.Length + AssistantJsonProtocol.Describe(tools.Select(t => t.Definition).ToArray()).Length,
+                actions = run.Actions.Select(a => a.Title).Distinct().ToArray(),
+                steps = run.Steps.Select(step => new
+                {
+                    index = step.Index, tool = step.Tool, title = titles.GetValueOrDefault(step.Tool), arguments = step.ArgumentsJson,
+                    status = step.Status, summary = step.Summary, durationMs = step.DurationMs
+                }).ToArray()
+            });
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        { return Ok(new { caseId = test.Id, passed = false, reasons = new[] { "逾時（超過 5 分鐘）" }, durationMs = clock.ElapsedMilliseconds }); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning(ex, "Assistant eval failed. Case={Case}", test.Id);
+            return Ok(new { caseId = test.Id, passed = false, reasons = new[] { "執行錯誤：" + ex.Message }, durationMs = clock.ElapsedMilliseconds });
+        }
+    }
+
     private static bool Reported(string text, Action<string> report) { report(text); return true; }
 
     private static async Task<AssistantToolOutcome?> CanvasFallback(IAssistantModel model, string instructions, IReadOnlyList<AiMessage> history,
@@ -426,5 +515,6 @@ public sealed record AssistantStyleInput(long WebsiteId, AssistantConversationSt
 public sealed record AssistantChatInput(long WebsiteId, IReadOnlyList<AiMessage>? Messages, string? PageController = null, string? PageAction = null,
     IReadOnlyList<AssistantAttachment>? Attachments = null, Guid? ConversationId = null, Guid? RequestId = null, Guid? Version = null,
     AssistantCanvasInput? Canvas = null);
+public sealed record AssistantEvalInput(long WebsiteId, string? CaseId);
 public sealed record AssistantConversationInput(long WebsiteId, Guid Id, string Title);
 public sealed record AssistantPreferenceInput(long WebsiteId, AssistantPreference? Preference, Guid? Revision);

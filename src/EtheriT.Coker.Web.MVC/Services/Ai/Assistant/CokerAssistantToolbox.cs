@@ -42,7 +42,8 @@ public sealed class CokerAssistantToolbox(IEnumerable<ICokerAssistantTool> tools
     }
 
     public static AssistantEngineAction[] ToActions(IEnumerable<AssistantUiAction> actions) =>
-        actions.Select(a => new AssistantEngineAction(a.Key, a.Title, a.Operation, a.ReferenceId, a.Revision, a.TargetId, a.Keyword)).Take(MaxActions).ToArray();
+        actions.Select(a => new AssistantEngineAction(a.Key, a.Title, a.Operation, a.ReferenceId, a.Revision, a.TargetId, a.Keyword))
+            .Distinct().Take(MaxActions).ToArray(); // 相同按鈕（例如說明與導頁都附了「前往」）只顯示一次
 
     public const int MaxActions = 12;
 

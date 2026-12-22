@@ -47,6 +47,9 @@
         <li class="nav-item" role="presentation"><button class="nav-link" id="knowledge-tab-features" data-bs-toggle="tab" data-bs-target="#knowledge-features" type="button" role="tab" aria-controls="knowledge-features" aria-selected="false">後台功能 <span class="badge kc-count">@features.Count</span></button></li>
         <li class="nav-item" role="presentation"><button class="nav-link" id="knowledge-tab-tools" data-bs-toggle="tab" data-bs-target="#knowledge-tools" type="button" role="tab" aria-controls="knowledge-tools" aria-selected="false">小助手工具 <span class="badge kc-count">@(coverage?.Tools.Count ?? 0)</span></button></li>
         <li class="nav-item" role="presentation"><button class="nav-link" id="knowledge-tab-gaps" data-bs-toggle="tab" data-bs-target="#knowledge-gaps" type="button" role="tab" aria-controls="knowledge-gaps" aria-selected="false">認知缺口 <span class="badge kc-count">@gaps.Length</span></button></li>
+        @if (canUpdate) {
+            <li class="nav-item" role="presentation"><button class="nav-link" id="knowledge-tab-eval" data-bs-toggle="tab" data-bs-target="#knowledge-eval" type="button" role="tab" aria-controls="knowledge-eval" aria-selected="false">批次測試 <span class="badge kc-count">@AssistantEvalCases.All.Count</span></button></li>
+        }
     </ul>
 
     <div class="tab-content">
@@ -215,8 +218,28 @@
                 </details>
             </div></section>
         </div>
+
+        @* ===== 批次測試 ===== *@
+        @if (canUpdate) {
+            <div class="tab-pane fade" id="knowledge-eval" role="tabpanel" aria-labelledby="knowledge-tab-eval" tabindex="0">
+                <section class="card mb-4"><div class="card-body js-eval" data-endpoint="@Url.Content("~/api/AssistantChat")">
+                    <h2 class="h5">固定題目批次測試</h2>
+                    <p class="text-secondary">用本站目前綁定的 AI 模型逐題執行，檢查小助手有沒有用對工具、產生該有的提案或前往按鈕。每題都是新對話，不會存進聊天紀錄；產生的提案會立即作廢，不會修改任何資料。會消耗 AI 用量。</p>
+                    <div class="d-flex gap-2 align-items-center mb-3">
+                        <button class="btn btn-primary js-eval-run" type="button">全部執行</button>
+                        <button class="btn btn-outline-secondary js-eval-stop" type="button" hidden>停止</button>
+                        <span class="text-secondary js-eval-summary"></span>
+                    </div>
+                    <div class="table-responsive"><table class="table table-sm align-middle">
+                        <thead><tr><th style="width:7rem">類別</th><th>題目</th><th style="width:7rem">結果</th><th style="width:6rem">耗時</th><th style="width:6rem"></th></tr></thead>
+                        <tbody class="js-eval-rows"><tr><td colspan="5" class="text-secondary">載入中…</td></tr></tbody>
+                    </table></div>
+                </div></section>
+            </div>
+        }
     </div>
 </div>
 @section scripts {
     <script src="~/js/AiManagement/Knowledge.min.js" asp-append-version="true"></script>
+    @if (canUpdate) { <script src="~/js/AiManagement/AssistantEval.min.js" asp-append-version="true"></script> }
 }

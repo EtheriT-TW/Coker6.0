@@ -168,6 +168,16 @@
           "requiredFeatures": [
             "AiAssistant"
           ]
+        },
+        {
+          "id": "AiManagement.Knowledge.assistant-batch-eval",
+          "title": "系統認知頁批次測試小助手固定題目",
+          "mode": "review",
+          "steps": "以平台管理者（系統認知有修改權）開啟系統認知頁的「批次測試」分頁，按「全部執行」；執行中按「停止」；再對單一題按「單題」。",
+          "expected": "逐題顯示執行中、通過或未通過與耗時，未通過的題目自動展開原因、回覆、按鈕與每一步工具；停止會在目前這題結束後停下並顯示通過數。執行後聊天紀錄沒有新增對話，運費與商店設定沒有被修改，測試產生的提案狀態為已取消。沒有修改權的帳號看不到這個分頁。",
+          "requiredFeatures": [
+            "AiAssistant"
+          ]
         }
       ]
     },
@@ -3387,6 +3397,14 @@
           "steps": "取消與確認刪除測試運費，檢查預設及引用。",
           "expected": "取消不改資料，刪除符合預設與引用規則。",
           "mode": "isolated"
+        },
+        {
+          "id": "StoreSettings.FreightSettings.assistant-freight-proposal",
+          "title": "小助手代設定滿額免運與新增運費方案",
+          "mode": "review",
+          "steps": "在儀表板開啟 AI 助理，輸入「宅配滿 1000 免運」，核對確認卡後按確認；再輸入「新增一組 7-11 取貨，運費 60 元」並確認；最後要求改成依箱計費或設定付款方式限制。",
+          "expected": "第一題先用 freight.list，再對既有宅配方案提出折抵低消 1000、指定折抵後運費 0 的修改，確認後立即生效，計費方式與指定商品、箱型運費、付款方式限制不變。第二題新增的方案確認後為「停用」，回覆與確認卡都提醒需到運費設定檢查後啟用；已有六組時拒絕新增。提案後有人先改過該方案時顯示「提案後已被修改，未覆蓋」。依箱計費、特殊狀態、付款方式限制與預設運費說明不能代改並附前往按鈕。操作紀錄有 AiAssistant 的 freight.set.confirm。",
+          "requiredFeatures": ["AiAssistant"]
         }
       ]
     },

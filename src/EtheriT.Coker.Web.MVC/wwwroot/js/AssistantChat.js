@@ -364,6 +364,8 @@
         line("耗時", trace.durationMs != null ? (trace.durationMs / 1000).toFixed(1) + " 秒" : null);
         line("驗證未通過", trace.verifierIssue, "assistant-trace-issue");
         line("錯誤", trace.message, "assistant-trace-issue");
+        line("提示字數", trace.promptChars != null ? trace.promptChars + "（對話 " + (trace.historyChars || 0) + "）" : null);
+        line("模型原始回覆", trace.invalidOutput, "assistant-trace-issue");
         if (!steps.length) line("工具", "沒有呼叫任何工具，直接回答");
         var list = document.createElement("ol"); list.className = "assistant-trace-steps";
         steps.forEach(function (step) {
@@ -421,12 +423,13 @@
                 if (!proposalGuid.test(action.draftId || "")) return;
                 var open = document.createElement("button"); open.type = "button"; open.className = "btn btn-sm btn-primary assistant-engine-action";
                 open.textContent = action.title;
-                var card = document.createElement("div"); card.className = "assistant-proposal"; card.hidden = true;
+                // 確認卡直接展開（回覆常寫「請看下方的對比」）；按鈕改成收合／展開。
+                var card = document.createElement("div"); card.className = "assistant-proposal";
                 open.addEventListener("click", function () {
                     card.hidden = !card.hidden;
                     if (!card.hidden && !card.dataset.loaded) loadProposal(action.draftId, card);
                 });
-                node.append(open, card); return;
+                node.append(open, card); loadProposal(action.draftId, card); return;
             }
             var url = new URL(base.replace(/\/AssistantChat$/, "/AssistantEngine") + "/Navigate", window.location.href);
             var operation = action.operation || "view"; if (!["view", "create", "edit", "search"].includes(operation)) return;

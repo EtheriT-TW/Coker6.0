@@ -73,8 +73,9 @@ public static class AssistantCapabilityCatalog
             foreach (var job in list)
             {
                 if (!enabled || !job.Enable) continue;
+                // 有子項目的節點本身也可能是頁面（例如行銷活動底下掛「商品加價購」權限）：有自己的頁面就要列入，再往下看子項目。
+                if (job.IsView && job.CanVisble && !string.IsNullOrWhiteSpace(job.Controller) && !string.IsNullOrWhiteSpace(job.Action)) result.Add(job);
                 if (job.jobItemModels is { Count: > 0 }) Visit(job.jobItemModels, true);
-                else if (job.IsView && job.CanVisble && !string.IsNullOrWhiteSpace(job.Controller) && !string.IsNullOrWhiteSpace(job.Action)) result.Add(job);
             }
         }
         Visit(jobs, true);

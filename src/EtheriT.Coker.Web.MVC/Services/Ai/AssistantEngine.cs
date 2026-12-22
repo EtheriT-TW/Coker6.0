@@ -169,12 +169,14 @@ public sealed class AssistantEngine(LoginUserData user, NavigationProvider navig
         if (plan.Tool == "navigate.feature") return new(plan.Tool, "navigation-ready", "已找到目前有檢視權限的功能入口；尚未修改資料。", null, [new(selected.PageName, "前往" + selected.Title)]);
         var knowledge = await registry.Current(selected.PageName, token);
         if (knowledge == null) return Denied(plan.Tool);
-        return new(plan.Tool, knowledge.Definition.Detailed ? "reference" : "overview-only", "已取得目前部署的功能說明，請依來源描述回答已知部分，缺少的規則才說明限制。",
+        return new(plan.Tool, knowledge.Definition.Detailed ? "reference" : "overview-only", "已取得目前部署的功能說明，請依來源描述回答已知部分，缺少的規則才說明限制。下方已自動附上「前往" + selected.Title + "」按鈕，回覆可提醒使用者點下方按鈕。",
             new { knowledge.Definition.Name, knowledge.Definition.Purpose, knowledge.Definition.Relationship, knowledge.KnowledgeState,
                 maintained = SystemAiKnowledge.Features.Where(f => f.Key == selected.PageName).Select(f => new { 設定項目 = f.Settings, 主要操作 = f.Operations, 前台影響 = f.PublicEffect }).FirstOrDefault(),
                 topics = SystemAiIndex.TopicsOf(selected.PageName).Select(t => t.Name).ToArray(),
                 relatedTasks = SystemAiIndex.TasksOf(selected.PageName).Select(t => new { t.Key, t.Name, t.Steps, t.Confirm }).ToArray(),
-                sourceWorkflow = EtheriT.Coker.Web.MVC.Diagnostics.BackofficeWorkflowCatalog.AiEvidence(selected.PageName) }, []);
+                sourceWorkflow = EtheriT.Coker.Web.MVC.Diagnostics.BackofficeWorkflowCatalog.AiEvidence(selected.PageName) },
+            // 說明某個功能時一律附上前往按鈕：不依賴模型記得另外呼叫 feature.navigate。
+            [new(selected.PageName, "前往" + selected.Title)]);
     }
     internal static string? TargetFeature(AssistantToolPlan plan) => plan.Tool switch
     {

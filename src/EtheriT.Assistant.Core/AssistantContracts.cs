@@ -60,4 +60,6 @@ public sealed record AssistantRunResult(int Status, string? Reply, string Messag
     public bool UnfulfilledClaim { get; init; }
     /// <summary>驗證層說明缺了什麼（寫入紀錄用）。</summary>
     public string? VerifierIssue { get; init; }
+    /// <summary>格式不正確時模型最後一次的原始輸出（截斷，查看過程用）。</summary>
+    public string? InvalidOutput { get; init; }
 }

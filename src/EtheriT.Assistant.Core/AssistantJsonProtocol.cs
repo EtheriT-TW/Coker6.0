@@ -38,7 +38,8 @@ public static class AssistantJsonProtocol
     }
 
     /// <summary>解析模型回覆；格式不符時回傳 null。容忍小模型常見的 ```json 包裝與欄位省略。</summary>
-    public static AssistantDecision? Parse(string? content)
+    /// <param name="tools">可用工具；提供時可修正小模型把工具名稱寫在 action、把參數值寫在 tool 的錯位格式。</param>
+    public static AssistantDecision? Parse(string? content, IReadOnlyDictionary<string, AssistantToolDefinition>? tools = null)
     {
         if (string.IsNullOrWhiteSpace(content) || content.Length > MaxContentLength) return null;
         var text = content.Trim();
@@ -67,6 +68,27 @@ public static class AssistantJsonProtocol
             }
             if (action == "reply" || (action == null && reply != null))
                 return string.IsNullOrWhiteSpace(reply) ? null : new("reply", null, default, reply.Trim());
+            // 錯位格式：{"action":"工具名稱","tool":"某個參數值","args":{...}}。
+            if (action != null && tools != null && tools.TryGetValue(action.Trim(), out var definition))
+            {
+                var node = root.TryGetProperty("args", out var argsValue) && argsValue.ValueKind == JsonValueKind.Object
+                    ? System.Text.Json.Nodes.JsonNode.Parse(argsValue.GetRawText())!.AsObject() : new System.Text.Json.Nodes.JsonObject();
+                if (!string.IsNullOrWhiteSpace(tool) && !tools.ContainsKey(tool.Trim()))
+                {
+                    // 工具範例參數中唯一一個字串欄位、且這次沒填時，把錯放在 tool 的值補進去。
+                    try
+                    {
+                        using var hint = JsonDocument.Parse(definition.ArgumentsHint);
+                        var missing = hint.RootElement.ValueKind == JsonValueKind.Object
+                            ? hint.RootElement.EnumerateObject().Where(p => p.Value.ValueKind == JsonValueKind.String && !node.ContainsKey(p.Name)).Select(p => p.Name).ToArray()
+                            : Array.Empty<string>();
+                        if (missing.Length == 1) node[missing[0]] = tool.Trim();
+                    }
+                    catch (JsonException) { /* 範例不是 JSON：不補參數，交給工具回報缺少什麼。 */ }
+                }
+                using var repaired = JsonDocument.Parse(node.ToJsonString());
+                return new("tool", action.Trim(), repaired.RootElement.Clone(), null);
+            }
             return null;
         }
         catch (JsonException) { return null; }

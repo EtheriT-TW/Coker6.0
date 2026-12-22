@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EtheriT.Assistant.Core;
+using EtheriT.Coker.Application.Shared.Dto.enumType.Logistics;
 using EtheriT.Coker.Application;
 using EtheriT.Coker.Core.Models;
 using EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore;
@@ -25,7 +26,8 @@ public sealed record AssistantProposalClient(string? Ip, string? Browser);
 /// 小助手修改提案：建立、讀取、確認與拒絕。確認時重新檢查站台、本人、權限與資料是否已被別人修改，
 /// 寫入業務資料的同時在「操作紀錄」（AuditLogs）留下對話來由與工具過程。
 /// </summary>
-public sealed class AssistantProposalService(CokerDbContext db, LoginUserData user, AssistantEngine engine, ILogger<AssistantProposalService> logger)
+public sealed class AssistantProposalService(CokerDbContext db, LoginUserData user, AssistantEngine engine, ILogger<AssistantProposalService> logger,
+    EtheriT.Coker.Application.Shared.Freight.IFreightAppService freightService)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -66,12 +68,24 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
 
     public async Task<AssistantProposalView> Get(Guid id, CancellationToken token) => View(await Load(id, false, token));
 
+    /// <summary>批次測試產生的提案一律作廢（不套用、不留待確認卡），只限同站台、同一人、同一次請求。</summary>
+    public async Task DiscardForRequest(long site, long person, Guid requestId, CancellationToken token)
+    {
+        var rows = await db.AssistantProposals.Where(x => x.WebsiteId == site && x.UserId == person && x.RequestId == requestId && x.State == "pending").ToListAsync(token);
+        if (rows.Count == 0) return;
+        foreach (var row in rows) { row.State = "rejected"; row.Revision = Guid.NewGuid(); }
+        await db.SaveChangesAsync(token);
+    }
+
     internal static string StateText(AssistantProposal row) => row.State switch
     {
         "pending" when row.ExpiresAtUtc <= DateTime.UtcNow => "已逾期，請重新請小助手產生",
         "pending" when row.Tool == CanvasEditTool.Action => "尚未套用",
         "pending" => "等待確認",
         "applied" when row.Tool == CanvasEditTool.Action => "已套用到畫面，記得儲存頁面",
+        // 小助手新增的運費方案先停用：提醒管理者檢查後自行啟用。
+        "applied" or "partial" when row.Tool == FreightProposalTool.Action && row.ItemsJson.Contains("\"create\"") =>
+            (row.State == "applied" ? "已套用" : "部分套用") + "；新增的運費方案目前為停用，請到運費設定檢查後啟用",
         "failed" => "套用失敗，畫面未改變",
         "undone" => "已復原，畫面回到修改前",
         "applied" => "已套用",
@@ -90,6 +104,14 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
             TagBrandProposalTool.Action => (JsonSerializer.Deserialize<TagBrandChange[]>(row.ItemsJson, Json) ?? [])
                 .Select(c => new AssistantProposalItemView(c.TagId, c.Title, BrandText(c.BeforeIsBrand, c.BeforeBrandName, c.Title),
                     BrandText(c.AfterIsBrand, c.AfterBrandName, c.Title), c.Reason, results.GetValueOrDefault(c.TagId))).ToArray(),
+            FreightProposalTool.Action => (JsonSerializer.Deserialize<FreightChange[]>(row.ItemsJson, Json) ?? [])
+                .Select(c =>
+                {
+                    // 修改只顯示有變的部分（一句話看得懂）；新增顯示完整內容。
+                    var (before, after) = c.Before == null ? ("（新方案）", FreightRules.Describe(c.After)) : FreightRules.Diff(c.Before, c.After);
+                    return new AssistantProposalItemView(c.Id, c.Action == "create" ? "新增「" + c.After.Title + "」" : (c.Before ?? c.After).Title,
+                        before, after, c.Reason, results.GetValueOrDefault(c.Id));
+                }).ToArray(),
             StoreSetProposalTool.Action => (JsonSerializer.Deserialize<StoreSetChange[]>(row.ItemsJson, Json) ?? [])
                 .Select(c => new AssistantProposalItemView(c.Id, c.Label, c.Before ?? "（空白）", (c.After ?? "（清除）") + (c.Note == null ? "" : "（" + c.Note + "）"), c.Reason,
                     results.GetValueOrDefault(c.Id))).ToArray(),
@@ -191,6 +213,9 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
                 case StoreSetProposalTool.Action:
                     auditItems = await ApplyStoreSet(row, site, person, selected.ToHashSet(), results, token);
                     break;
+                case FreightProposalTool.Action:
+                    auditItems = await ApplyFreight(row, site, selected.ToHashSet(), results, token);
+                    break;
                 default:
                     throw new AssistantHistoryException(400, "這種提案目前不支援套用。");
             }
@@ -252,6 +277,64 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
             results[change.TagId] = status;
             audit.Add(new { change.TagId, change.Title, before = new { isBrand = change.BeforeIsBrand, brandName = change.BeforeBrandName },
                 after = new { isBrand = change.AfterIsBrand, brandName = change.AfterBrandName }, change.Reason, status });
+        }
+        return audit;
+    }
+
+    /// <summary>
+    /// 運費方案沿用運費設定頁的儲存服務（FreightAppService.AddUp）：修改時先取回完整方案（指定商品、箱型運費保持不變，
+    /// 付款方式限制不送出即不變動），只覆寫提案中的欄位。每筆各自儲存，失敗的那筆照實回報。
+    /// </summary>
+    private async Task<object> ApplyFreight(AssistantProposal row, long site, HashSet<long> selected,
+        Dictionary<long, string> results, CancellationToken token)
+    {
+        var changes = JsonSerializer.Deserialize<FreightChange[]>(row.ItemsJson, Json) ?? [];
+        if (selected.Any(id => changes.All(c => c.Id != id))) throw new AssistantHistoryException(400, "勾選的項目不在這份提案中。");
+        var audit = new List<object>();
+        foreach (var change in changes)
+        {
+            string status;
+            var after = change.After;
+            if (!selected.Contains(change.Id)) status = "未勾選";
+            else if (change.Action == "update")
+            {
+                var current = await db.LogisticsSettings.AsNoTracking()
+                    .SingleOrDefaultAsync(s => s.Id == change.SettingId && s.FK_WebsiteId == site && !s.IsDeleted, token);
+                if (current == null) status = "運費方案已刪除，未修改";
+                else if (FreightRules.From(current) != change.Before || current.LastModificationTime != change.Snapshot) status = "提案後已被修改，未覆蓋";
+                else
+                {
+                    var dto = await freightService.GetOne(current.Id);
+                    if (dto == null) status = "讀取運費方案失敗，未修改";
+                    else
+                    {
+                        dto.Title = after.Title; dto.FreightType = after.FreightType; dto.FreightStatusType = after.Status;
+                        dto.Freight = after.Freight; dto.Low_Con = after.LowCon; dto.DiscountFreightType = after.DiscountType; dto.Dis_Freight = after.DiscountFreight;
+                        dto.PaymentRestrictions = null;
+                        var saved = await freightService.AddUp(dto);
+                        status = saved.Success ? "已套用" : "儲存失敗：" + Limit(saved.Error ?? saved.Message, 200);
+                    }
+                }
+            }
+            else
+            {
+                var count = await db.LogisticsSettings.CountAsync(s => s.FK_WebsiteId == site && !s.IsDeleted, token);
+                if (count >= FreightRules.MaxPlans) status = "已達 " + FreightRules.MaxPlans + " 組上限，未新增";
+                else
+                {
+                    var name = after.LogisticsType.ToString();
+                    var saved = await freightService.AddUp(new EtheriT.Coker.Application.Shared.Dto.Freight.FreightDto
+                    {
+                        Title = after.Title, LogisticsType = after.LogisticsType, FreightType = after.FreightType, FreightStatusType = after.Status,
+                        PreserveType = name.Contains("冷凍") ? PreserveTypeEnum.冷凍 : name.Contains("冷藏") ? PreserveTypeEnum.冷藏 : PreserveTypeEnum.常溫,
+                        Freight = after.Freight, Low_Con = after.LowCon, DiscountFreightType = after.DiscountType, Dis_Freight = after.DiscountFreight,
+                        Set_Default = false, PaymentRestrictions = null
+                    });
+                    status = saved.Success ? "已套用" : "儲存失敗：" + Limit(saved.Error ?? saved.Message, 200);
+                }
+            }
+            results[change.Id] = status;
+            audit.Add(new { change.Action, change.SettingId, before = change.Before, after, change.Reason, status });
         }
         return audit;
     }

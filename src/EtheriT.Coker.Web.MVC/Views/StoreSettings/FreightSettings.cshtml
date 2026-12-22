@@ -276,3 +276,11 @@
 		</div>
 	</div>
 </div>
+
+<script>
+    // 小助手確認卡已寫入運費方案時，重新載入列表，避免使用者用畫面上的舊資料再儲存一次蓋回去。
+    window.addEventListener("coker:assistant-proposal-applied", function (e) {
+        if (!e.detail || e.detail.tool !== "freight.set" || (e.detail.state !== "applied" && e.detail.state !== "partial")) return;
+        window.location.reload();
+    });
+</script>

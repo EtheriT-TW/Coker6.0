@@ -453,6 +453,8 @@ builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAss
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.TagListTool>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.TagBrandProposalTool>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.StoreSetProposalTool>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.FreightListTool>();
+builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.Assistant.ICokerAssistantTool, EtheriT.Coker.Web.MVC.Services.Ai.Assistant.FreightProposalTool>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.AiModelCatalog>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.WebsiteAiAvailability>();
 builder.Services.AddScoped<EtheriT.Coker.Web.MVC.Services.Ai.IAiClient, EtheriT.Coker.Web.MVC.Services.Ai.AiClient>();

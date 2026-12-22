@@ -793,6 +793,10 @@
                 </template>
             </form>
 
+            <div class="mx-3">
+                @await Html.PartialAsync("_OldUrlEditor", "Product")
+            </div>
+
             <div class="mb-3 me-3 text-end">
                 <button class="btn_gotop bg-transparent border-0 text-black-50 text-decoration-underline">返回頁面頂端</button>
             </div>

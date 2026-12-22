@@ -72,6 +72,25 @@
                 items.Add().Name("refresh").Text("重新整理");
                 items.Add().Name("switchView");
             });
+            // 選取檔案後才出現；除了「引用與舊網址」，其餘和元件預設相同。
+            toolbar.FileSelectionItems(items => {
+                items.Add()
+                    .Location(ToolbarItemLocation.Before)
+                    .Widget(w => w.Button()
+                        .Icon("link")
+                        .Text("引用與舊網址")
+                        .OnClick("fileManager_openSelectedReferences"));
+                items.Add().Name("separator");
+                items.Add().Name("download");
+                items.Add().Name("separator");
+                items.Add().Name("move");
+                items.Add().Name("rename");
+                items.Add().Name("separator");
+                items.Add().Name("delete");
+                items.Add().Name("clearSelection");
+                items.Add().Name("separator").Location(ToolbarItemLocation.After);
+                items.Add().Name("refresh");
+            });
         })
         .OnContentReady("fileManager_onContentReady")
         .OnSelectedFileOpened("fileManager_onSelectedFileOpened")
@@ -123,6 +142,9 @@
 <div id="file-reference-popup">
     <div id="file-reference-summary" class="file-reference-summary"></div>
     <div id="file-reference-grid"></div>
+    <div class="mt-3">
+        @await Html.PartialAsync("_OldUrlEditor", "File")
+    </div>
 </div>
 
 <style>
@@ -395,6 +417,16 @@
         }).appendTo(container);
     }
 
+    function fileManager_openSelectedReferences() {
+        const items = $("#file-manager").dxFileManager("instance").getSelectedItems();
+        if (items.length !== 1 || items[0].isDirectory) {
+            co.sweet.warn("引用與舊網址", "請只選取一個檔案。");
+            return;
+        }
+        const row = items[0].dataItem || {};
+        fileManager_openReferences(Number(row.FileUploadId || 0), row.OriginalFileName || items[0].name);
+    }
+
     function fileManager_openReferences(fileUploadId, fileName) {
         if (!fileUploadId) {
             co.sweet.warn("查看引用", "這個實體檔案尚未建立 FileUpload 紀錄，請先執行背景掃描。");
@@ -411,6 +443,8 @@
                 const popup = getFileReferencePopup();
                 popup.option("title", `引用資訊：${fileName}`);
                 popup.show();
+                // 內容在第一次開啟時才放進視窗，要等開啟後再載入。
+                void co.OldUrl.show("File", fileUploadId);
             })
             .fail(xhr => co.sweet.warn(
                 "無法讀取引用資訊",

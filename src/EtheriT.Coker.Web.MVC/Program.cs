@@ -227,6 +227,7 @@ builder.Services.AddScoped<SiteCrawlRemovalService>();
 builder.Services.AddScoped<SiteMenuAdjuster>();
 builder.Services.AddScoped<SiteImportRecorder>();
 builder.Services.AddScoped<SiteImportHistory>();
+builder.Services.AddScoped<OldUrlEditor>();
 builder.Services.AddScoped<SiteImportLegacyCleaner>();
 builder.Services.AddScoped<SiteImportRestoreService>();
 builder.Services.AddScoped<SiteFullClearService>();

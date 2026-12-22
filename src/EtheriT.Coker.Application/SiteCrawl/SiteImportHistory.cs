@@ -21,6 +21,9 @@ public sealed class SiteImportHistory(CokerDbContext db, LoginUserData user, Sit
     private static readonly string[] Counted =
         [nameof(WebMenu), "Article", nameof(Prod), nameof(Marquee), nameof(FooterTemplate), nameof(TemplateSections)];
 
+    public Task<OldUrlPage> OldUrlsAsync(long websiteId, string? keyword, OldUrlKind? kind, int page, CancellationToken token) =>
+        OldUrlRedirect.ListAsync(db, websiteId, keyword, kind, page, token);
+
     internal async Task<SiteImportVersion> BeginAsync(SiteImportVersionKind kind, long websiteId, string orgName,
         long? taskId, string? sourceUrl, string? note = null)
     {

@@ -9,10 +9,37 @@
     <div class="site-crawl-tabs nav nav-tabs px-3 pt-2">
         <button type="button" class="nav-link active" data-crawl-tab="import" aria-pressed="true">匯入</button>
         <button type="button" class="nav-link" data-crawl-tab="history" aria-pressed="false">匯入紀錄</button>
+        <button type="button" class="nav-link" data-crawl-tab="oldUrls" aria-pressed="false">舊網址對照</button>
     </div>
     <div class="offcanvas-body d-none" data-crawl-view="history">
         <p id="siteImportHistoryMessage" class="mb-2" role="status"></p>
         <ul id="siteImportHistoryRows" class="list-group"></ul>
+    </div>
+    <div class="offcanvas-body d-none" data-crawl-view="oldUrls">
+        <form id="siteOldUrlForm" class="row g-2 mb-2" role="search">
+            <div class="col-12 col-sm">
+                <input id="siteOldUrlKeyword" type="search" class="form-control" maxlength="2048"
+                       placeholder="搜尋舊網址" aria-label="搜尋舊網址" />
+            </div>
+            <div class="col col-sm-auto">
+                <select id="siteOldUrlKind" class="form-select" aria-label="類型">
+                    <option value="">全部類型</option>
+                    <option value="Menu">頁面</option>
+                    <option value="Article">文章</option>
+                    <option value="Product">商品</option>
+                    <option value="File">檔案</option>
+                </select>
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary">搜尋</button>
+            </div>
+        </form>
+        <p id="siteOldUrlMessage" class="small mb-2" role="status"></p>
+        <ul id="siteOldUrlRows" class="list-group"></ul>
+        <div class="d-flex justify-content-center gap-2 mt-3">
+            <button id="siteOldUrlPrev" type="button" class="btn btn-outline-secondary btn-sm" disabled>上一頁</button>
+            <button id="siteOldUrlNext" type="button" class="btn btn-outline-secondary btn-sm" disabled>下一頁</button>
+        </div>
     </div>
     <ol id="siteCrawlSteps" data-crawl-view="import" class="site-crawl-steps" aria-label="匯入步驟">
         <li data-step="1"><span class="site-crawl-steps__no">1</span><span class="site-crawl-steps__label">輸入網址</span></li>
@@ -66,6 +93,14 @@
                 <summary>未變更而略過的選單</summary>
                 <ul id="siteCrawlUnchangedMenuTitles" class="mb-0"></ul>
             </details>
+            <details id="siteCrawlDuplicates" class="d-none mb-2">
+                <summary>內容重複而略過的文章（最多列 50 篇，完整清單在匯入紀錄）</summary>
+                <ul id="siteCrawlDuplicateArticles" class="mb-0 text-break"></ul>
+            </details>
+            <p id="siteCrawlIssues" class="d-none mb-0">
+                <span id="siteCrawlIssuesText"></span>
+                <a id="siteCrawlIssuesLink" class="d-none" target="_blank" rel="noopener noreferrer">到「AI 管理 › 匯入紀錄」查看詳細情況</a>
+            </p>
             <ul id="siteCrawlErrors" class="mb-0"></ul>
         </div>
         <div id="siteCrawlConfirmPanel" class="d-none">

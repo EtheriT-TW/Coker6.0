@@ -14,4 +14,6 @@ public sealed class SiteOldUrl : FullAuditedEntity
     public OldUrlKind Kind { get; set; }
     public long TargetId { get; set; }
     public long? ListMenuId { get; set; }
+    // 在編輯畫面新增或刪除過；目的地還在時，重新匯入不會改回來。
+    public bool IsManual { get; set; }
 }

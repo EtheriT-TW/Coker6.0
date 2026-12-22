@@ -220,6 +220,26 @@ await Phase("repeat", async () => {
     Check(first.Count==next.Count && first.All(pair=>next.TryGetValue(pair.Key,out var r) &&
         r.Id==pair.Value.Id && r.TargetId==pair.Value.TargetId),"same import keeps row and target IDs");
 });
+await Phase("manual old URLs survive reimport", async () => {
+    const string story = "/story.asp?id=15";
+    var article = first[story];
+    await Run(async (sp,db) => {
+        var editor = ActivatorUtilities.CreateInstance<OldUrlEditor>(sp);
+        var listed = await editor.ListAsync(site,OldUrlKind.Article,article.TargetId,token);
+        Check(listed?.Any(x=>x.Id==article.Id.ToString() && x.NewUrl!=null)==true,"editor lists imported mapping");
+        Check((await editor.SaveAsync(site,OldUrlKind.Article,article.TargetId,"/hand.asp?id=1",null,token)).Error==null &&
+            (await editor.SaveAsync(site,OldUrlKind.Article,article.TargetId,"/about.asp?id=3",null,token)).Error!=null &&
+            (await editor.DeleteAsync(site,OldUrlKind.Article,article.TargetId,article.Id,token)).Error==null,"manual add, conflict and delete");
+    });
+    await Crawl();
+    var rows = await Rows();
+    Check(rows.Count==first.Count && rows.ContainsKey("/hand.asp?id=1") && !rows.ContainsKey(story),"reimport keeps manual changes");
+    // 還原成匯入後的狀態，後面的案例以 first 為準。
+    await Run(async (_,db) => {
+        await db.SiteOldUrls.Where(x=>x.FK_WebsiteId==site && x.OriginalUrl.EndsWith("/hand.asp?id=1")).ExecuteDeleteAsync();
+        await db.SiteOldUrls.IgnoreQueryFilters().Where(x=>x.Id==article.Id).ExecuteUpdateAsync(x=>x.SetProperty(r=>r.IsDeleted,false).SetProperty(r=>r.IsManual,false));
+    });
+});
 const string asp = "/about.asp?id=3";
 var menuId = first[asp].TargetId;
 async Task EditMenu(Action<WebMenu> edit)

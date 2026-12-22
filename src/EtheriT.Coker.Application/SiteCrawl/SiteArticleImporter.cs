@@ -45,8 +45,8 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         "//*[@data-import-role='article-directory']", "//*[@data-import-role='product-directory'] | " + CatalogFrameMarker);
 
     private sealed record ListPage(SiteLayoutScanner.LayoutPage Page, ImportedSiteMenu? Menu, string TagName, bool IsProduct);
-    private sealed record Membership(HashSet<long> TagIds, DateTime? Date, string? ImageUrl, string? Description, Uri ListUrl,
-        Uri ArticleUrl, string? Title = null, int Order = 0);
+    internal sealed record Membership(HashSet<long> TagIds, DateTime? Date, string? ImageUrl, string? Description, Uri ListUrl,
+        Uri ArticleUrl, string? Title = null, int Order = 0, HashSet<long>? MergedTagIds = null);
 
     // 回傳已改用目錄元件的選單，內容匯入就不再把這些列表頁存成快照。
     internal async Task<HashSet<long>> ImportAsync(SiteLayoutSelection layout, SiteLayoutResult result,
@@ -113,7 +113,8 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
             articlePages = detailPages.Where(x => !productKeys.Contains(x.Key))
                 .ToDictionary(x => x.Key, x => x.Value, StringComparer.Ordinal);
             await FetchListedAsync(ArticleKind, articlePages, articles.Members, host, result, checkpoint, token);
-            articleIds = await CreateArticlesAsync(articlePages, articles.Members, websiteId, result, checkpoint, token);
+            var groups = MergeDuplicates(articlePages, articles.Members);
+            articleIds = await CreateArticlesAsync(articlePages, articles.Members, groups, websiteId, result, checkpoint, token);
         }
         if (products != null)
         {
@@ -282,7 +283,8 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
         Dictionary<string, Membership> membership, string host, SiteLayoutResult result,
         Func<Task> checkpoint, CancellationToken token)
     {
-        var limit = options.Value.MaxArticles;
+        // 文章、商品各自計數（pages 是單一種類的）；沒另設 MaxArticles 時沿用 MaxPages，三類各抓同樣篇數。
+        var limit = options.Value.MaxArticles > 0 ? options.Value.MaxArticles : options.Value.MaxPages;
         await using var renderer = scanner.OpenRenderer(host, result);
         foreach (var (key, member) in membership.Where(x => !pages.ContainsKey(x.Key)).ToList())
         {
@@ -329,14 +331,15 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
     private sealed record DetailTarget(long Id, string? StateKey, string SourceHash, SiteCrawlStateItem? Previous, bool Created);
 
     private async Task<Dictionary<string, DetailTarget>> CreateArticlesAsync(Dictionary<string, SiteLayoutScanner.LayoutPage> pages,
-        Dictionary<string, Membership> membership, long websiteId, SiteLayoutResult result,
+        Dictionary<string, Membership> membership, ArticleGroups groups, long websiteId, SiteLayoutResult result,
         Func<Task> checkpoint, CancellationToken token)
     {
         var existing = await db.Article.AsNoTracking().Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted)
             .Select(x => new { x.Id, x.Title }).OrderBy(x => x.Id).ToListAsync(token);
         var existingIds = existing.Select(x => x.Id).ToHashSet();
         var byTitle = existing.Where(x => x.Title != null).ToLookup(x => x.Title!, x => x.Id, StringComparer.Ordinal);
-        var claimed = ReservedDetailIds(result, pages.Values, existingIds, isProduct: false);
+        if (result.ImportState is { } state) ReuseImported(pages, groups, existingIds, state);
+        var claimed = ReservedDetailIds(result, pages.Values.Concat(groups.Duplicates.Values.SelectMany(x => x)), existingIds, isProduct: false);
         var ids = new Dictionary<string, DetailTarget>(StringComparer.Ordinal);
         foreach (var (key, page) in pages)
         {
@@ -348,6 +351,10 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
                 var target = await ResolveArticleAsync(page, member, byTitle, existingIds, claimed, websiteId, result);
                 ids[key] = target;
                 SiteCrawlHtml.RegisterDetail(result, page.Url, member?.ListUrl, isProduct: false, target.Id);
+                if (target.StateKey != null && groups.Hashes.TryGetValue(key, out var contentHash))
+                    result.ImportState?.RecordContent(target.StateKey, target.Id, contentHash);
+                if (groups.Duplicates.TryGetValue(key, out var duplicates))
+                    RegisterDuplicates(page, target.Id, duplicates, membership, existingIds, result);
                 if (member != null) await UpdateOrderAsync(target, member, websiteId, result, token);
             }
             catch (Exception ex) when (ex is not OperationCanceledException && !token.IsCancellationRequested)
@@ -386,6 +393,18 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
                 .Select(x => new { x.FK_AId, x.FK_TId }).ToListAsync(token))
             .Select(x => (x.FK_AId, x.FK_TId)).ToHashSet();
 
+        async Task BindTagsAsync(long articleId, IEnumerable<long>? tags)
+        {
+            foreach (var tagId in tags ?? [])
+                if (bound.Add((articleId, tagId)))
+                {
+                    var binding = new Tag_Associate { FK_TId = tagId, FK_AId = articleId, Type = TagAssociateTypeEnum.文章 };
+                    db.Tag_Associates.Add(binding);
+                    await user.SaveChanges(binding);
+                    result.DirectoryBindingsChanged = true;
+                }
+        }
+
         foreach (var (key, page) in pages)
         {
             if (!ids.TryGetValue(key, out var target)) continue;
@@ -415,6 +434,8 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
                     }
                 }
                 else decision = result.DecideImport(target.Previous, target.SourceHash, current, $"文章「{page.Article!.Title}」");
+                // 併入的重複文章在其他目錄時，內文沒重寫也要補上標籤，否則那個目錄會少這篇。
+                await BindTagsAsync(id, member?.MergedTagIds);
                 if (decision == SiteCrawlImportDecision.Unchanged)
                 {
                     result.OldUrls.ReuseFiles(page.Content, page.Url, member?.ImageUrl);
@@ -431,14 +452,7 @@ public sealed partial class SiteArticleImporter(SiteCrawlHtml html, SiteLayoutSc
                     await ImportArticleContentAsync(target, page, member, websiteId, query, content, current, decision, result, checkpoint, token, false);
                     continue;
                 }
-                foreach (var tagId in member?.TagIds ?? [])
-                    if (bound.Add((id, tagId)))
-                    {
-                        var binding = new Tag_Associate { FK_TId = tagId, FK_AId = id, Type = TagAssociateTypeEnum.文章 };
-                        db.Tag_Associates.Add(binding);
-                        await user.SaveChanges(binding);
-                        result.DirectoryBindingsChanged = true;
-                    }
+                await BindTagsAsync(id, member?.TagIds);
                 if (cover != null && !replaceCover)
                     await html.BindImageAsync(cover, member!.ListUrl, id, FileBindTypeEnum.文章管理, result, checkpoint, token);
                 var useEmpty = target.Previous != null || current.IsEmpty;

@@ -44,6 +44,7 @@ internal sealed class PlaywrightSiteCrawlBrowser(IPlaywright playwright, IBrowse
     private const int ScrollWaitMs = 1_200;
     private const int ScrollStableRounds = 2;
     private const int MaxScrollRounds = 1_000;
+    private const int MaxScrollNavigations = 3;
 
     // 圖片不能直接擋：舊站 img 的 onerror 會把 src 換成 notFound.png，內文網址被改掉且不斷重試。
     private static readonly byte[] BlankImage =
@@ -83,6 +84,9 @@ internal sealed class PlaywrightSiteCrawlBrowser(IPlaywright playwright, IBrowse
             // 有輪詢或長連線的頁面永遠等不到閒置，用當下已載入的內容。
         }
         if (scrollToEnd) await ScrollToEndAsync(page);
+        // 換頁失敗時 Chrome 顯示自己的錯誤頁（無法連上這個網站），不能當成舊站內容。
+        if (page.Url.StartsWith("chrome-error:", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("瀏覽器開啟頁面失敗。");
         return await page.ContentAsync();
     }
 
@@ -90,14 +94,25 @@ internal sealed class PlaywrightSiteCrawlBrowser(IPlaywright playwright, IBrowse
     {
         var last = -1;
         var stable = 0;
+        var navigations = 0;
         for (var round = 0; round < MaxScrollRounds && stable < ScrollStableRounds; round++)
         {
-            await page.EvaluateAsync("() => window.scrollTo(0, document.body.scrollHeight)");
-            await page.Mouse.WheelAsync(0, 3_000);
-            await page.WaitForTimeoutAsync(ScrollWaitMs);
-            var links = await page.EvaluateAsync<int>("() => document.querySelectorAll('a[href]').length");
-            stable = links == last ? stable + 1 : 0;
-            last = links;
+            try
+            {
+                await page.EvaluateAsync("() => window.scrollTo(0, document.body.scrollHeight)");
+                await page.Mouse.WheelAsync(0, 3_000);
+                await page.WaitForTimeoutAsync(ScrollWaitMs);
+                var links = await page.EvaluateAsync<int>("() => document.querySelectorAll('a[href]').length");
+                stable = links == last ? stable + 1 : 0;
+                last = links;
+            }
+            // 舊站 JS 開頁後會自己換到帶篩選條件的網址（例 988job sub_id=90 → &tagid=23），換完在新頁面重新捲。
+            catch (PlaywrightException) when (++navigations <= MaxScrollNavigations)
+            {
+                await page.WaitForLoadStateAsync(LoadState.Load, new PageWaitForLoadStateOptions { Timeout = NavigationTimeoutMs });
+                last = -1;
+                stable = 0;
+            }
         }
     }
 

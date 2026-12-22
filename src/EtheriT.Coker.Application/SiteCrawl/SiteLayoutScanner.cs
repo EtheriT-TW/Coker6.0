@@ -242,6 +242,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
         if (seen.Contains(uri.AbsoluteUri)) return;
         if (!isEntryRedirect && options.Value.MaxPages > 0 && seen.Count >= options.Value.MaxPages)
         {
+            if (!result.PageLimitReached) result.Logs.Warning("已達掃描頁數上限，其餘頁面沒有掃描。");
             result.PageLimitReached = true;
             return;
         }
@@ -249,7 +250,7 @@ public sealed class SiteLayoutScanner(SiteCrawlHttp http, IOptions<SiteCrawlOpti
         var variantLimit = options.Value.MaxQueryVariantsPerPath;
         if (variantLimit > 0 && uri.Query.Length > 0 && variants.GetValueOrDefault(path) >= variantLimit)
         {
-            result.QueryLimitPaths.Add(path);
+            if (result.QueryLimitPaths.Add(path)) result.Logs.Warning($"已停止展開查詢參數：{path}");
             return;
         }
         if (uri.Query.Length > 0) variants[path] = variants.GetValueOrDefault(path) + 1;

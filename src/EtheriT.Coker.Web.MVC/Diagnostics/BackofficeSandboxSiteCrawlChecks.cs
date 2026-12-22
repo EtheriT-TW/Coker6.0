@@ -71,9 +71,20 @@ public static partial class BackofficeSandboxChecks
             && await Find("/p?id=X&au_id=8") is { } item
             && await OldUrlRedirect.DestinationAsync(db, site, item, token) == $"/{org}/search/product/{product.Id}"
             && await Find("/other?id=X") == null && await Find("/mixed?id=X") == null, "Wrong detail fallback.");
+        var website = await db.Websites.SingleAsync(x => x.Id == site, token);
+        var defaultUrl = website.DefaultUrl;
+        website.DefaultUrl = "https://new.example.org/";
+        await db.SaveChangesAsync(token);
+        Task<OldUrlPage> List(string? keyword, OldUrlKind? kind, int page = 1) => OldUrlRedirect.ListAsync(db, site, keyword, kind, page, token);
+        Require(await List(null, null, 99) is { Total: 12, Page: 1, PageCount: 1, Rows.Count: 12 }
+            && await List("ABOUT.php", OldUrlKind.Menu) is { Total: 1 } found
+            && found.Rows[0] == new OldUrlRow(host + paths[0], "Menu", $"https://new.example.org/{org}/changed")
+            && (await List(null, OldUrlKind.File)).Rows.All(x => x.NewUrl == "https://new.example.org/upload/new.pdf")
+            && (await OldUrlRedirect.ListAsync(db, site + 1, null, null, 1, token)).Total == 0, "Wrong old URL list.");
+        website.DefaultUrl = defaultUrl;
         menu.RemovedFromShelves = true;
         await db.SaveChangesAsync(token);
-        Require(await Route() == null, "Unpublished destination.");
+        Require(await Route() == null && (await List("about.php", null)).Rows.Single().NewUrl == null, "Unpublished destination.");
         menu.RemovedFromShelves = false;
         menu.IsDeleted = true;
         await db.SaveChangesAsync(token);
@@ -92,6 +103,71 @@ public static partial class BackofficeSandboxChecks
         Require(await Find(paths[0]) != null && await Route() == $"/{org}/changed" && OldUrlRedirect.Permanent("301") && !OldUrlRedirect.Permanent(null)
             && !OldUrlRedirect.Permanent("308") && OldUrlRedirect.Eligible("HEAD", "/")
             && !OldUrlRedirect.Eligible("POST", "/") && !OldUrlRedirect.Eligible("GET", "/api/test"), "Restore or policy failed.");
+        await ManualOldUrls(sandbox, site, org!, menu, article, product, token);
+    }
+
+    // 編輯畫面新增、刪除舊網址，以及重新匯入時保留人工設定。
+    private static async Task ManualOldUrls(BackofficeSandbox sandbox, long site, string org, WebMenu menu, Article article, Prod product,
+        CancellationToken token)
+    {
+        var db = sandbox.Db;
+        var user = sandbox.Services.GetRequiredService<LoginUserData>();
+        var editor = sandbox.Services.GetRequiredService<OldUrlEditor>();
+        const string host = "https://example.org";
+        Task<OldUrlSaveResult> Add(OldUrlKind kind, long id, string? url) => editor.SaveAsync(site, kind, id, url, null, token);
+        Task<SiteOldUrl?> Find(string path) => OldUrlRedirect.FindAsync(db, site, new Uri(host + path), token);
+        async Task Import(string path, long articleId)
+        {
+            var result = new SiteLayoutResult { SourceUrl = host };
+            SiteCrawlHtml.RegisterDetail(result, new Uri(host + path), null, false, articleId);
+            await result.OldUrls.FlushAsync(db, user, site, result, true);
+        }
+
+        foreach (var url in new[] { null, " ", "about.php", "//example.org/a", "ftp://example.org/a", "https://other.org/a", "/api/test" })
+            Require((await Add(OldUrlKind.Article, article.Id, url)).Error != null, "Accepted an invalid old URL.");
+        Require((await Add(OldUrlKind.Article, 987654321, "/hand.php")).Error != null
+            && await editor.ListAsync(site, OldUrlKind.Article, 987654321, token) == null
+            && await editor.ListAsync(site + 1, OldUrlKind.Article, article.Id, token) == null, "Accepted a target outside this site.");
+
+        // 只填路徑會補舊站網域；沿用同一篇文章已有的列表路徑。
+        Require(await Add(OldUrlKind.Article, article.Id, "/hand.php?id=9#top") is { Error: null, Warning: null }
+            && await Find("/hand.php?id=9&utm_source=x") is { IsManual: true, DetailHash: null } hand && hand.OriginalUrl == host + "/hand.php?id=9"
+            && await OldUrlRedirect.DestinationAsync(db, site, hand, token) == $"/{org}/changed/article/{article.Id}"
+            && (await Add(OldUrlKind.Article, article.Id, host + "/HAND.php?id=9")).Error != null
+            && (await Add(OldUrlKind.Product, product.Id, "/hand.php?id=9")).Error?.Contains("文章「A」") == true, "Wrong manual old URL.");
+        Require((await Add(OldUrlKind.Menu, menu.Id, "/changed")).Warning != null, "Missing existing page warning.");
+
+        var other = new Article { FK_WebsiteId = site, Title = "B", permanent = true };
+        db.Article.Add(other);
+        await db.SaveChangesAsync(token);
+        await Import("/hand.php?id=9", other.Id);
+        Require((await Find("/hand.php?id=9"))?.TargetId == article.Id, "Reimport replaced a manual old URL.");
+
+        // 人工刪除後重新匯入不會加回來，也不能刪別筆資料的對照。
+        var row = (await editor.ListAsync(site, OldUrlKind.Article, article.Id, token))!.Single(x => x.OldUrl == host + "/hand.php?id=9");
+        Require((await editor.DeleteAsync(site, OldUrlKind.Product, product.Id, long.Parse(row.Id), token)).Error != null
+            && (await editor.DeleteAsync(site, OldUrlKind.Article, article.Id, long.Parse(row.Id), token)).Error == null, "Wrong old URL delete.");
+        await Import("/hand.php?id=9", article.Id);
+        Require(await Find("/hand.php?id=9") == null, "Reimport restored a manually deleted old URL.");
+
+        // 目的地已刪除：可以改到別的地方，匯入也會接手。
+        Require((await Add(OldUrlKind.Article, article.Id, "/hand.php?id=9")).Error == null
+            && (await Add(OldUrlKind.Article, article.Id, "/hand.php?id=10")).Error == null, "Could not add the old URL again.");
+        article.IsDeleted = true;
+        await db.SaveChangesAsync(token);
+        await Import("/hand.php?id=9", other.Id);
+        Require(await Find("/hand.php?id=9") is { IsManual: false } taken && taken.TargetId == other.Id
+            && (await Add(OldUrlKind.Product, product.Id, "/hand.php?id=10")).Error == null
+            && (await Find("/hand.php?id=10"))?.Kind == OldUrlKind.Product, "A deleted destination kept its old URL.");
+
+        // 編輯：換成新的舊網址，原本的不再跳轉，重新匯入也不會加回來；別人的舊網址不能搶，失敗時維持原樣。
+        var edited = (await Find("/hand.php?id=9"))!;
+        Task<OldUrlSaveResult> Edit(string url, long id) => editor.SaveAsync(site, OldUrlKind.Article, other.Id, url, id, token);
+        Require((await Edit("/hand.php?id=10", edited.Id)).Error != null && await Find("/hand.php?id=9") != null
+            && (await Edit("/HAND.php?id=9", edited.Id)).Error == null && (await Find("/hand.php?id=9"))?.Id == edited.Id
+            && (await Edit("/edited.php", edited.Id)).Error == null && (await Edit("/again.php", edited.Id)).Error != null, "Wrong old URL edit.");
+        await Import("/hand.php?id=9", other.Id);
+        Require(await Find("/hand.php?id=9") == null && (await Find("/edited.php"))?.TargetId == other.Id, "Edited old URL came back.");
     }
 
     private static async Task SiteCrawlRemovals(BackofficeSandbox sandbox, CancellationToken token)
@@ -320,6 +396,90 @@ public static partial class BackofficeSandboxChecks
         Require(SiteCrawlFingerprint.ComputeSource(tokenA, "快照") == SiteCrawlFingerprint.ComputeSource(tokenB, "快照")
             && SiteCrawlFingerprint.ComputeSource(tokenB, "快照") != SiteCrawlFingerprint.ComputeSource(tokenC, "快照"),
             "Snapshot fingerprints must ignore the hidden search token and keep regular input changes.");
+        SiteCrawlVideoLinks();
+
+        // 完成畫面只顯示數量，要和寫進匯入紀錄的筆數一致（含超過上限時補的那一筆）。
+        var counted = new SiteLayoutResult();
+        counted.AddError("錯誤");
+        for (var i = 0; i < 600; i++) counted.AddWarning("警告");
+        var entries = counted.Logs.Drain();
+        Require(counted.LoggedErrors == 1 && counted.LoggedWarnings == 500
+            && entries.Count(x => x.Level == EtheriT.Coker.Application.Shared.Dto.enumType.ImportLogLevelEnum.Warning) == counted.LoggedWarnings
+            && JObject.Parse(counted.Serialize())["loggedWarnings"]?.Value<int>() == 500,
+            "Import summary counts must match the entries written to the import log.");
+    }
+
+    // 影片連結只換縮圖，舊站的標題與日期要留著；第二支模擬縮圖抓不到，清理時 <img> 已被拿掉。
+    private static void SiteCrawlVideoLinks()
+    {
+        static string Link(string id) => $"""
+            <a href="#window" link="https://www.youtube.com/embed/{id}?autohide=1" title="影片{id}" class="mediaItem"><div class="row">
+            <div class="thumb"><img src="/{id}.jpg"></div><div class="text"><div class="menu_title">影片{id}</div><div>2017-07-18</div></div></div></a>
+            """;
+        var page = HtmlNode.CreateNode($"<div>{Link("UVYn8FmMbPc")}{Link("usP4K0efg3A")}</div>");
+        var videos = SiteCrawlHtml.TakeVideoLinks(page, new Uri("https://example.invalid/"));
+        videos[1].Link.SelectSingleNode(".//img").Remove();
+        foreach (var video in videos) SiteCrawlHtml.ReplaceWithVideoFrame(video);
+        var saved = HtmlNode.CreateNode(page.OuterHtml);
+        var items = saved.SelectNodes("./div[@class='mediaItem']");
+        Require(items?.Count == 2 && saved.SelectSingleNode(".//a") == null
+            && items.All(item => item.SelectNodes(".//div[@class='thumb']/div[@class='YTmodal_frame']/button/img[@src]")?.Count == 1
+                && item.SelectSingleNode(".//div[@class='text']/div[@class='menu_title']")?.InnerText.StartsWith("影片") == true
+                && item.SelectSingleNode(".//div[@class='text']/div[2]")?.InnerText == "2017-07-18"),
+            "Imported video links must keep the source title and date beside the thumbnail.");
+
+        static string? Keep(string url) => SiteCrawlHtml.KeepExternalImage(new Uri(url), new Uri("https://www.example.invalid/tw/"));
+        Require(Keep("http://mail.google.com/mail/e/1f917") == "https://mail.google.com/mail/e/1f917"
+            && Keep("https://img.youtube.com/vi/a/mqdefault.jpg?a=1&b=2") == "https://img.youtube.com/vi/a/mqdefault.jpg?a=1&b=2"
+            && Keep("https://example.invalid/upload/a.png") == null && Keep("https://evilgoogle.com/a.png") == null
+            && Keep("https://mail.google.com:8443/a.png") == null,
+            "Only images the public site allows may keep their external address.");
+    }
+
+    private static void SiteCrawlDuplicateArticles()
+    {
+        static SiteLayoutScanner.LayoutPage Page(string id, string title, string body, int subId = 81) =>
+            new(new Uri($"https://example.invalid/tw/index.asp?sub_id={subId}&id={id}"),
+                null, null, HtmlNode.CreateNode($"<div id='cont' sub_id='{subId}' menu_id='{id}'><h2>{title}</h2><img src='/upload/{id}.png' alt='{id}'>{body}"
+                    + $"<div class='contItem' menuId='{id}'><div id='cockerObjmenu-8{id}'><a href='#cockerObjmenu-8{id}'></a><iframe src='https://maps.example/?q=a'></iframe></div></div><div id='list_ctrl'><a href='?id=9{id}'>上一則</a></div></div>"),
+                Article: new SiteArticleInfo(id, title), Title: title);
+        static SiteArticleImporter.Membership Member(int day, int order, long tag) =>
+            new([tag], new DateTime(2026, 12, day), null, null, new Uri("https://example.invalid/tw/index.asp?sub_id=81"),
+                new Uri("https://example.invalid/"), Order: order);
+        static Dictionary<string, SiteLayoutScanner.LayoutPage> Pages(params SiteLayoutScanner.LayoutPage[] pages) =>
+            pages.ToDictionary(page => page.Article!.Key);
+        static string Key(string id) => "Article|example.invalid|" + id;
+
+        const string job = "<p>薪37000以上</p>";
+        var pages = Pages(Page("1", "倉管", job), Page("2", "倉管", job, 82), Page("3", "倉管", job),
+            Page("4", "倉管", "<p>薪40000以上</p>"), Page("5", "司機", job), Page("6", "相簿", ""), Page("7", "相簿", ""));
+        var members = new Dictionary<string, SiteArticleImporter.Membership>
+        {
+            ["1"] = Member(1, 0, 10), ["2"] = Member(18, 2, 20), ["3"] = Member(18, 1, 10)
+        };
+        var groups = SiteArticleImporter.MergeDuplicates(pages, members);
+        Require(pages.Keys.Order().SequenceEqual(["3", "4", "5", "6", "7"]) && groups.Duplicates.Count == 1
+            && groups.Duplicates["3"].Select(page => page.Article!.Key).SequenceEqual(["2", "1"])
+            && members["3"].TagIds.SetEquals([10, 20]) && members["3"].MergedTagIds!.SetEquals([20])
+            && !groups.Hashes.ContainsKey("6"),
+            "Reposted articles were not merged into the newest one, or different or photo-only articles were merged.");
+
+        static SiteCrawlImportState State(params (string Id, long NewId, string? Hash)[] items) => new("unused",
+            new SiteCrawlState(1, "example.invalid", null, items.ToDictionary(x => Key(x.Id), x => new SiteCrawlStateItem(
+                x.NewId, "source", "written", null, DateTimeOffset.UtcNow, null, null, ContentHash: x.Hash))), false, true);
+
+        var grouped = State(("1", 41, null));
+        SiteArticleImporter.ReuseImported(pages, groups, [41], grouped);
+        Require(grouped.Find(Key("3")) is { NewId: 41, WrittenHash: "written" } && grouped.Find(Key("1")) == null,
+            "An imported duplicate was not reused.");
+        var reposted = State(("old", 42, groups.Hashes["4"]));
+        SiteArticleImporter.ReuseImported(pages, groups, [42], reposted);
+        Require(reposted.Find(Key("4"))?.NewId == 42, "A repost whose old page is gone did not reuse the imported article.");
+        var separate = State(("1", 41, null), ("3", 43, null), ("5", 44, groups.Hashes["4"]), ("old", 45, groups.Hashes["4"]));
+        SiteArticleImporter.ReuseImported(pages, groups, [41, 43, 44], separate);
+        Require(separate.Find(Key("1"))?.NewId == 41 && separate.Find(Key("3"))?.NewId == 43
+            && separate.Find(Key("5"))?.NewId == 44 && separate.Find(Key("4")) == null,
+            "An existing mapping, a page still on the source site, or a deleted article was taken over.");
     }
 
     private sealed class SiteCrawlHttpFixture(HttpClient client) : IHttpClientFactory
@@ -344,6 +504,7 @@ public static partial class BackofficeSandboxChecks
 
     private static void SiteCrawlReimportRules()
     {
+        SiteCrawlDuplicateArticles();
         const string html = "<p>匯入內容</p>";
         const string css = "p{color:red}";
         var written = SiteCrawlFingerprint.ComputeWritten(html, css);

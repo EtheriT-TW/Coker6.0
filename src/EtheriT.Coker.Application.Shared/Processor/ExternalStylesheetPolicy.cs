@@ -49,7 +49,7 @@ namespace EtheriT.Coker.Application.Shared.Processor
             return CspSources.Any(source => MatchesHost(uri.Host, source));
         }
 
-        private static bool MatchesHost(string host, string source)
+        internal static bool MatchesHost(string host, string source)
         {
             var sourceHost = source;
             if (Uri.TryCreate(source, UriKind.Absolute, out var sourceUri))

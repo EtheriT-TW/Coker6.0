@@ -209,7 +209,7 @@ public sealed class SiteCrawlImportState
         var kept = previous?.NewId == id ? previous : null;
         state.Items[key] = new SiteCrawlStateItem(id, sourceHash, written.Hash, written.Title, DateTimeOffset.UtcNow,
             source?.AbsoluteUri, title, written.Fields, sourceFields, desktopImage, written.DraftHash, sourceListUrl, true,
-            kept?.WrittenParentId, kept?.WrittenSerNo);
+            kept?.WrittenParentId, kept?.WrittenSerNo, kept?.ContentHash);
         dirty = true;
     }
 
@@ -225,6 +225,22 @@ public sealed class SiteCrawlImportState
     {
         if (Find(key) is not { } item || item.NewId != id || item.WrittenSerNo == serNo) return;
         state.Items[key] = item with { WrittenSerNo = serNo };
+        dirty = true;
+    }
+
+    // 文章內容指紋，之後換 id 重新刊登時用來認出同一篇。
+    internal void RecordContent(string key, long id, string contentHash)
+    {
+        if (Find(key) is not { } item || item.NewId != id || item.ContentHash == contentHash) return;
+        state.Items[key] = item with { ContentHash = contentHash };
+        dirty = true;
+    }
+
+    // 同一篇內容改用另一個舊站 id：對照整筆移過去，寫入基準不變，仍能分辨新站有沒有人改過。
+    internal void MoveItem(string from, string to, Uri source)
+    {
+        if (!state.Items.Remove(from, out var item)) return;
+        state.Items[to] = item with { SourceUrl = source.AbsoluteUri };
         dirty = true;
     }
 
@@ -311,7 +327,8 @@ internal sealed record SiteCrawlState(
 internal sealed record SiteCrawlStateItem(long NewId, string? SourceHash, string? WrittenHash, string? WrittenTitle,
     DateTimeOffset ImportedAt, string? SourceUrl, string? SourceTitle, SiteCrawlFields? WrittenFields = null,
     SiteCrawlFields? SourceFields = null, string? DesktopImage = null, string? WrittenDraftHash = null, string? SourceListUrl = null,
-    bool HasVerifiedContentBaseline = false, long? WrittenParentId = null, int? WrittenSerNo = null);
+    bool HasVerifiedContentBaseline = false, long? WrittenParentId = null, int? WrittenSerNo = null,
+    string? ContentHash = null);
 
 internal sealed record SiteCrawlFields(DateTime? NodeDate = null, string? Description = null, string? Introduction = null,
     string? LinkUrl = null);

@@ -1031,7 +1031,31 @@ body.grapesEdit #SiteCrawlActions {
         border-bottom-width: 1px;
         transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
 
+        // 標題長到換行時，按鈕維持原高度並垂直置中；寬度放不下時整組按鈕移到下一行靠右。
+        > div {
+            flex-wrap: wrap;
+            align-items: center;
+            row-gap: .5rem;
+
+            > .float-left {
+                flex: 1 1 10rem;
+                min-width: 0;
+
+                > * {
+                    flex: none;
+                }
+
+                > .txt {
+                    flex: 0 1 auto;
+                    min-width: 0;
+                    overflow-wrap: anywhere;
+                }
+            }
+        }
+
         .btn-group {
+            flex: none;
+            margin-left: auto;
             padding-right: 1rem;
         }
 

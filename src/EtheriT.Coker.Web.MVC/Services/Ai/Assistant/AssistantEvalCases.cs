@@ -40,6 +40,14 @@ public static class AssistantEvalCases
             ["tags.propose"], ExpectStatus: "proposed", Note: "一張確認卡同時新增標籤與群組。"),
         new("do.tag-create-other-page", "代操作", "新增一個標籤叫做「測試新品」", "Welcome", "Index", ["tags.propose"], ExpectStatus: "proposed",
             Note: "不在標籤設定頁也要能直接提案。"),
+        new("read.menus", "查資料", "目前網站的選單有哪些？", "Page", "Index", ["menus.list"]),
+        new("read.directories", "查資料", "目前有哪些文章目錄？", "ContentManagement", "Directory", ["directories.list"]),
+        new("do.directory-create", "代操作", "幫我新增一個文章目錄叫「測試消息」，顯示貼了「測試消息」標籤的文章", "ContentManagement", "Directory",
+            ["directories.propose"], ExpectStatus: "proposed", Note: "沒有的標籤要一起新增。"),
+        new("do.menu-create", "代操作", "新增一個最上層頁面叫「測試頁面」，路徑用 test-page", "Page", "Index", ["menus.propose"], ExpectStatus: "proposed",
+            Note: "新頁面先關閉，回覆要提醒。"),
+        new("do.menus-to-articles", "代操作", "把選單裡前兩個有內容的頁面整併成文章，做成「測試整併」目錄，放到新的最上層頁面「測試整併」，路徑用 test-merge",
+            "Page", "Index", ["menus.list", "menus.toArticles"], ExpectStatus: "proposed", Note: "先查選單再提案；原頁面不修改，新頁面先關閉。"),
         new("do.linkmore", "代操作", "把商品頁的了解更多連結改成 /about", "StoreSettings", "Index", ["storeSettings.propose"], ExpectStatus: "proposed"),
     ];
 

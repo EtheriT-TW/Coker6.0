@@ -26,8 +26,8 @@ public sealed record AssistantProposalClient(string? Ip, string? Browser);
 /// 小助手修改提案：建立、讀取、確認與拒絕。確認時重新檢查站台、本人、權限與資料是否已被別人修改，
 /// 寫入業務資料的同時在「操作紀錄」（AuditLogs）留下對話來由與工具過程。
 /// </summary>
-public sealed class AssistantProposalService(CokerDbContext db, LoginUserData user, AssistantEngine engine, ILogger<AssistantProposalService> logger,
-    EtheriT.Coker.Application.Shared.Freight.IFreightAppService freightService)
+public sealed partial class AssistantProposalService(CokerDbContext db, LoginUserData user, AssistantEngine engine, ILogger<AssistantProposalService> logger,
+    EtheriT.Coker.Application.Shared.Freight.IFreightAppService freightService, IServiceProvider services)
 {
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
@@ -112,6 +112,9 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
                     return new AssistantProposalItemView(c.Id, c.Action == "create" ? "新增「" + c.After.Title + "」" : (c.Before ?? c.After).Title,
                         before, after, c.Reason, results.GetValueOrDefault(c.Id));
                 }).ToArray(),
+            DirectoryProposalTool.Action or MenuProposalTool.Action or MenuToArticlesTool.Action =>
+                (JsonSerializer.Deserialize<SiteChange[]>(row.ItemsJson, Json) ?? [])
+                .Select(c => new AssistantProposalItemView(c.Id, c.Label, c.Before, c.After, c.Reason, results.GetValueOrDefault(c.Id))).ToArray(),
             TagSetProposalTool.Action => (JsonSerializer.Deserialize<TagSetChange[]>(row.ItemsJson, Json) ?? [])
                 .Select(c =>
                 {
@@ -215,6 +218,11 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
             {
                 case TagBrandProposalTool.Action:
                     auditItems = await ApplyTagBrand(row, site, person, selected.ToHashSet(), results, token);
+                    break;
+                case DirectoryProposalTool.Action:
+                case MenuProposalTool.Action:
+                case MenuToArticlesTool.Action:
+                    auditItems = await ApplySite(row, site, person, selected.ToHashSet(), results, token);
                     break;
                 case TagSetProposalTool.Action:
                     auditItems = await ApplyTagSet(row, site, person, selected.ToHashSet(), results, token);

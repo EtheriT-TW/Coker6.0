@@ -73,7 +73,8 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddDbContext<CokerDbContext>(options =>
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("Default"),
-        sqlOptions => sqlOptions.EnableRetryOnFailure()));
+        // Migrations live in their own project; this stops EF tools from scaffolding into EntityFrameworkCore.
+        sqlOptions => sqlOptions.MigrationsAssembly("EtheriT.Coker.Migrations").EnableRetryOnFailure()));
 
 builder.Services.AddCokerBackofficeAuthentication(
     builder.Configuration,

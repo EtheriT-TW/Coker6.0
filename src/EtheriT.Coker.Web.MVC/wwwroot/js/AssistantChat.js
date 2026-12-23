@@ -1,6 +1,9 @@
 (function () {
     "use strict";
     var root = document.getElementById("AssistantChat"); if (!root) return;
+    // Bootstrap 的 Offcanvas／Modal 開著時會把焦點拉回自己（focus trap），例如選單頁面的「網站地圖」，助理輸入框就點不進去；
+    // 助理裡的焦點事件不往外傳，讓它在這些面板開著時也能使用。
+    root.addEventListener("focusin", function (event) { event.stopPropagation(); });
     var base = root.dataset.apiBase, session = null, messages = [], storageKey = "", busy = false, preparing = false;
     var pending = null, pendingFailed = false, attachments = [];
     var waitingTimer = null, waitingStartedAt = 0, waitingNode = null;

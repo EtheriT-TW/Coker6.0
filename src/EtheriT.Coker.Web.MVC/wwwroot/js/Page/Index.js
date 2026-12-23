@@ -1107,7 +1107,7 @@
                 });
             },
             edit: function (data) {
-                menuForm.prepareEdit();
+                menuForm.prepareEdit(data);
                 pageState.replace("edit", data.id);
             },
             loadEditData: function (summary) {
@@ -1143,7 +1143,11 @@
             add: async function (cEl) {
                 var data = cEl.data();
                 const check = await this.validate(data);
-                if (!check) return;
+                if (!check) {
+                    // 編輯器會先把新項目加進清單，檢查沒過要拿掉。
+                    cEl.remove();
+                    return;
+                }
 
                 $("#myEditor").removeClass("d-none");
                 $("#myEditor + .emptyList").addClass("d-none");

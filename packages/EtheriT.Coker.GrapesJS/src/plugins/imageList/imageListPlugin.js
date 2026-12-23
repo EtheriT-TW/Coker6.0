@@ -190,7 +190,7 @@ function resolveTemplate(editor, imageList) {
     }
 
     return {
-        component: imageList.components?.().at?.(0) || null,
+        component: imageList.components?.().models?.find(child => findImage(child)) || null,
         templateId: ''
     };
 }
@@ -214,11 +214,16 @@ function revealTemplateClone(component, templateId) {
 }
 
 function findImage(component) {
-    if (String(component?.get?.('tagName') || '').toLowerCase() === 'img') {
+    const tagName = String(component?.get?.('tagName') || '').toLowerCase();
+    // 文字與註解節點沒有標籤，對它們呼叫 find 會拋錯
+    if (!tagName) {
+        return null;
+    }
+    if (tagName === 'img') {
         return component;
     }
 
-    return component?.find?.('img')?.[0] || null;
+    return component.find?.('img')?.[0] || null;
 }
 
 function findAnchor(component) {

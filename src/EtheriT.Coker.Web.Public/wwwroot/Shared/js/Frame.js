@@ -2,11 +2,6 @@
 const ALBUM_MASONRY_GUTTER = 8;
 const ALBUM_MASONRY_SELECTOR = ".imageList.layout-masonry";
 const ALBUM_MASONRY_SIZER_CLASS = "masonry-sizer";
-// 2 倍圖若會在旁邊墊出超過「一欄寬 × 這個比例」的空白，就先讓後面的圖補位
-const ALBUM_GAP_TOLERANCE = 0.1;
-// 2 倍圖最多往後延幾個位置，避免和後台排的順序差太多
-const ALBUM_MAX_DEFER = 3;
-
 // masonry 以隱形的 .masonry-sizer 當作一欄寬；沒有它時會拿第一張圖的寬度，第一張是 2 倍就會算錯
 function ensureAlbumSizer($grid) {
     if ($grid.children("." + ALBUM_MASONRY_SIZER_CLASS).length) return;
@@ -22,52 +17,75 @@ function showAlbumPlaceholder(image) {
     image.setAttribute("src", placeholder);
 }
 
-// 照 masonry 的規則算出格子會放在哪：1 欄放最矮的欄；跨欄找「範圍內最高那欄」最低的位置（同高取最左）。
-// gap 是放下去後，範圍內較矮的欄被墊出來的空白高度
-function measureAlbumPlacement(msnry, colYs, item) {
-    item.getSize();
-    var remainder = item.size.outerWidth % msnry.columnWidth;
-    var mathMethod = remainder && remainder < 1 ? "round" : "ceil";
-    var colSpan = Math.min(Math[mathMethod](item.size.outerWidth / msnry.columnWidth), msnry.cols);
-    var best = null;
-    for (var start = 0; start + colSpan <= colYs.length; start++) {
-        var top = Math.max.apply(null, colYs.slice(start, start + colSpan));
-        if (!best || top < best.top) best = { start: start, top: top };
-    }
-    var gap = 0;
-    for (var i = 0; i < colSpan; i++) gap += best.top - colYs[best.start + i];
-    return { start: best.start, top: best.top, colSpan: colSpan, gap: gap, height: item.size.outerHeight };
+// 還原成圖片原本的倍率與高度，下一次排版才量得到正確尺寸
+function clearAlbumFit(items) {
+    items.forEach(function (item) {
+        item.albumFit = null;
+        item.element.classList.remove("is-album-fitted", "is-album-single");
+    });
 }
 
-// 只調整 masonry 的擺放順序、不動 DOM：2 倍圖放下去會留空白時先往後延，
-// 讓後面不會留空白的圖先補進空位；每次排版都依當下欄數重算，所以 4／3／2 欄各自成立
-function orderAlbumItemsForGaps(msnry, items) {
-    if (!msnry.cols || msnry.cols < 2) return items;
-    var colYs = msnry.colYs.slice();
-    var tolerance = msnry.columnWidth * ALBUM_GAP_TOLERANCE;
-    var pending = items.map(function (item) { return { item: item, deferred: 0 }; });
-    var ordered = [];
-    while (pending.length) {
-        var first = pending[0];
-        var pick = 0;
-        var placement = measureAlbumPlacement(msnry, colYs, first.item);
-        if (placement.gap > tolerance && first.deferred < ALBUM_MAX_DEFER) {
-            for (var i = 1; i < pending.length; i++) {
-                var candidate = measureAlbumPlacement(msnry, colYs, pending[i].item);
-                if (candidate.gap <= tolerance) {
-                    pick = i;
-                    placement = candidate;
-                    break;
-                }
-            }
-        }
-        if (pick > 0) first.deferred += 1;
-        for (var c = 0; c < placement.colSpan; c++) {
-            colYs[placement.start + c] = placement.top + placement.height;
-        }
-        ordered.push(pending.splice(pick, 1)[0].item);
+// 量出圖片在 1 倍與 2 倍時的高度；extra 是圖片以外固定不變的高度（內距、間距）
+function measureAlbumPhoto(msnry, item, image) {
+    var rect = image.getBoundingClientRect();
+    var ratio = (rect.height || 1) / (rect.width || 1);
+    var paddingX = item.size.outerWidth - rect.width;
+    var extra = item.size.outerHeight - rect.height;
+    var singleWidth = msnry.columnWidth - msnry.gutter;
+    return {
+        single: { height: (singleWidth - paddingX) * ratio, extra: extra },
+        double: item.element.classList.contains("masonry-scale-2")
+            ? { height: (singleWidth + msnry.columnWidth - paddingX) * ratio, extra: extra }
+            : null
+    };
+}
+
+// 由 AlbumLayout 算出每張圖的位置與高度，讓上下間隔固定、各欄底部齊平。
+// 圖片還沒全部載入時高度不準，先維持 masonry 原本的排法；載入後會再觸發重排
+function fitAlbum(msnry, items) {
+    if (!msnry.cols) return;
+    var visibleItems = items.filter(function (item) {
+        item.getSize();
+        return item.size.outerWidth > 0;
+    });
+    var images = visibleItems.map(function (item) { return item.element.querySelector("img"); });
+    if (!images.length || !images.every(function (image) { return image && image.complete; })) return;
+
+    var photos = visibleItems.map(function (item, index) { return measureAlbumPhoto(msnry, item, images[index]); });
+    // 圖片、倍率、欄數都沒變就沿用上次挑好的順序，不用每次重找
+    var key = [msnry.cols, Math.round(msnry.columnWidth / 20)].concat(photos.map(function (photo) {
+        return (photo.single.height / msnry.columnWidth).toFixed(2) + (photo.double ? "x2" : "");
+    })).join("|");
+    if (!msnry.albumPlan || msnry.albumPlan.key !== key) {
+        msnry.albumPlan = { key: key, plan: window.AlbumLayout.plan(photos, msnry.cols) };
     }
-    return ordered;
+    var layout = window.AlbumLayout.arrange(photos, msnry.cols, msnry.albumPlan.plan);
+
+    // 隱藏的圖不佔位置
+    items.forEach(function (item) { item.albumFit = { x: 0, y: 0, image: null }; });
+    layout.tiles.forEach(function (tile) {
+        var item = visibleItems[tile.index];
+        var image = images[tile.index];
+        item.albumFit = { x: msnry.columnWidth * tile.col, y: tile.top, image: image };
+        // 高度是動態算出來的，只傳 CSS 變數，樣式仍由 Frame.css 的 is-album-fitted 決定
+        image.style.setProperty("--album-image-height", tile.imageHeight + "px");
+        item.element.classList.add("is-album-fitted");
+        item.element.classList.toggle("is-album-single", Boolean(photos[tile.index].double) && tile.span === 1 && msnry.cols > 1);
+    });
+    // 位置已自行算好，masonry 只需要知道容器高度
+    msnry.colYs = layout.bottoms;
+}
+
+// 後台 GrapesJS 更新元件屬性時會重寫 class／style，把算好的高度或位置洗掉
+function isAlbumFitBroken(msnry) {
+    return msnry.items.some(function (item) {
+        var fit = item.albumFit;
+        return fit && fit.image && (
+            !item.element.classList.contains("is-album-fitted") ||
+            !item.element.style.top ||
+            !fit.image.style.getPropertyValue("--album-image-height")
+        );
+    });
 }
 
 // 同一畫格內多次觸發只重排一次
@@ -104,10 +122,19 @@ function startAlbumMasonry($grid) {
     });
     var msnry = $grid.data("masonry");
     msnry._filterFindItemElements = filterAlbumItems;
-    // 每次排版（含視窗縮放、圖片載入後重排）前先調整擺放順序，避免 2 倍圖旁邊留空白
+    // 每次排版（含視窗縮放、圖片載入後重排）都先算好位置與高度，masonry 只負責套用
     var originalLayoutItems = msnry.layoutItems;
     msnry.layoutItems = function (items, isInstant) {
-        return originalLayoutItems.call(this, orderAlbumItemsForGaps(this, this._getItemsForLayout(items)), isInstant);
+        var layoutItems = this._getItemsForLayout(items);
+        clearAlbumFit(layoutItems);
+        fitAlbum(this, layoutItems);
+        return originalLayoutItems.call(this, layoutItems, isInstant);
+    };
+    var originalGetPosition = msnry._getItemLayoutPosition;
+    msnry._getItemLayoutPosition = function (item) {
+        return item.albumFit
+            ? { x: item.albumFit.x, y: item.albumFit.y }
+            : originalGetPosition.call(this, item);
     };
     msnry.reloadItems();
     msnry.layout();
@@ -162,11 +189,18 @@ function bindAlbumMasonry(grid) {
             }
         }, true);
         new MutationObserver(function (mutations) {
-            var hasChildChange = mutations.some(function (mutation) {
-                return mutation.type === "childList";
+            var gridMutations = mutations.filter(function (mutation) {
+                return mutation.target === grid && mutation.attributeName !== "style";
             });
-            syncAlbumMasonry(grid, hasChildChange);
-        }).observe(grid, { attributes: true, attributeFilter: ["class"], childList: true });
+            if (gridMutations.length) {
+                syncAlbumMasonry(grid, gridMutations.some(function (mutation) {
+                    return mutation.type === "childList";
+                }));
+                return;
+            }
+            var msnry = $grid.data("masonry");
+            if (msnry && isAlbumFitBroken(msnry)) queueAlbumLayout($grid);
+        }).observe(grid, { attributes: true, attributeFilter: ["class", "style"], childList: true, subtree: true });
     }
     syncAlbumMasonry(grid, false);
 }

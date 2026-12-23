@@ -96,6 +96,12 @@ iframe {
         max-height: none !important;
     }
 
+/* 底部齊平：高度由 Frame.js 計算，超出的部分裁邊、不變形 */
+.imageList.layout-masonry > .imageItem.is-album-fitted img {
+    height: var(--album-image-height) !important;
+    object-fit: cover !important;
+}
+
 /* 欄寬基準：masonry 以這個隱形元素的寬度當作一欄，第一張是 2 倍時欄寬才不會算錯 */
 .imageList.layout-masonry > .masonry-sizer {
     position: absolute;
@@ -107,6 +113,11 @@ iframe {
 /* 2 倍：寬度占兩欄（含中間的欄距），高度跟著圖片原比例 */
 .imageList.layout-masonry > .imageItem.masonry-scale-2 {
     width: calc((100% - 1.5rem) / 4 * 2 + 0.5rem) !important;
+}
+
+/* 這個欄數下 2 倍圖太多、怎麼排都會留洞時，部分圖暫時改回一欄寬 */
+.imageList.layout-masonry > .imageItem.masonry-scale-2.is-album-single {
+    width: calc((100% - 1.5rem) / 4) !important;
 }
 
 /* masonry 需要絕對定位，但 .imageItem 帶有 Bootstrap 的 position-relative（!important），
@@ -134,6 +145,10 @@ iframe {
     .imageList.layout-masonry > .imageItem.masonry-scale-2 {
         width: calc((100% - 1rem) / 3 * 2 + 0.5rem) !important;
     }
+
+    .imageList.layout-masonry > .imageItem.masonry-scale-2.is-album-single {
+        width: calc((100% - 1rem) / 3) !important;
+    }
 }
 
 @media only screen and (max-width: 767.98px) {
@@ -148,6 +163,10 @@ iframe {
     /* 手機只有兩欄，2 倍就是整排滿版 */
     .imageList.layout-masonry > .imageItem.masonry-scale-2 {
         width: 100% !important;
+    }
+
+    .imageList.layout-masonry > .imageItem.masonry-scale-2.is-album-single {
+        width: calc((100% - 0.5rem) / 2) !important;
     }
 }
 

@@ -84,6 +84,7 @@
         "wwwroot/Shared/components/Form/js/DynamicForm.captcha.js",
         "wwwroot/Shared/components/Form/js/DynamicForm.submit.js",
         "wwwroot/Shared/components/Form/js/DynamicForm.core.js",
+        "wwwroot/Shared/js/AlbumLayout.js",
         "wwwroot/Shared/js/Frame.js",
         "wwwroot/Shared/components/FlipBook/FlipBook.bridge.js",
         "wwwroot/Shared/js/Flipdown.js",

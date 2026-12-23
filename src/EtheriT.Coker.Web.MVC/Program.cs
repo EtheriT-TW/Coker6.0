@@ -354,6 +354,8 @@ builder.Services.AddDbContext<CokerDbContext>((services, options) =>
         options.UseSqlServer(configuration.GetConnectionString("Default"),
             sqlServerOptionsAction: sqlOptions =>
             {
+                // Migrations live in their own project; this stops EF tools from scaffolding into EntityFrameworkCore.
+                sqlOptions.MigrationsAssembly("EtheriT.Coker.Migrations");
                 sqlOptions.EnableRetryOnFailure();
                 var migrationCommandTimeout = configuration.GetValue<int?>("DatabaseMigrationCommandTimeout");
                 if (migrationCommandTimeout.HasValue)

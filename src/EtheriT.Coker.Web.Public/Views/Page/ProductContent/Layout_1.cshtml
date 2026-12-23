@@ -151,7 +151,7 @@
                                 @if (ViewBag.ProductImageUrl is string serverImageUrl && !string.IsNullOrWhiteSpace(serverImageUrl))
                                 {
                                     @* 主圖預先輸出，JS 載入媒體後會清空並重建輪播 *@
-                                    <img class="pro_display img-fluid" src="@serverImageUrl" alt="@Model.PageData.Title" />
+                                    <img class="pro_display img-fluid" src="@serverImageUrl" alt="@(Model.PageData.ImageAlt ?? Model.PageData.Title)" />
                                 }
                                 else
                                 {

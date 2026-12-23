@@ -2513,7 +2513,9 @@ namespace EtheriT.Coker.Application
                             output.Add(new FileGetProdDisplayDto
                             {
                                 Id = fu.Id,
-                                Name = fb.Name,
+                                Name = file_type == 1 ? GetProductImageDisplayName(fb, fu) : fb.Name,
+                                OriginalName = file_type == 1 ? ProductImageName.Default(fu.OriginalFileName) : null,
+                                Alt = file_type == 1 ? ProductImageName.Alt(fb.Name, fu.OriginalFileName, fb.MediaLink) : null,
                                 FileType = file_type,
                                 Link = links,
                                 SerNo = fb.SerNo,
@@ -2534,7 +2536,9 @@ namespace EtheriT.Coker.Application
                                         output.Add(new FileGetProdDisplayDto
                                         {
                                             Id = fu.Id,
-                                            Name = fb.Name,
+                                            Name = GetProductImageDisplayName(fb, fu),
+                                            OriginalName = ProductImageName.Default(fu.OriginalFileName),
+                                            Alt = ProductImageName.Alt(fb.Name, fu.OriginalFileName, fb.MediaLink),
                                             FileType = 1,
                                             Link = file_link,
                                             SerNo = fb.SerNo,
@@ -2610,6 +2614,25 @@ namespace EtheriT.Coker.Application
                 return output;
             }
         }
+        private static string GetProductImageDisplayName(FileBind bind, Core.Models.FileUpload upload) =>
+            ProductImageName.Custom(bind.Name, upload.OriginalFileName, bind.MediaLink)
+                ?? ProductImageName.Default(upload.OriginalFileName);
+
+        // 商品頁首圖的 alt：先找商品圖，再找該商品的規格圖；使用者沒改過名稱時回傳 null
+        public async Task<string?> GetProductImageAltAsync(long prodId, long uploadId)
+        {
+            var bind = await db.FileBinds.AsNoTracking()
+                .Where(e => !e.IsDeleted && e.num == 1 && e.FK_FileUploadId == uploadId
+                    && e.fileUpload!.ContentType.StartsWith("image/")
+                    && ((e.type == (int)FileBindTypeEnum.產品 && e.Sid == prodId)
+                        || (e.type == (int)FileBindTypeEnum.產品規格圖
+                            && db.Prod_Stocks.Any(s => s.Id == e.Sid && s.FK_Pid == prodId && !s.IsDeleted))))
+                .OrderBy(e => e.type == (int)FileBindTypeEnum.產品 ? 0 : 1).ThenBy(e => e.SerNo).ThenBy(e => e.Id)
+                .Select(e => new { e.Name, e.MediaLink, e.fileUpload!.OriginalFileName })
+                .FirstOrDefaultAsync();
+            return bind == null ? null : ProductImageName.Alt(bind.Name, bind.OriginalFileName, bind.MediaLink);
+        }
+
         public async Task<string> getImgUrl(long? imgid, long websiteid)
         {
             try
@@ -2658,13 +2681,22 @@ namespace EtheriT.Coker.Application
             try
             {
                 var userid = await loginUserData.GetUserId();
-                var db_fb = await db.FileBinds.Where(e => !e.IsDeleted && e.Sid == dto.SId && e.FK_FileUploadId == dto.Id)
-                    .Where(e => e.type == (int)FileBindTypeEnum.文章檔案)
+                var type = dto.Type ?? (int)FileBindTypeEnum.文章檔案;
+                if (!await IsFileOwnerInCurrentWebsiteAsync(type, dto.SId)) throw new Exception("查無對應FileBinds");
+                var db_fb = await db.FileBinds.Include(e => e.fileUpload)
+                    .Where(e => !e.IsDeleted && e.Sid == dto.SId && e.FK_FileUploadId == dto.Id)
+                    .Where(e => e.type == type)
                     .FirstOrDefaultAsync();
                 if (db_fb != null)
                 {
                     if (dto.SerNo.HasValue) db_fb.SerNo = dto.SerNo.Value;
-                    if (dto.FileName != null) db_fb.Name = dto.FileName;
+                    if (dto.FileName != null)
+                    {
+                        if (type == (int)FileBindTypeEnum.文章檔案) db_fb.Name = dto.FileName;
+                        else if (db_fb.num == 1 && db_fb.fileUpload?.ContentType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) == true)
+                            db_fb.Name = ProductImageName.ToStored(dto.FileName, db_fb.fileUpload.OriginalFileName);
+                        else throw new Exception("只有一般圖片可以修改名稱");
+                    }
                     if (dto.AreaKey != null) db_fb.AreaKey = dto.AreaKey;
                     if (dto.IsVisible.HasValue) db_fb.IsVisible = dto.IsVisible.Value;
                     db_fb.LastModifierUserId = userid;
@@ -2680,6 +2712,19 @@ namespace EtheriT.Coker.Application
                 response.Message = ex.Message;
             }
             return response;
+        }
+        // 檔案綁定的對象（商品、規格、文章）必須屬於目前網站
+        private async Task<bool> IsFileOwnerInCurrentWebsiteAsync(int type, long sid)
+        {
+            var websiteId = await loginUserData.GetWebsiteId();
+            return type switch
+            {
+                (int)FileBindTypeEnum.產品 => await db.Prods.AnyAsync(p => p.Id == sid && p.FK_WebsiteId == websiteId && !p.IsDeleted),
+                (int)FileBindTypeEnum.產品規格圖 => await db.Prod_Stocks.AnyAsync(s => s.Id == sid && !s.IsDeleted
+                    && db.Prods.Any(p => p.Id == s.FK_Pid && p.FK_WebsiteId == websiteId && !p.IsDeleted)),
+                (int)FileBindTypeEnum.文章檔案 => await db.Article.AnyAsync(a => a.Id == sid && a.FK_WebsiteId == websiteId && !a.IsDeleted),
+                _ => false
+            };
         }
         public async Task<ResponseMessageDto> deleteFile(string path)
         {

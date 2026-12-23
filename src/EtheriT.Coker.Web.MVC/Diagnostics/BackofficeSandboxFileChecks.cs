@@ -1,5 +1,6 @@
 using EtheriT.Coker.Application.Shared;
 using EtheriT.Coker.Application.Shared.FileManagement;
+using EtheriT.Coker.Application.Dto;
 using EtheriT.Coker.Core.Models;
 using Microsoft.EntityFrameworkCore;
 using EtheriT.Coker.Application;
@@ -133,5 +134,76 @@ public static partial class BackofficeSandboxChecks
         await service.MoveToRecycleBinAsync(id);
         await service.PermanentlyDeleteAsync(id); box.Db.ChangeTracker.Clear();
         Require(!File.Exists(path) && !(await service.GetRecycleBinFilesAsync()).Any(row => row.Id == id), "File was not permanently deleted.");
+    }
+
+    private static async Task ProductImageNames(BackofficeSandbox box)
+    {
+        const long site = 999000001;
+        var service = box.Services.GetRequiredService<IFileUploadAppService>();
+        var product = new Prod { FK_WebsiteId = site, Title = "保溫瓶", Introduction = "", Description = "" };
+        var foreign = new Prod { FK_WebsiteId = site + 1, Title = "其他網站", Introduction = "", Description = "" };
+        box.Db.Prods.AddRange(product, foreign);
+        await box.Db.SaveChangesAsync();
+        var stock = new Prod_Stock { FK_Pid = product.Id };
+        box.Db.Prod_Stocks.Add(stock);
+        await box.Db.SaveChangesAsync();
+
+        async Task<long> AddImage(long sid, FileBindTypeEnum type, string original, string mediaLink = "", int num = 1)
+        {
+            var file = new FileUpload { FK_WebsiteId = site, GuidKey = Guid.NewGuid(), ContentType = "image/jpeg",
+                OriginalFileName = original, DownloadFileName = $"/upload/Product/{Guid.NewGuid()}.jpg" };
+            box.Db.FileUploads.Add(file);
+            await box.Db.SaveChangesAsync();
+            box.Db.FileBinds.Add(new FileBind { Guid = Guid.NewGuid(), Name = mediaLink == "" ? original : mediaLink,
+                Sid = sid, type = (int)type, num = num, MediaLink = mediaLink, FK_FileUploadId = file.Id });
+            await box.Db.SaveChangesAsync();
+            return file.Id;
+        }
+        async Task<bool> Rename(long id, long sid, FileBindTypeEnum type, string name)
+        {
+            box.Db.ChangeTracker.Clear();
+            var result = await service.fileDataChange(new() { Id = id, SId = sid, Type = (int)type, FileName = name });
+            box.Db.ChangeTracker.Clear();
+            return result.Success;
+        }
+        async Task RequireImage(long id, string name, string? alt)
+        {
+            var image = (await service.getProdMultimedia(product.Id, 1)).Single(item => item.Id == id);
+            Require(image.Name == name && image.Alt == alt, $"圖片名稱或 alt 不符：{image.Name}／{image.Alt}");
+        }
+
+        var photo = await AddImage(product.Id, FileBindTypeEnum.產品, "IMG_1234.jpg");
+        await RequireImage(photo, "IMG_1234.jpg", null);
+        Require(await Rename(photo, product.Id, FileBindTypeEnum.產品, "紅色保溫瓶.jpg"), "商品圖改名失敗。");
+        await RequireImage(photo, "紅色保溫瓶.jpg", "紅色保溫瓶");
+        Require(await Rename(photo, product.Id, FileBindTypeEnum.產品, "保溫瓶.png"), "鎖定副檔名的改名失敗。");
+        await RequireImage(photo, "保溫瓶.png.jpg", "保溫瓶.png");
+        Require(!await Rename(photo, product.Id, FileBindTypeEnum.產品, "a/b")
+            && !await Rename(photo, product.Id, FileBindTypeEnum.產品, new string('長', 197)), "不合法的圖片名稱未被拒絕。");
+        Require(await Rename(photo, product.Id, FileBindTypeEnum.產品, " "), "清空名稱失敗。");
+        await RequireImage(photo, "IMG_1234.jpg", null);
+
+        // Excel 匯入：沿用既有檔案時名稱與連結都是路徑；重新匯入會把名稱蓋回路徑
+        const string link = "/upload/Product/import.jpg";
+        var imported = await AddImage(product.Id, FileBindTypeEnum.產品, "原圖.jpg", link);
+        await RequireImage(imported, "原圖.jpg", null);
+        Require(await Rename(imported, product.Id, FileBindTypeEnum.產品, "匯入圖"), "匯入圖改名失敗。");
+        await RequireImage(imported, "匯入圖.jpg", "匯入圖");
+        (await box.Db.FileBinds.SingleAsync(bind => bind.FK_FileUploadId == imported)).Name = link;
+        await box.Db.SaveChangesAsync();
+        await RequireImage(imported, "原圖.jpg", null);
+        var linked = await AddImage(product.Id, FileBindTypeEnum.產品, "https://example.invalid/a/cup.jpg?v=1", "https://example.invalid/a/cup.jpg?v=1");
+        await RequireImage(linked, "cup.jpg", null);
+
+        var spec = await AddImage(stock.Id, FileBindTypeEnum.產品規格圖, "spec.jpg");
+        Require(await service.GetProductImageAltAsync(product.Id, spec) == null
+            && await Rename(spec, stock.Id, FileBindTypeEnum.產品規格圖, "藍色款")
+            && await service.GetProductImageAltAsync(product.Id, spec) == "藍色款"
+            && await service.GetProductImageAltAsync(foreign.Id, spec) == null, "規格圖 alt 不符。");
+
+        var frames = await AddImage(product.Id, FileBindTypeEnum.產品, "360.jpg", num: 12);
+        Require(!await Rename(frames, product.Id, FileBindTypeEnum.產品, "旋轉圖"), "360 不應該可以改名。");
+        var other = await AddImage(foreign.Id, FileBindTypeEnum.產品, "other.jpg");
+        Require(!await Rename(other, foreign.Id, FileBindTypeEnum.產品, "跨站"), "其他網站的圖片未被拒絕。");
     }
 }

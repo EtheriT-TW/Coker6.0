@@ -101,6 +101,7 @@ public static partial class BackofficeSandboxChecks
         , ["sandbox/file-recycle"] = "FileManagement.Index"
         , ["sandbox/file-path"] = "FileManagement.Index"
         , ["sandbox/file-purge-missing-root"] = "FileManagement.Index"
+        , ["sandbox/product-image-name"] = "ProductManagement.ProductList"
         , ["sandbox/site-crawl-state"] = "Page.Index"
         , ["sandbox/site-crawl-reimport"] = "Page.Index"
         , ["sandbox/site-crawl-conflicts"] = "Page.Index"
@@ -209,6 +210,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/file-recycle": await FileRecycle(sandbox); break;
             case "sandbox/file-path": FilePathBoundary(sandbox); break;
             case "sandbox/file-purge-missing-root": await FilePurgeMissingRoot(sandbox); break;
+            case "sandbox/product-image-name": await ProductImageNames(sandbox); break;
             case "sandbox/site-crawl-state": await SiteCrawlState(sandbox, token); break;
             case "sandbox/site-crawl-reimport": SiteCrawlReimportRules(); break;
             case "sandbox/site-crawl-conflicts": await SiteCrawlConflicts(sandbox, token); break;

@@ -1725,6 +1725,7 @@ function ElementInit() {
             Coker.FileListManager.Types.Video,
             Coker.FileListManager.Types.ExternalVideo
         ],
+        nameEditable: true,
         coverSelectable: true,
         coverRequired: true,
         isCoverItem: IsEffectiveCover,
@@ -1737,6 +1738,7 @@ function ElementInit() {
     specMediaManager = new Coker.FileListManager("#SpecMedia", {
         type: Coker.FileListManager.Types.Image,
         maxCount: parseInt($("#SpecMedia").data("max-count"), 10) || 0,
+        nameEditable: true,
         coverSelectable: true,
         coverRequired: true,
         isCoverItem: IsEffectiveCover,
@@ -2725,6 +2727,8 @@ function convertSpecMedia(m) {
     return {
         Id: m.id,
         Name: m.name,
+        SavedName: m.name,
+        OriginalName: m.originalName || m.name,
         File: m.fileType == 4 ? m.name : link,
         Type: m.fileType,
         Link: link,
@@ -2732,6 +2736,22 @@ function convertSpecMedia(m) {
         IsCover: IsCoverMedia(m.id),
         IsDelete: false
     };
+}
+
+// 圖片名稱有變動才送出；失敗只提示，不擋下其他商品資料的儲存流程
+function SaveImageName(file, bindType, sid) {
+    var savedName = file.SavedName || file.OriginalName;
+    if (file.Type !== 1 || !file.Id || file.Name === savedName) return $.Deferred().resolve().promise();
+
+    var done = $.Deferred();
+    var name = file.Name;
+    co.File.fileDataChange({ Id: file.Id, SId: sid, Type: bindType, FileName: name }).done(function (result) {
+        if (result.success) file.SavedName = name;
+        else co.sweet.error("圖片名稱儲存失敗", result.message || "請重新儲存");
+    }).fail(function () {
+        co.sweet.error("圖片名稱儲存失敗", "請重新儲存");
+    }).always(function () { done.resolve(); });
+    return done.promise();
 }
 
 function OpenSpecMediaModal($row) {
@@ -2978,6 +2998,7 @@ function AddUp(success_text, error_text, target) {
                                                 Sid: pid,
                                                 SerNo: $self.find(".ser_no").val(),
                                             });
+                                            fileListSave.push(SaveImageName(data[0], 1, pid));
                                         } else {
                                             var formData = new FormData();
                                             formData.append("type", 1);
@@ -2998,7 +3019,7 @@ function AddUp(success_text, error_text, target) {
                                                             return _dfr.resolve();
                                                         } else return _dfr.reject();
                                                         return _dfr.promise();
-                                                    })
+                                                    }).then(function () { return SaveImageName(item, 1, pid); })
                                                 );
                                                 formData.delete('files');
                                             })
@@ -3207,7 +3228,10 @@ function AddUp(success_text, error_text, target) {
                         // 已存在（有 Id 且 File 是字串網址）→ 僅排序
                         if (typeof f.Id != "undefined" && typeof f.File == "string") {
                             specWrites.push(function () {
-                                return co.File.fileSortChange({ Id: f.Id, Sid: stockId, SerNo: currentSerNo });
+                                return $.when(
+                                    co.File.fileSortChange({ Id: f.Id, Sid: stockId, SerNo: currentSerNo }),
+                                    SaveImageName(f, 16, stockId)
+                                );
                             });
                             return;
                         }
@@ -3222,7 +3246,7 @@ function AddUp(success_text, error_text, target) {
                                     for (var i = 0; i < f.File.length; i++) fd.append("files", f.File[i]);
                                     return co.File.Upload(fd).done(function (r) {
                                         if (r.success) { f.Id = r.files[0].id; f.File = r.files[0].path; }
-                                    });
+                                    }).then(function () { return SaveImageName(f, 16, stockId); });
                                 });
                                 break;
                             }

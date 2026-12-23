@@ -948,6 +948,14 @@
           "executor": "sandbox/product-stock"
         },
         {
+          "id": "ProductManagement.ProductList.sandbox-product-image-name",
+          "title": "圖片名稱修改與前台 alt",
+          "steps": "在隔離資料建立商品圖、規格圖、Excel 匯入圖與 360，分別改名、清空、輸入路徑與超長名稱，並嘗試修改其他網站的商品圖。",
+          "expected": "副檔名固定沿用原始檔案；改過的名稱才會成為 alt，清空或重新匯入後恢復預設；360、不合法名稱與其他網站的圖片會被拒絕。不包含瀏覽器互動或 SQL 相容性。",
+          "mode": "isolated",
+          "executor": "sandbox/product-image-name"
+        },
+        {
           "id": "ProductManagement.ProductList.sandbox-product-core",
           "title": "商品新增、必填與上下架資料保存",
           "steps": "拒絕空白名稱，新增測試商品，修改標題、顯示及上下架狀態，重新查詢儲存結果。",

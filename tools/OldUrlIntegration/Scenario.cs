@@ -268,8 +268,9 @@ await Front(async (http,settings) => {
         using var request=new HttpRequestMessage(new HttpMethod(method),path);
         using var response=await http.SendAsync(request);
         var actual=response.Headers.Location?.OriginalString;
-        Check((int)response.StatusCode==status && actual==location,
-            $"{label} {method} {path}: {(int)response.StatusCode} {actual} expected {status} {location}");
+        var cached=status==301 && response.Headers.CacheControl?.NoCache!=true;
+        Check((int)response.StatusCode==status && actual==location && !cached,
+            $"{label} {method} {path}: {(int)response.StatusCode} {actual} expected {status} {location}{(cached ? " missing no-cache" : "")}");
     }
     var destinations=new Dictionary<string,string>();
     await Run(async (_,db) => {
@@ -285,33 +286,43 @@ await Front(async (http,settings) => {
     var about=destinations[asp];
     await Expect("/",200);
     await Expect("/?utm_source=new",200);
-    await Expect("/?page=about",302,destinations["/?page=about"]);
+    await Expect("/?page=about",301,destinations["/?page=about"]);
     await Expect("/?page=contact",404);
     await Expect("/not-here.aspx",404);
-    await Expect("/about.php?id=3",302,destinations["/about.php?id=3"]);
-    await Expect("/news.php?page=2",302,destinations["/news.php"]);
-    await Expect("/list.asp?page=2",302,destinations["/list.asp"]);
+    await Expect("/about.php?id=3",404,label:"php blocked");
+    await Expect("/news.php?page=2",404,label:"php blocked");
+    await Expect("/list.asp?page=2",301,destinations["/list.asp"]);
     await Expect("/list.asp?page=about",404);
-    await Expect(asp,302,about);
+    await Expect(asp,301,about);
     await Expect(about,200);
     settings["WebConfig:SiteId"]=otherSite.ToString();
     await Expect("/",200,label:"other website home");
     await Expect("/?page=about",404,label:"other website");
     settings["WebConfig:SiteId"]=site.ToString();
-    await Expect("/ABOUT.ASP?utm_source=X&ID=3&gclid=Y",302,about+"?utm_source=X&gclid=Y");
+    await Expect("/ABOUT.ASP?utm_source=X&ID=3&gclid=Y",301,about+"?utm_source=X&gclid=Y");
     http.DefaultRequestHeaders.Host="www.legacy.invalid";
-    await Expect(asp,302,about,"HEAD");
+    await Expect(asp,301,about,"HEAD");
     http.DefaultRequestHeaders.Host="legacy.invalid";
-    await Expect("/default.aspx?page=about",302,destinations["/?page=about"]);
-    settings["WebConfig:OldUrlRedirectStatusCode"]="301";
-    await Expect(asp,301,about);
-    settings["WebConfig:OldUrlRedirectStatusCode"]="307";
-    await Expect(asp,302,about);
-    settings["WebConfig:OldUrlRedirectStatusCode"]=null;
+    foreach(var preview in new[]{"lab.coker.ezsale.tw","lab.develop.coker.ezsale.tw"})
+    {
+        http.DefaultRequestHeaders.Host=preview;
+        foreach(var (src,target) in destinations.Where(x=>!x.Key.Contains(".php") && x.Key!="/"))
+            await Expect(src,301,target,label:preview);
+        await Expect("/",200,label:preview);
+        await Expect("/about.asp?id=5",404,label:preview);
+        await Expect(about,200,label:preview);
+    }
+    foreach(var unrelated in new[]{"en.legacy.invalid","coker.ezsale.tw.invalid","labcoker.ezsale.tw"})
+    {
+        http.DefaultRequestHeaders.Host=unrelated;
+        await Expect(asp,404,label:unrelated);
+    }
+    http.DefaultRequestHeaders.Host="legacy.invalid";
+    await Expect("/default.aspx?page=about",301,destinations["/?page=about"]);
     foreach(var (src,row) in first.Where(x=>x.Value.Kind!=OldUrlKind.Menu))
     {
         if(!destinations.TryGetValue(src,out var target)) { Check(false,"unavailable "+src); continue; }
-        await Expect(src,302,target);
+        await Expect(src,301,target);
         if(row.Kind==OldUrlKind.File)
         {
             using var result=await http.GetAsync(target);
@@ -322,7 +333,7 @@ await Front(async (http,settings) => {
         }
         else
         {
-            await Expect(src+"&au_id=999",302,target);
+            await Expect(src+"&au_id=999",301,target);
             await Expect(target,200);
         }
     }
@@ -338,13 +349,13 @@ await Front(async (http,settings) => {
         Check(res.Headers.Location==null && (int)res.StatusCode<500,$"{method} {path} not redirected ({(int)res.StatusCode})");
     }
     await EditMenu(x=>x.RouterName="renamed");
-    await Expect(asp,302,"/lab/renamed",label:"renamed");
+    await Expect(asp,301,"/lab/renamed",label:"renamed");
     await EditMenu(x=>x.RemovedFromShelves=true);
     await Expect(asp,404,label:"unpublished");
     await EditMenu(x=>{x.RemovedFromShelves=false;x.IsDeleted=true;});
     await Expect(asp,404,label:"deleted");
     await EditMenu(x=>{x.IsDeleted=false;x.RouterName=about.Split('/').Last();});
-    await Expect(asp,302,about,label:"recovered");
+    await Expect(asp,301,about,label:"recovered");
     await Phase("self redirect guard",async () => {
         await Run(async (sp,db)=>{
             var row=await db.SiteOldUrls.SingleAsync(x=>x.FK_WebsiteId==site && x.Id==first[asp].Id);
@@ -370,7 +381,7 @@ await Front(async (http,settings) => {
         });
         var remaining=await Rows();
         Check(remaining.ContainsKey(asp) && !remaining.ContainsKey("/?page=about"),"clear keeps edited page only where selected");
-        await Expect(asp,302,about,label:"kept after clear");
+        await Expect(asp,301,about,label:"kept after clear");
         await Expect("/?page=about",404,label:"clear");
         await Run(async (sp,_)=>{
             var service=sp.GetRequiredService<SiteImportRestoreService>();
@@ -378,7 +389,7 @@ await Front(async (http,settings) => {
             await service.ApplyAsync(site,version,preview.Ask.Select(x=>x.Id).ToHashSet(),token);
         });
         Check((await Rows()).Count==first.Count,"import restore row count");
-        await Expect("/?page=about",302,destinations["/?page=about"],label:"import restored");
+        await Expect("/?page=about",301,destinations["/?page=about"],label:"import restored");
     });
     await Phase("full clear/restore",async () => {
         long version=0;
@@ -402,8 +413,8 @@ await Front(async (http,settings) => {
             await tasks.FinishSiteDataClearAsync(task.Id,true,"done","{}",null);
             Check(restore.FilesMissing==0 && (await Rows()).Count==first.Count,"full restore");
         });
-        await Expect(asp,302,about,label:"full restore");
-        await Expect("/manual.pdf",302,destinations["/manual.pdf"],label:"file restored");
+        await Expect(asp,301,about,label:"full restore");
+        await Expect("/manual.pdf",301,destinations["/manual.pdf"],label:"file restored");
         await Expect(destinations["/manual.pdf"],200,label:"physical file restored");
     });
     await Phase("cancel, reimport and restore with duplicate URLs",async () => {

@@ -21,6 +21,6 @@ pwsh -NoProfile -File .\tools\OldUrlIntegration\Run.ps1
 
 ## 覆蓋範圍
 
-包含實際匯入、重匯、人工修改保留、查詢與分頁、語系與站台隔離、301 和 302、靜態檔案與保留目錄、選單改名與上下架、軟刪除、清除與還原匯入、全站清除還原、取消匯入，以及重匯後還原舊版本的唯一索引衝突。
+包含實際匯入、重匯、人工修改保留、查詢與分頁、語系與站台隔離、固定 301 與 no-cache、.coker.ezsale.tw 替代網址、靜態檔案與保留目錄、選單改名與上下架、軟刪除、清除與還原匯入、全站清除還原、取消匯入，以及重匯後還原舊版本的唯一索引衝突。
 
-不涵蓋正式 IIS、DNS、實際外站下載、JavaScript 渲染、後台 UI、Hangfire 排程派工或 Migration 升級。測試對照網址同時使用 .php 和 .asp，若其中一種副檔名被前置 Middleware 攔截，應保留失敗斷言供回歸追蹤。
+不涵蓋正式 IIS、DNS、實際外站下載、JavaScript 渲染、後台 UI、Hangfire 排程派工或 Migration 升級。測試對照網址同時使用 .php 和 .asp。舊站一律為 .asp，.php 由 ScanPathBlockMiddleware 擋下，即使有對照也應回 404。

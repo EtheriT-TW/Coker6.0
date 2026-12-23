@@ -13,6 +13,8 @@ public sealed record OldUrlPage(IReadOnlyList<OldUrlRow> Rows, int Total, int Pa
 public static class OldUrlRedirect
 {
     private const int PageSize = 50;
+    // 還沒正式上線的站台先用 {網站代碼}.coker.ezsale.tw 當網址。
+    private const string PreviewHostSuffix = ".coker.ezsale.tw";
 
     public static bool Eligible(string method, Microsoft.AspNetCore.Http.PathString path) =>
         (Microsoft.AspNetCore.Http.HttpMethods.IsGet(method) || Microsoft.AspNetCore.Http.HttpMethods.IsHead(method))
@@ -20,8 +22,6 @@ public static class OldUrlRedirect
 
     private static readonly string[] Excluded = ["/api", "/embed", "/.well-known", "/robots.txt", "/sitemap",
         "/sitemap.xml", "/Error", "/css", "/js", "/lib", "/Shared"];
-
-    public static bool Permanent(string? status) => status == "301";
 
     public static bool LegacyQuery(Microsoft.AspNetCore.Http.IQueryCollection query) =>
         query.ContainsKey("id") || query.ContainsKey("sub_id") || query.ContainsKey("au_id") || query.ContainsKey("prod_id")
@@ -72,6 +72,18 @@ public static class OldUrlRedirect
             .Select(x => new { x.Kind, x.TargetId, x.ListMenuId }).Distinct().Take(2).ToListAsync(token);
         return targets.Count == 1 ? new SiteOldUrl { FK_WebsiteId = site, Kind = targets[0].Kind,
             TargetId = targets[0].TargetId, ListMenuId = targets[0].ListMenuId } : null;
+    }
+
+    // 替代網址上沒有舊站網域可比對，改當成舊站網域再找一次，上線前才能測轉址。
+    public static async Task<SiteOldUrl?> FindForRequestAsync(CokerDbContext db, long site, Uri url, CancellationToken token)
+    {
+        if (await FindAsync(db, site, url, token) is { } row) return row;
+        if (!url.IdnHost.EndsWith(PreviewHostSuffix, StringComparison.OrdinalIgnoreCase)) return null;
+        // 一個站台只有一個來源網域，任一筆對照都能代表。
+        var original = await db.SiteOldUrls.Where(x => x.FK_WebsiteId == site && !x.IsDeleted)
+            .OrderByDescending(x => x.Id).Select(x => x.OriginalUrl).FirstOrDefaultAsync(token);
+        return Uri.TryCreate(original, UriKind.Absolute, out var source)
+            ? await FindAsync(db, site, new UriBuilder(url) { Host = source.IdnHost }.Uri, token) : null;
     }
 
     // shortcut: 每列各查一次目的地（和前台同一套判斷），一頁固定 50 筆；PageSize 要加大時再改成批次查詢。

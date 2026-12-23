@@ -7,6 +7,14 @@
 
 <link rel="stylesheet" href="~/css/ContentManagement/Tag.min.css" asp-append-version="true" />
 <script src="~/js/ContentManagement/Tag.min.js" asp-append-version="true"></script>
+<script>
+    // 小助手確認卡寫入標籤或標籤群組後，重新整理兩個列表顯示新資料。
+    window.addEventListener("coker:assistant-proposal-applied", function (e) {
+        if (!e.detail || (e.detail.tool !== "tags.set" && e.detail.tool !== "tags.setBrand") || (e.detail.state !== "applied" && e.detail.state !== "partial")) return;
+        if (window.GroupList_dxData) GroupList_dxData.refresh();
+        if (window.TagList_dxData) TagList_dxData.refresh();
+    });
+</script>
 
 <div class="">
     <div id="TopLine" class="d-flex justify-content-between mb-3 px-4">

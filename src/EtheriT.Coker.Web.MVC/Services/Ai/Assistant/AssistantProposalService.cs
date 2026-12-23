@@ -112,6 +112,12 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
                     return new AssistantProposalItemView(c.Id, c.Action == "create" ? "新增「" + c.After.Title + "」" : (c.Before ?? c.After).Title,
                         before, after, c.Reason, results.GetValueOrDefault(c.Id));
                 }).ToArray(),
+            TagSetProposalTool.Action => (JsonSerializer.Deserialize<TagSetChange[]>(row.ItemsJson, Json) ?? [])
+                .Select(c =>
+                {
+                    var (title, before, after) = TagSetProposalTool.Describe(c);
+                    return new AssistantProposalItemView(c.Id, title, before, after, c.Reason, results.GetValueOrDefault(c.Id));
+                }).ToArray(),
             StoreSetProposalTool.Action => (JsonSerializer.Deserialize<StoreSetChange[]>(row.ItemsJson, Json) ?? [])
                 .Select(c => new AssistantProposalItemView(c.Id, c.Label, c.Before ?? "（空白）", (c.After ?? "（清除）") + (c.Note == null ? "" : "（" + c.Note + "）"), c.Reason,
                     results.GetValueOrDefault(c.Id))).ToArray(),
@@ -210,6 +216,9 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
                 case TagBrandProposalTool.Action:
                     auditItems = await ApplyTagBrand(row, site, person, selected.ToHashSet(), results, token);
                     break;
+                case TagSetProposalTool.Action:
+                    auditItems = await ApplyTagSet(row, site, person, selected.ToHashSet(), results, token);
+                    break;
                 case StoreSetProposalTool.Action:
                     auditItems = await ApplyStoreSet(row, site, person, selected.ToHashSet(), results, token);
                     break;
@@ -219,7 +228,7 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
                 default:
                     throw new AssistantHistoryException(400, "這種提案目前不支援套用。");
             }
-            var applied = results.Values.Count(v => v == "已套用");
+            var applied = results.Values.Count(v => v.StartsWith("已套用"));
             row.State = applied == 0 ? "rejected" : applied == selected.Count ? "applied" : "partial";
         }
         row.ResultJson = JsonSerializer.Serialize(results, Json);
@@ -277,6 +286,100 @@ public sealed class AssistantProposalService(CokerDbContext db, LoginUserData us
             results[change.TagId] = status;
             audit.Add(new { change.TagId, change.Title, before = new { isBrand = change.BeforeIsBrand, brandName = change.BeforeBrandName },
                 after = new { isBrand = change.AfterIsBrand, brandName = change.AfterBrandName }, change.Reason, status });
+        }
+        return audit;
+    }
+
+    /// <summary>
+    /// 標籤與標籤群組比照標籤設定頁（TagAppService）的寫法：新增前再檢查同名，改名前檢查是否已被別人改過；
+    /// 新群組比照設定頁預設為顯示（標籤與群組要綁到商品、目錄才會在前台出現）。全部和稽核紀錄一起在最後儲存，新標籤透過導覽屬性接到新群組，不需要先存一次取 Id。
+    /// </summary>
+    private async Task<object> ApplyTagSet(AssistantProposal row, long site, long person, HashSet<long> selected,
+        Dictionary<long, string> results, CancellationToken token)
+    {
+        var changes = JsonSerializer.Deserialize<TagSetChange[]>(row.ItemsJson, Json) ?? [];
+        if (selected.Any(id => changes.All(c => c.Id != id))) throw new AssistantHistoryException(400, "勾選的項目不在這份提案中。");
+        var tags = await db.Tags.Where(t => t.FK_WebsiteId == site && !t.IsDeleted).ToListAsync(token);
+        var groupIds = changes.Where(c => c.Kind == "group" && c.TargetId != null).Select(c => c.TargetId!.Value).ToArray();
+        var groups = await db.Tag_Groups.Where(g => g.FK_WebsiteId == site && groupIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, token);
+        var links = await db.Tag_TagGroups.Where(m => groupIds.Contains(m.FK_TGId) && !m.IsDeleted).ToListAsync(token);
+        var now = DateTime.Now;
+        var audit = new List<object>();
+        // 標籤先處理（Id 較小），群組才找得到同一份提案新增或改名後的標籤。
+        foreach (var change in changes.OrderBy(c => c.Kind == "tag" ? 0 : 1).ThenBy(c => c.Id))
+        {
+            string status;
+            if (!selected.Contains(change.Id)) status = "未勾選";
+            else if (change.Kind == "tag" && change.Action == "create")
+            {
+                if (tags.Any(t => t.Title == change.Title)) status = "標籤名稱已存在，未新增";
+                else
+                {
+                    var tag = new EtheriT.Coker.Core.Models.Tag { FK_WebsiteId = site, Title = change.Title, CreatorUserId = person };
+                    db.Tags.Add(tag); tags.Add(tag);
+                    status = "已套用";
+                }
+            }
+            else if (change.Kind == "tag")
+            {
+                var tag = tags.FirstOrDefault(t => t.Id == change.TargetId);
+                if (tag == null) status = "標籤已刪除，未修改";
+                else if (tag.Title != change.BeforeTitle || tag.LastModificationTime != change.Snapshot) status = "提案後已被修改，未覆蓋";
+                else if (tags.Any(t => t != tag && t.Title == change.Title)) status = "標籤名稱已存在，未修改";
+                else
+                {
+                    tag.Title = change.Title; tag.LastModifierUserId = person; tag.LastModificationTime = now;
+                    status = "已套用";
+                }
+            }
+            else
+            {
+                EtheriT.Coker.Core.Models.Tag_Group? group;
+                if (change.Action == "create")
+                {
+                    if (await db.Tag_Groups.AnyAsync(g => g.FK_WebsiteId == site && !g.IsDeleted && g.Title == change.Title, token))
+                    {
+                        results[change.Id] = "標籤群組名稱已存在，未新增";
+                        audit.Add(new { change.Kind, change.Action, change.Title, change.Tags, change.Reason, status = results[change.Id] });
+                        continue;
+                    }
+                    group = new EtheriT.Coker.Core.Models.Tag_Group
+                    {
+                        FK_WebsiteId = site, Title = change.Title, Disp_Opt = true, CreatorUserId = person,
+                        Tag_TagGroups = new List<EtheriT.Coker.Core.Models.Tag_TagGroup>()
+                    };
+                    db.Tag_Groups.Add(group);
+                }
+                else if (!groups.TryGetValue(change.TargetId!.Value, out group) || group.IsDeleted)
+                {
+                    results[change.Id] = "標籤群組已刪除，未修改";
+                    audit.Add(new { change.Kind, change.Action, change.TargetId, change.Title, change.Tags, change.Reason, status = results[change.Id] });
+                    continue;
+                }
+                else if (group.Title != change.BeforeTitle || group.LastModificationTime != change.Snapshot)
+                {
+                    results[change.Id] = "提案後已被修改，未覆蓋";
+                    audit.Add(new { change.Kind, change.Action, change.TargetId, change.Title, change.Tags, change.Reason, status = results[change.Id] });
+                    continue;
+                }
+                else if (group.Title != change.Title)
+                {
+                    group.Title = change.Title; group.LastModifierUserId = person; group.LastModificationTime = now;
+                }
+                var missing = new List<string>();
+                foreach (var name in change.Tags)
+                {
+                    var tag = tags.FirstOrDefault(t => t.Title == name);
+                    if (tag == null) { missing.Add(name); continue; }
+                    if (tag.Id > 0 && group.Id > 0 && links.Any(m => m.FK_TGId == group.Id && m.FK_TId == tag.Id)) continue;
+                    var link = new EtheriT.Coker.Core.Models.Tag_TagGroup { Tag = tag, Tag_Group = group, CreatorUserId = person };
+                    db.Tag_TagGroups.Add(link);
+                    if (tag.Id > 0 && group.Id > 0) links.Add(new EtheriT.Coker.Core.Models.Tag_TagGroup { FK_TId = tag.Id, FK_TGId = group.Id });
+                }
+                status = missing.Count == 0 ? "已套用" : "已套用（找不到子標籤：" + string.Join("、", missing) + "，可能沒有勾選新增）";
+            }
+            results[change.Id] = status;
+            audit.Add(new { change.Kind, change.Action, change.TargetId, change.BeforeTitle, change.Title, change.Tags, change.Reason, status });
         }
         return audit;
     }

@@ -35,6 +35,11 @@ public static class AssistantEvalCases
             Note: "不在運費設定頁也要能直接提案。"),
         new("do.freight-create", "代操作", "新增一個冷凍宅配的運費方案，單筆 180 元", "StoreSettings", "FreightSettings", ["freight.propose"],
             ExpectStatus: "proposed", Note: "新增的方案必須是停用，回覆要提醒尚未啟用。"),
+        new("read.tag-groups", "查資料", "目前有哪些標籤群組？", "ContentManagement", "Tag", ["tagGroups.list"]),
+        new("do.tag-create", "代操作", "幫我新增「測試機油」和「測試齒輪油」兩個標籤，放進新的「測試油品」群組", "ContentManagement", "Tag",
+            ["tags.propose"], ExpectStatus: "proposed", Note: "一張確認卡同時新增標籤與群組。"),
+        new("do.tag-create-other-page", "代操作", "新增一個標籤叫做「測試新品」", "Welcome", "Index", ["tags.propose"], ExpectStatus: "proposed",
+            Note: "不在標籤設定頁也要能直接提案。"),
         new("do.linkmore", "代操作", "把商品頁的了解更多連結改成 /about", "StoreSettings", "Index", ["storeSettings.propose"], ExpectStatus: "proposed"),
     ];
 

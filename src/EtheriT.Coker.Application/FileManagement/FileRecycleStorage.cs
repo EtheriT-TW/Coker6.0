@@ -10,6 +10,9 @@ namespace EtheriT.Coker.Application.FileManagement
     {
         public const string DirectoryName = "_Remove";
 
+        // 由「清除站台資料」指定類別移入的檔案：滿保留天數就永久刪除，仍被頁面引用也刪。
+        public const string PartialClearReason = "由清除站台資料（指定類別）移入";
+
         // 外嵌影片、Excel 匯入的圖片連結只存網址、沒有實體檔：移入、還原、永久刪除都只處理資料，不搬檔。
         public static bool IsExternalUrl(string? downloadFileName)
         {
@@ -122,7 +125,8 @@ namespace EtheriT.Coker.Application.FileManagement
         public static void PermanentlyDelete(
             IUploadPathResolver uploadPathResolver,
             string orgName,
-            string downloadFileName)
+            string downloadFileName,
+            bool recycledOnly = false)
         {
             if (IsExternalUrl(downloadFileName))
                 return;
@@ -134,6 +138,10 @@ namespace EtheriT.Coker.Application.FileManagement
                 DeleteEmptyRecycleDirectories(uploadPathResolver, orgName, recyclePath);
                 return;
             }
+
+            // 原路徑可能已重新上傳新檔案，只刪回收桶裡的。
+            if (recycledOnly)
+                return;
 
             // 相容功能上線前尚未搬入隔離區的回收桶資料。
             var originalPath = uploadPathResolver

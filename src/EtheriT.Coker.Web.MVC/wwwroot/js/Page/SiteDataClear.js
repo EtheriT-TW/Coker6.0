@@ -1,5 +1,5 @@
-// 「清除站台資料」：選擇只清除網站爬蟲匯入的資料（交給 ImportHistory.js）或清除全站，
-// 以及「匯入紀錄」裡的還原全站清除。全站清除與還原在伺服器背景執行，這裡輪詢進度。由 Page/Index.js 的 PageReady 呼叫。
+// 「清除站台資料」：選擇只清除網站爬蟲匯入的資料（交給 ImportHistory.js）、
+// 只清除指定類別（文章、商品、檔案）或清除全站，以及「匯入紀錄」裡的還原。清除與還原在伺服器背景執行，這裡輪詢進度。由 Page/Index.js 的 PageReady 呼叫。
 function initializeSiteDataClear() {
     const panel = document.getElementById("SiteCrawlOffcanvas");
     const modalElement = document.getElementById("SiteDataClearModal");
@@ -10,10 +10,13 @@ function initializeSiteDataClear() {
     const part = name => document.getElementById("siteDataClear" + name);
     const modal = new bootstrap.Modal(modalElement);
     const websiteId = panel.dataset.websiteId;
+    const TARGET_FILE = 4;
     const sections = ["Choose", "Loading", "Preview", "Progress", "Done"];
     // choose：選模式；clear／restore：預覽待確認；running：背景處理中；done：已結束，關閉後重新載入。
     let stage = "choose";
     let mode = "clear";
+    // 指定類別的加總（1 文章、2 商品、4 檔案），0＝清除全站。
+    let targets = 0;
     let restoreVersionId = null;
     let siteTitle = "";
     let pollTimer = null;
@@ -43,6 +46,9 @@ function initializeSiteDataClear() {
         part("Cancel").textContent = "取消";
         part("Ask").classList.add("d-none");
         part("Confirm").classList.add("d-none");
+        part("InUse").classList.add("d-none");
+        part("InUseConfirm").checked = false;
+        part("Warnings").classList.add("d-none");
         part("Name").value = "";
     }
 
@@ -78,7 +84,7 @@ function initializeSiteDataClear() {
             const status = await co.SiteCrawl.dataClearStatus(websiteId);
             if (status && (status.status === "Queued" || status.status === "Running")) {
                 mode = JSON.parse(status.resultJson || "{}").mode === "restore" ? "restore" : "clear";
-                resetView(mode === "restore" ? "還原全站資料" : "清除站台資料");
+                resetView(mode === "restore" ? "還原站台資料" : "清除站台資料");
                 track(status.taskId);
                 return true;
             }
@@ -94,6 +100,9 @@ function initializeSiteDataClear() {
         show("Choose");
         part("ModeImport").checked = false;
         part("ModeFull").checked = false;
+        part("ModePartial").checked = false;
+        targetChecks().forEach(x => { x.checked = false; });
+        part("Targets").classList.add("d-none");
         setSubmit("下一步", false);
         modal.show();
         if (await resumeRunning()) return;
@@ -102,13 +111,46 @@ function initializeSiteDataClear() {
         part("ImportNote").classList.toggle("d-none", hasImport);
     }
 
-    async function openClearPreview() {
+    const clearsFiles = () => (targets & TARGET_FILE) !== 0;
+    const targetChecks = () => [...part("Targets").querySelectorAll("input")];
+    const selectedTargets = () => targetChecks().filter(x => x.checked).reduce((sum, x) => sum + Number(x.value), 0);
+
+    function updateChoice() {
+        const partial = part("ModePartial").checked;
+        part("Targets").classList.toggle("d-none", !partial);
+        setSubmit("下一步", partial ? selectedTargets() > 0 : part("ModeImport").checked || part("ModeFull").checked);
+    }
+
+    // 指定類別的檔案說明與警告：有勾檔案時全部清除（含使用中），沒勾時只移走這些資料用到的。
+    function renderPartialNotes(preview) {
+        const format = value => value.toLocaleString("zh-TW");
+        const hasFiles = clearsFiles();
+        if (hasFiles) part("Summary").textContent = "將清除以下資料：";
+        part("Files").textContent = hasFiles
+            ? `圖片與附件 ${format(preview.fileCount)} 個移到資源回收桶。`
+            : "只有這些資料在用的圖片與附件會移到資源回收桶，其他地方還在用的會保留。";
+        part("InUse").classList.toggle("d-none", !hasFiles);
+        part("InUseText").textContent = `將清除全部 ${format(preview.fileCount)} 個檔案，其中 ${format(preview.inUseFileCount)} 個正在使用中。`;
+        part("InUseDays").textContent = `${preview.retentionDays} 天內可以還原，超過後會永久刪除，無法救回。`;
+        const warnings = [
+            preview.openOrders > 0 ? `有 ${format(preview.openOrders)} 筆未完成的訂單包含這些商品。清除後，客人重新付款時可能查不到商品，取消訂單也不會補回庫存。` : "",
+            preview.campaigns > 0 ? `有 ${format(preview.campaigns)} 個行銷活動指定了這些商品，活動會保留，但找不到對應的商品。` : ""
+        ].filter(Boolean);
+        part("Warnings").replaceChildren(...warnings.map(text => element("li", "", text)));
+        part("Warnings").classList.toggle("d-none", warnings.length === 0);
+    }
+
+    async function openClearPreview(selected) {
         stage = "clear";
         mode = "clear";
+        targets = selected;
+        part("Error").textContent = "";
         show("Loading");
         setSubmit("確認清除", false);
         try {
-            const preview = await co.SiteCrawl.fullClearPreview(websiteId);
+            const preview = targets > 0
+                ? await co.SiteCrawl.partialClearPreview(websiteId, targets)
+                : await co.SiteCrawl.fullClearPreview(websiteId);
             if (stage !== "clear") return;
             siteTitle = preview.siteTitle;
             renderGroups(preview.items);
@@ -117,10 +159,11 @@ function initializeSiteDataClear() {
             part("Files").textContent = `圖片與附件 ${preview.fileCount.toLocaleString("zh-TW")} 個移到資源回收桶。`;
             part("Notice").textContent = `清除後 ${preview.retentionDays} 天內可以從「網站爬蟲匯入」的「匯入紀錄」還原；`
                 + "超過後資源回收桶的檔案會永久刪除，就不能再還原。權限、後台帳號與會員帳號本身不會刪除。";
+            if (targets > 0) renderPartialNotes(preview);
             part("SiteName").textContent = siteTitle;
             part("Confirm").classList.remove("d-none");
             show("Preview");
-            part("Name").focus();
+            part(clearsFiles() ? "InUseConfirm" : "Name").focus();
         } catch (error) {
             show("Choose");
             stage = "choose";
@@ -190,11 +233,13 @@ function initializeSiteDataClear() {
         try {
             const result = mode === "restore"
                 ? await co.SiteCrawl.fullRestore(websiteId, restoreVersionId, askChecks().filter(x => x.checked).map(x => x.value))
-                : await co.SiteCrawl.fullClear(websiteId, part("Name").value.trim());
+                : targets > 0
+                    ? await co.SiteCrawl.partialClear(websiteId, targets, part("Name").value.trim(), part("InUseConfirm").checked)
+                    : await co.SiteCrawl.fullClear(websiteId, part("Name").value.trim());
             track(result.taskId);
         } catch (error) {
             part("Error").textContent = error.message;
-            setSubmit(mode === "restore" ? "確認還原" : "確認清除", mode === "restore" || nameMatches());
+            setSubmit(mode === "restore" ? "確認還原" : "確認清除", mode === "restore" || canClear());
         } finally {
             starting = false;
         }
@@ -258,6 +303,9 @@ function initializeSiteDataClear() {
 
     const nameMatches = () => siteTitle.trim().length > 0 && part("Name").value.trim() === siteTitle.trim();
 
+    // 一律要輸入站台名稱；有清除檔案時還要勾選了解使用中的檔案也會清除。
+    const canClear = () => nameMatches() && (!clearsFiles() || part("InUseConfirm").checked);
+
     function submit() {
         if (stage === "done") {
             window.location.reload();
@@ -270,18 +318,21 @@ function initializeSiteDataClear() {
                 modal.hide();
                 return;
             }
-            if (part("ModeFull").checked) void openClearPreview();
+            if (part("ModeFull").checked) void openClearPreview(0);
+            else if (part("ModePartial").checked && selectedTargets() > 0) void openClearPreview(selectedTargets());
             return;
         }
-        if (stage === "clear" && nameMatches()) void start();
+        if (stage === "clear" && canClear()) void start();
         if (stage === "restore") void start();
     }
 
-    [part("ModeImport"), part("ModeFull")].forEach(input =>
-        input.addEventListener("change", () => setSubmit("下一步", !input.disabled)));
-    part("Name").addEventListener("input", () => {
-        if (stage === "clear") setSubmit("確認清除", nameMatches());
-    });
+    [part("ModeImport"), part("ModePartial"), part("ModeFull"), ...targetChecks()].forEach(input =>
+        input.addEventListener("change", updateChoice));
+    const updateClear = () => {
+        if (stage === "clear") setSubmit("確認清除", canClear());
+    };
+    part("Name").addEventListener("input", updateClear);
+    part("InUseConfirm").addEventListener("change", updateClear);
     part("Name").addEventListener("keydown", event => {
         if (event.key === "Enter") {
             event.preventDefault();

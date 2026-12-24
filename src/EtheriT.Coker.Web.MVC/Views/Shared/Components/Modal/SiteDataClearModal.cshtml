@@ -19,6 +19,33 @@
                                 <span id="siteDataClearImportNote" class="d-block small text-danger d-none">這個網站沒有網站爬蟲匯入的資料。</span>
                             </span>
                         </label>
+                        <div class="list-group-item">
+                            <label class="d-flex gap-3 align-items-start" for="siteDataClearModePartial">
+                                <input class="form-check-input flex-shrink-0 mt-1" type="radio" name="siteDataClearMode" value="partial"
+                                       id="siteDataClearModePartial" aria-controls="siteDataClearTargets" />
+                                <span>
+                                    <span class="d-block fw-semibold">只清除指定類別</span>
+                                    <span class="d-block small text-body-secondary">選單、目錄、標籤、訂單與設定都保留，之後可以從「匯入紀錄」還原。</span>
+                                </span>
+                            </label>
+                            <div id="siteDataClearTargets" class="d-none ps-4 pt-2" role="group" aria-label="要清除的類別">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" value="1" id="siteDataClearTargetArticle" />
+                                    <label class="form-check-label" for="siteDataClearTargetArticle">文章
+                                        <span class="d-block small text-body-secondary">連同只有這些文章在用的圖片與附件。</span></label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" value="2" id="siteDataClearTargetProduct" />
+                                    <label class="form-check-label" for="siteDataClearTargetProduct">商品
+                                        <span class="d-block small text-body-secondary">連同庫存、價格、未結帳的購物車項目，與只有這些商品在用的圖片；已成立的訂單保留。</span></label>
+                                </div>
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" value="4" id="siteDataClearTargetFile" />
+                                    <label class="form-check-label" for="siteDataClearTargetFile">檔案
+                                        <span class="d-block small text-danger">全部圖片與附件，包含正在使用中的。</span></label>
+                                </div>
+                            </div>
+                        </div>
                         <label class="list-group-item d-flex gap-3 align-items-start" for="siteDataClearModeFull">
                             <input class="form-check-input flex-shrink-0 mt-1" type="radio" name="siteDataClearMode" value="full"
                                    id="siteDataClearModeFull" />
@@ -34,6 +61,15 @@
                     <p id="siteDataClearSummary" class="fw-semibold"></p>
                     <div id="siteDataClearGroups" class="row g-2 mb-3"></div>
                     <p id="siteDataClearFiles"></p>
+                    <div id="siteDataClearInUse" class="alert alert-danger d-none" role="alert">
+                        <p id="siteDataClearInUseText" class="fw-semibold mb-1"></p>
+                        <p class="small mb-2">清除後，網站頁面、文章、商品、版型、Logo 與圖示的圖片會無法顯示，附件也無法下載。<span id="siteDataClearInUseDays"></span></p>
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" id="siteDataClearInUseConfirm" />
+                            <label class="form-check-label" for="siteDataClearInUseConfirm">我了解正在使用的檔案也會一併清除</label>
+                        </div>
+                    </div>
+                    <ul id="siteDataClearWarnings" class="alert alert-warning ps-5 d-none"></ul>
                     <p id="siteDataClearNotice" class="small text-body-secondary"></p>
                     <section id="siteDataClearAsk" class="d-none mb-3" aria-labelledby="siteDataClearAskTitle">
                         <div class="d-flex flex-wrap align-items-center gap-2 mb-1">

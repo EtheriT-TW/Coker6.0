@@ -486,7 +486,8 @@ namespace EtheriT.Coker.Application.BackgroundJob
                     item.recycle.DeletionTime = DateTime.Now;
                     continue;
                 }
-                if (referencedIds.Contains(file.Id))
+                var isPartialClear = item.recycle.Reason == FileRecycleStorage.PartialClearReason;
+                if (!isPartialClear && referencedIds.Contains(file.Id))
                     continue;
 
                 if (!string.IsNullOrWhiteSpace(file.DownloadFileName))
@@ -494,7 +495,8 @@ namespace EtheriT.Coker.Application.BackgroundJob
                     FileRecycleStorage.PermanentlyDelete(
                         uploadPathResolver,
                         website.OrgName,
-                        file.DownloadFileName);
+                        file.DownloadFileName,
+                        recycledOnly: isPartialClear);
                 }
                 purgedIds.Add(file.Id);
                 closedIds.Add(file.Id);

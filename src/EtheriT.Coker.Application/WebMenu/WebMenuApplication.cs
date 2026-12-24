@@ -1126,9 +1126,9 @@ namespace EtheriT.Coker.Application
                 if (menu == null) throw new Exception("資料不存在");
                 if (user == null || user.Id == 0 || !await CanEditMenuAsync(websiteId, menu.Id))
                     throw new Exception("您目前不能儲存此選單的修改。");
-                var normalizedHtml = await fileUploadAppService.NormalizeInlineImageSourcesAsync(
-                    stringHandler.HtmlDecode(dto.SaveHtml ?? ""));
-                dto.SaveHtml = stringHandler.HtmlEncode(normalizedHtml);
+                var normalized = await fileUploadAppService.NormalizeInlineImagesAsync(dto.SaveHtml, dto.SaveCss);
+                dto.SaveHtml = stringHandler.HtmlEncode(normalized.Html);
+                dto.SaveCss = normalized.Css;
                 mapper.Map(dto, menu);
                 menu.LastModificationTime = DateTime.Now;
                 menu.LastModifierUserId = user.Id;

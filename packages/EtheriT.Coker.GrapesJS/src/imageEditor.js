@@ -1,6 +1,8 @@
 import * as tuiImageEditorPluginModule from 'grapesjs-tui-image-editor';
 import * as tuiImageEditorModule from 'tui-image-editor';
 import { tuiImageEditorZhTw } from './locales/zhTw.js';
+import { attachMosaicTool } from './imageEditorMosaic.js';
+import { attachDisplayZoom } from './imageEditorZoom.js';
 
 function resolveDefault(moduleValue, moduleName) {
     if (typeof moduleValue === 'function') {
@@ -24,6 +26,8 @@ const tuiImageEditorPlugin = resolveDefault(
 );
 const TuiImageEditor = resolveDefault(tuiImageEditorModule, 'tui-image-editor');
 const imageUploadCompleteEvent = 'coker:image-editor:upload:complete';
+const mosaicSavedEvent = 'coker:image-editor:mosaic-saved';
+const imageReplacedEvent = 'coker:image-editor:image-replaced';
 
 function setApplyButtonBusy(button, busy) {
     button.disabled = busy;
@@ -36,12 +40,38 @@ function setApplyButtonBusy(button, busy) {
         : '<span class="material-symbols-outlined" aria-hidden="true">save</span>';
 }
 
+// 在圖片上拖曳到視窗外才放開時，瀏覽器會視為點擊視窗外側而關閉編輯視窗，編輯結果會全部消失。
+function keepOpenWhileDragging(container) {
+    container.addEventListener('mousedown', () => {
+        const stopOutsideClick = event => {
+            if (!container.contains(event.target)) {
+                event.stopImmediatePropagation();
+            }
+        };
+        document.addEventListener('click', stopOutsideClick, { capture: true, once: true });
+        document.addEventListener('mousedown', () => {
+            document.removeEventListener('click', stopOutsideClick, true);
+        }, { capture: true, once: true });
+    });
+}
+
 export function createTuiImageEditorPlugin(options = {}) {
     const customConfig = options.config || {};
     const customIncludeUI = customConfig.includeUI || {};
     const customApplyButton = options.onApplyButton;
 
     return function cokerTuiImageEditorPlugin(editor) {
+        let activeImageEditor = null;
+
+        function CokerImageEditor(element, config) {
+            activeImageEditor = new TuiImageEditor(element, config);
+            attachMosaicTool(activeImageEditor);
+            attachDisplayZoom(activeImageEditor);
+            keepOpenWhileDragging(activeImageEditor.ui._editorElementWrap);
+
+            return activeImageEditor;
+        }
+
         tuiImageEditorPlugin(editor, {
             labelImageEditor: '圖片編輯',
             labelApply: '儲存並上傳',
@@ -56,7 +86,7 @@ export function createTuiImageEditorPlugin(options = {}) {
                     }
                 }
             },
-            constructor: TuiImageEditor,
+            constructor: CokerImageEditor,
             upload: true,
             addToAssets: true,
             script: [],
@@ -76,13 +106,32 @@ export function createTuiImageEditorPlugin(options = {}) {
 
                     setApplyButtonBusy(button, true);
 
-                    const unlockButton = function () {
+                    const hasMosaic = activeImageEditor.hasCokerMosaic();
+                    const target = editor.getSelected();
+                    const originalSrc = target?.get('src');
+                    const unlockButton = function (result) {
                         setApplyButtonBusy(button, false);
+                        if (!result?.success) {
+                            return;
+                        }
+
+                        const newSrc = target?.get('src');
+                        if (originalSrc && newSrc && newSrc !== originalSrc) {
+                            editor.trigger(imageReplacedEvent, { from: originalSrc, to: newSrc });
+                        }
+                        if (hasMosaic) {
+                            editor.trigger(mosaicSavedEvent);
+                        }
                     };
 
                     editor.once(imageUploadCompleteEvent, unlockButton);
 
                     try {
+                        // 拖曳畫布時先結束，輸出一律是完整圖片。
+                        if (activeImageEditor.getDrawingMode() === 'ZOOM') {
+                            activeImageEditor.stopDrawingMode();
+                        }
+                        activeImageEditor.resetZoom();
                         applyChanges.call(button, event);
                     } catch (error) {
                         editor.off(imageUploadCompleteEvent, unlockButton);

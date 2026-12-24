@@ -554,21 +554,20 @@ namespace EtheriT.Coker.Application.Advertise
 
             try
             {
-                dto.SaveHtml = stringHandler.HtmlEncode(dto.SaveHtml);
-
-                ArticleContenDto importDto = new ArticleContenDto
-                {
-                    Id = dto.Id,
-                    Html = dto.SaveHtml,
-                    Css = dto.SaveCss
-                };
-
                 var saveResponse = await SaveContenInternal(dto, writeAuditLog: false);
 
                 if (!saveResponse.Success)
                 {
                     throw new Exception(saveResponse.Error ?? saveResponse.Message ?? "儲存草稿失敗");
                 }
+
+                // 發布已轉存圖片的草稿，不使用原始內嵌內容。
+                ArticleContenDto importDto = new ArticleContenDto
+                {
+                    Id = dto.Id,
+                    Html = dto.SaveHtml,
+                    Css = dto.SaveCss
+                };
 
                 var advertise = await db.Advertise.FirstOrDefaultAsync(e => e.Id == dto.Id);
 
@@ -634,9 +633,11 @@ namespace EtheriT.Coker.Application.Advertise
             ResponseMessageDto response = new ResponseMessageDto();
             try
             {
-                dto.SaveHtml = stringHandler.HtmlEncode(dto.SaveHtml);
                 var advertise = await db.Advertise.FirstOrDefaultAsync(e => e.Id == dto.Id);
                 if (advertise != null) {
+                    var normalized = await fileUploadAppService.NormalizeInlineImagesAsync(dto.SaveHtml, dto.SaveCss);
+                    dto.SaveHtml = stringHandler.HtmlEncode(normalized.Html);
+                    dto.SaveCss = normalized.Css;
                     string Orgname = await loginUserData.GetWebsiteOrgName();
                     advertise.SaveHtml = dto.SaveHtml;
                     advertise.SaveCss = dto.SaveCss;

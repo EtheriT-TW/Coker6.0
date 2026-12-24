@@ -145,6 +145,7 @@ var tuiImageEditorZhTw = {
 	Icon: "圖示",
 	Text: "文字",
 	Mask: "遮罩",
+	Mosaic: "打碼",
 	Filter: "濾鏡",
 	History: "歷程",
 	Undo: "復原",

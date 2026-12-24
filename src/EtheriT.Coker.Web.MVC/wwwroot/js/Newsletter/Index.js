@@ -1,6 +1,7 @@
 ﻿var $title, $title_text, $describe, $describe_text, $sort, $sort_input, $sort_checkbox, $picker, $nodeDate, $permanent, $disp_op, $pop_visible, $removedFromShelves;
 var startDate, endDate, keyId;
 var article_list, initTag_list;
+var canvasHash = "";
 var setPage, initPageData, AllPageData;
 var devCom = {};
 let $form, tempHtml,tempMailHtml;
@@ -258,6 +259,9 @@ function onSaving(e) {
 }
 
 function HashDataEdit() {
+    // 列表每次重新整理都會呼叫到這裡；畫布已經開著同一筆就不重新載入，避免蓋掉編輯中的內容。
+    if (canvasHash && canvasHash === window.location.hash) return;
+    canvasHash = "";
     if (window.location.hash != "") {
         if (window.currentHash != window.location.hash) {
             var hash = window.location.hash.replace("#", "");
@@ -271,7 +275,7 @@ function HashDataEdit() {
                     if (result != null) {
                         keyId = parseInt(hash);
                         if (hash.indexOf("-") > 0) {
-                            MoveToCanvas();
+                            if (canvasHash !== window.location.hash) MoveToCanvas();
                         } else {
                             MoveToContent();
                             FormDataSet(result);
@@ -508,6 +512,7 @@ function MoveToCanvas() {
     UnValidated();
     $("#gjs").data("id", keyId);
     setPage(keyId);
+    canvasHash = window.location.hash;
     $("#TopLine > div > a").removeClass("d-none");
     $("#ArticleList").addClass("d-none");
     $("#ArticleContent").addClass("d-none");

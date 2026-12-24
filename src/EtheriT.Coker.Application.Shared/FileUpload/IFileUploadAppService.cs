@@ -9,7 +9,7 @@ namespace EtheriT.Coker.Application
     public interface IFileUploadAppService
     {
         public Task<UploadFileOutputDto> uploadTempFiles(IList<IFormFile> files);
-        public Task<string> NormalizeInlineImageSourcesAsync(string html);
+        public Task<(string Html, string Css)> NormalizeInlineImagesAsync(string? html, string? css);
         public Task<UploadFileOutputDto> uploadHtmlContentFiles(IList<IFormFile> files);
         public Task<UploadFileOutputDto> uploadGalleryFiles(IList<IFormFile> files);
         public Task<UploadFileOutputDto> ensureGalleryImages(IReadOnlyCollection<string> paths);
@@ -43,6 +43,7 @@ namespace EtheriT.Coker.Application
         public Task<ResponseMessageDto> deleteFile(Guid key);
         public Task<ResponseMessageDto> deleteFileById(FileDeleteDto dto);
         public Task<ResponseMessageDto> deleteFile(string path);
+        public Task<ResponseMessageDto> UnusedImagesAsync(UnusedImagesInputDto dto);
         public Task<ResponseMessageDto> insertNotFondFile(InsertNotFoundFileDto dto);
         public Task<Dictionary<long, string>> GetMinImageMapAsync(List<long> prodIds);
         public Task<Dictionary<long, long>> GetValidCoverUploadIdMapAsync(List<long> prodIds, long websiteId);

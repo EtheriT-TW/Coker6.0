@@ -1,6 +1,7 @@
 ﻿var $btn_display, $title, $illustrate, $illustrate_count, $input_sort, $check_sort, $date, $permanent
 var startDate, endDate, keyId, disp_opt = true;
 var technicalCertificate_list
+var canvasHash = "";
 
 function PageReady() {
     const editor = grapesInit({
@@ -178,6 +179,9 @@ function hashChange(e) {
 }
 
 function HashDataEdit() {
+    // 列表每次重新整理都會呼叫到這裡；畫布已經開著同一筆就不重新載入，避免蓋掉編輯中的內容。
+    if (canvasHash && canvasHash === window.location.hash) return;
+    canvasHash = "";
     if (window.location.hash != "") {
         if (window.currentHash != window.location.hash) {
             var hash = window.location.hash.replace("#", "");
@@ -188,7 +192,7 @@ function HashDataEdit() {
                 co.TechnicalCertificate.Get(parseInt(hash)).done(function (result) {
                     keyId = parseInt(hash);
                     if (hash.indexOf("-") > 0) {
-                        MoveToCanvas();
+                        if (canvasHash !== window.location.hash) MoveToCanvas();
                     } else {
                         MoveToContent();
                         if (result != null) {
@@ -347,6 +351,7 @@ function MoveToCanvas() {
     UnValidated();
     $("#gjs").data("id", keyId);
     setPage(keyId);
+    canvasHash = window.location.hash;
     $("#TopLine > div > a").removeClass("d-none");
     $("#TechnicalCertificateList,#TechnicalCertificateContent").addClass("d-none");
     $("#TechnicalCertificateCanvas").removeClass("d-none");

@@ -292,14 +292,17 @@ function findMatchingElements(path, array) {
 }
 
 
+// 等檔案寫完再產生，避免讀到寫入途中的空檔而輸出空白的 bundle。
+const watchOptions = { awaitWriteFinish: { stabilityThreshold: 300, pollInterval: 50 } };
+
 function watchScriptEntries() {
 	for (const output of Object.keys(scriptMappingEntries)) {
-		watch(scriptMappingEntries[output]).on('change', function () {
+		watch(scriptMappingEntries[output], watchOptions).on('change', function () {
 			createScriptMapping(output).resume();
 		});
 	}
 	for (var script in scriptEntries) {
-		var watcher = watch(scriptEntries[script]);
+		var watcher = watch(scriptEntries[script], watchOptions);
 
 		watcher.on('change', function (path, stats) {
 			console.log(`${path} updated`);
@@ -316,7 +319,7 @@ function watchScriptEntries() {
 
 function watchStyleEntries() {
 	for (var style in styleEntries) {
-		var watcher = watch(styleEntries[style]);
+		var watcher = watch(styleEntries[style], watchOptions);
 
 		watcher.on('change', function (path, stats) {
 			console.log(`${path} updated`);

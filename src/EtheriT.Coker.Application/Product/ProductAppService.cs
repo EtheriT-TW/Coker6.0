@@ -2520,16 +2520,16 @@ namespace EtheriT.Coker.Application.Product
             {
                 var userId = await loginUserData.GetUserId();
 
-                dto.SaveHtml = HttpUtility.HtmlEncode(dto.SaveHtml);
+                var s = await SaveContenInternal(dto, writeAuditLog: false);
+                if (!s.Success)
+                    throw new Exception(s.Error ?? "商品內容儲存失敗");
+                // 發布已轉存圖片的草稿，不使用原始內嵌內容。
                 ProdContenDto importDto = new ProdContenDto
                 {
                     Id = dto.Id,
                     Html = dto.SaveHtml,
                     Css = dto.SaveCss
                 };
-                var s = await SaveContenInternal(dto, writeAuditLog: false);
-                if (!s.Success)
-                    throw new Exception(s.Error ?? "商品內容儲存失敗");
                 var user = await loginUserData.GetUser();
                 var websiteId = await loginUserData.GetWebsiteId();
                 var prod = await db.Prods.FirstOrDefaultAsync(e => e.Id == dto.Id &&
@@ -2594,7 +2594,6 @@ namespace EtheriT.Coker.Application.Product
             ResponseMessageDto response = new ResponseMessageDto();
             try
             {
-                dto.SaveHtml = HttpUtility.HtmlEncode(dto.SaveHtml);
                 var user = await loginUserData.GetUser();
                 var websiteId = await loginUserData.GetWebsiteId();
                 var prod = await db.Prods.FirstOrDefaultAsync(e => e.Id == dto.Id &&
@@ -2604,6 +2603,9 @@ namespace EtheriT.Coker.Application.Product
                 if (prod == null)
                     throw new Exception("商品不屬於目前網站，已停止儲存");
 
+                var normalized = await fileUploadAppService.NormalizeInlineImagesAsync(dto.SaveHtml, dto.SaveCss);
+                dto.SaveHtml = HttpUtility.HtmlEncode(normalized.Html);
+                dto.SaveCss = normalized.Css;
                 prod.SaveHtml = dto.SaveHtml;
                 prod.SaveCss = dto.SaveCss;
                 prod.LastModificationTime = DateTime.Now;

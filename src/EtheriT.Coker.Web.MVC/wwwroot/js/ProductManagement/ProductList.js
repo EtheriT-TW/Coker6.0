@@ -27,6 +27,7 @@ var elementReady = false;
 var pendingHashEdit = false;
 var productEditLoadVersion = 0;
 var productEditLoadingHash = null;
+var productCanvasHash = null;
 var lastProductImportInfoLoaded = false;
 
 async function loadLastProductImportInfo(forceReload) {
@@ -1949,17 +1950,14 @@ function ApplyAssistantKeyword(grid) {
     grid.columnOption("Title", "filterValue", keyword);
 }
 function contentReady(e) {
+    var isFirstReady = !product_list;
     ApplyAssistantKeyword(e.component);
     ConfigureProductListResponsiveLayout(e);
     product_list = e;
     loadLastProductImportInfo(false);
 
-    if (!elementReady) {
-        pendingHashEdit = true;
-        return;
-    }
-
-    HashDataEdit();
+    // 列表每次重新整理都會觸發，只有第一次要依網址開啟畫面；之後由 hashchange 處理，避免重複載入並蓋掉編輯中的內容。
+    if (isFirstReady) HashDataEdit();
 }
 function hashChange(e) {
     if (!!e) {
@@ -1981,6 +1979,9 @@ function HashDataEdit() {
     }
     var requestedHash = window.location.hash;
     if (productEditLoadingHash === requestedHash) return;
+    // 畫布已經開著這個商品（例如圖片較晚存完），不重新載入。
+    if (productCanvasHash === requestedHash) return;
+    productCanvasHash = null;
     var loadVersion = ++productEditLoadVersion;
     productEditLoadingHash = null;
     function isCurrentLoad() {
@@ -1995,6 +1996,7 @@ function HashDataEdit() {
             var hash = window.location.hash.replace("#", "");
             if (parseInt(hash) == 0) {
                 if (hash.includes('-1')) {
+                    productCanvasHash = requestedHash;
                     MoveToCanvas();
                 } else {
                     productEditLoadingHash = requestedHash;
@@ -2008,6 +2010,7 @@ function HashDataEdit() {
             } else {
                 if (hash.includes('-1')) {
                     keyId = parseInt(hash);
+                    productCanvasHash = requestedHash;
                     MoveToCanvas();
                 } else {
                     productEditLoadingHash = requestedHash;

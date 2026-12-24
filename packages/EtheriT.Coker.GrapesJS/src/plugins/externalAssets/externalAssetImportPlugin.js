@@ -1,4 +1,6 @@
 const styleId = 'coker-external-asset-import-style';
+// 空圖片全站共用的檔案，與後端存檔時使用的相同。
+const emptyImagePath = '/images/set_image.svg';
 
 export function externalAssetImportPlugin(editor, options = {}) {
     const hostWindow = typeof window === 'undefined' ? null : window;
@@ -116,12 +118,12 @@ export function externalAssetImportPlugin(editor, options = {}) {
             const inspected = await request('InspectCanvasImages', paths);
             items = (inspected.items || inspected.Items || [])
                 .map(normalizeInspectItem)
-                .map(item => ({ ...item, usages: describeAssetUsages(editor, item.path) }));
+                .map(item => ({ ...item, ...describeAssetUsages(editor, item.path) }));
         } finally {
             inspecting.close();
         }
         refreshPendingCount();
-        const choice = await showImportPrompt(hostDocument, items);
+        const choice = await showImportPrompt(hostDocument, items, getOrgName());
         if (!choice) return;
         applyUnavailableActions(editor, choice.unavailableActions, hostDocument);
 
@@ -231,7 +233,11 @@ function normalizeInspectItem(item) {
 
 function describeAssetUsages(editor, path) {
     const usages = [];
+    const targets = new Set();
+    let target = null;
+    let hasImage = false;
     const addUsage = (type, nearbyText = '') => {
+        targets.add(target);
         const key = `${type}|${nearbyText}`;
         if (!usages.some(usage => usage.key === key)) usages.push({ key, type, nearbyText });
     };
@@ -241,6 +247,8 @@ function describeAssetUsages(editor, path) {
         const tagName = String(component.get?.('tagName') || '').toLowerCase();
         const componentType = String(component.get?.('type') || '').toLowerCase();
         const isImage = tagName === 'img' || tagName === 'source' || componentType === 'image';
+        target = component;
+        if (isImageComponentReference(component, path)) hasImage = true;
         const nearbyText = getComponentNearbyText(component, !isImage);
 
         Object.entries(attributes).forEach(([name, value]) => {
@@ -263,6 +271,7 @@ function describeAssetUsages(editor, path) {
     });
 
     editor.CssComposer?.getAll?.().forEach(rule => {
+        target = rule;
         Object.entries(rule.getStyle?.() || {}).forEach(([property, value]) => {
             if (!cssValueReferencesPath(value, path)) return;
             const selector = rule.getSelectorsString?.() || '';
@@ -271,7 +280,14 @@ function describeAssetUsages(editor, path) {
         });
     });
 
-    return usages.slice(0, 3).map(({ type, nearbyText }) => ({ type, nearbyText }));
+    // 同類用途已有能辨識的位置時，不再列出沒有位置的那一筆。
+    const listed = usages.filter(usage => usage.nearbyText
+        || !usages.some(other => other.type === usage.type && other.nearbyText));
+    return {
+        usages: listed.slice(0, 3).map(({ type, nearbyText }) => ({ type, nearbyText })),
+        usageCount: targets.size,
+        hasImage
+    };
 }
 
 function getInlineStyleUsageType(value, path) {
@@ -356,10 +372,21 @@ function getPreferredContextText(element) {
         const matched = element.matches?.(selector)
             ? element
             : element.querySelector?.(selector);
-        const text = getUsefulContextText(matched?.textContent);
+        const text = getUsefulContextText(getReadableText(matched));
         if (text) return text;
     }
-    return getUsefulContextText(element.textContent);
+    return getUsefulContextText(getReadableText(element));
+}
+
+// 圖示字型的文字（例如 zoom_out_map）是圖示代號，不是使用者看得到的文字。
+function getReadableText(element) {
+    if (!element) return '';
+    const icons = '[class*="material-symbols"], [class*="material-icons"], script, style';
+    if (element.matches?.(icons)) return '';
+    if (!element.querySelector?.(icons)) return element.textContent;
+    const copy = element.cloneNode(true);
+    copy.querySelectorAll(icons).forEach(icon => icon.remove());
+    return copy.textContent;
 }
 
 function getUsefulContextText(value) {
@@ -585,7 +612,10 @@ function removeComponentAssetSettings(component, paths, document) {
 
     ['src', 'poster'].forEach(property => {
         const value = component.get?.(property);
-        if (typeof value === 'string' && paths.some(path => referenceContainsPath(value, path))) component.set?.(property, '');
+        if (typeof value !== 'string' || !paths.some(path => referenceContainsPath(value, path))) return;
+        // 圖片留下空白圖，畫布上仍看得到位置，之後可以補圖。
+        const isImage = String(component.get?.('tagName') || '').toLowerCase() === 'img';
+        component.set?.(property, property === 'src' && isImage ? emptyImagePath : '');
     });
 
     const componentStyle = removeMatchingStyleProperties(component.getStyle?.() || {}, pathSet);
@@ -644,7 +674,7 @@ function ensureStyles(document) {
         .coker-asset-preview{position:relative;height:72px;border-radius:7px;background:#f1f5f9;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#94a3b8}.coker-asset-preview img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff}.coker-asset-preview i{font-size:24px}
         .coker-asset-name{font-weight:600;overflow-wrap:anywhere}.coker-asset-meta{color:#64748b;font-size:13px;margin-top:4px}.coker-asset-source{font-size:12px;margin-top:5px}.coker-asset-source summary{cursor:pointer;color:#64748b}.coker-asset-path{margin-top:5px;overflow-wrap:anywhere;color:#64748b}
         .coker-asset-usages{display:grid;gap:3px;margin-top:5px}.coker-asset-usage{font-size:13px;color:#475569}.coker-asset-usage-type{display:inline-block;border-radius:999px;background:#e2e8f0;color:#334155;padding:1px 7px;margin-right:5px}.coker-asset-item.problem .coker-asset-usage-type{background:#fee2e2;color:#991b1b}
-        .coker-asset-select{display:inline-flex;align-items:center;gap:6px;margin-top:9px;font-size:14px}.coker-asset-error{color:#b91c1c;font-size:13px;margin-top:5px}.coker-asset-item-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:9px;font-size:13px}
+        .coker-asset-select{display:inline-flex;align-items:center;gap:6px;margin-top:9px;font-size:14px}.coker-asset-error{color:#b91c1c;font-size:13px;margin-top:5px}.coker-asset-item-actions{display:grid;gap:6px;margin-top:9px;font-size:14px}
         .coker-asset-toolbar-count{display:inline-block;margin-left:2px;color:#fbbf24;font-size:9px;line-height:1;vertical-align:top}
         @media (max-width:600px){.coker-asset-item{grid-template-columns:72px minmax(0,1fr)}.coker-asset-preview{height:60px}}
         @keyframes coker-asset-spin{to{transform:rotate(360deg)}}
@@ -663,51 +693,75 @@ function createModal(document, content) {
     return { overlay, dialog, close: () => overlay.remove() };
 }
 
-function showImportPrompt(document, items) {
+function showImportPrompt(document, items, orgName) {
     return new Promise(resolve => {
         const modal = createModal(document, `
             <h3>外部圖片</h3>
-            <p>下列 ${items.length} 張圖片來自其他網站或站台，請確認要如何處理。</p>
+            <p>${items.some(item => item.canImport)
+                ? `有 ${items.length} 張圖片來自其他網站，請確認要如何處理。`
+                : `有 ${items.length} 張圖片無法存到本站，請選擇處理方式。`}</p>
             <div class="coker-asset-list">
                 ${items.map((item, index) => `
                     <div class="coker-asset-item ${item.canImport ? '' : 'problem'}">
                         <div class="coker-asset-preview">
                             <i class="fa fa-image" aria-hidden="true"></i>
-                            <img data-preview src="${escapeHtml(item.path)}" alt="" loading="lazy">
+                            <img data-preview="${index}" alt="">
                         </div>
                         <div>
                             <div class="coker-asset-name">${escapeHtml(getImageDisplayName(item, index))}</div>
-                            <div class="coker-asset-meta">圖片大小：${item.size == null ? '無法取得' : formatBytes(item.size)}</div>
+                            ${item.size == null ? '' : `<div class="coker-asset-meta">圖片大小：${formatBytes(item.size)}</div>`}
                             <div class="coker-asset-usages">
                                 ${(item.usages || []).length
                                     ? item.usages.map(usage => `
                                         <div class="coker-asset-usage"><span class="coker-asset-usage-type">${escapeHtml(usage.type)}</span>${usage.nearbyText ? `位於「${escapeHtml(usage.nearbyText)}」附近` : '畫布中'}</div>
                                     `).join('')
                                     : '<div class="coker-asset-usage"><span class="coker-asset-usage-type">圖片設定</span>無法辨識附近文字</div>'}
+                                ${item.usageCount > 1 ? `<div class="coker-asset-usage">共用在 ${item.usageCount} 個地方，會一起處理</div>` : ''}
                             </div>
-                            <details class="coker-asset-source">
-                                <summary>查看圖片來源</summary>
-                                <div class="coker-asset-path">${escapeHtml(item.path)}</div>
-                            </details>
                             ${item.canImport
                                 ? `<label class="coker-asset-select"><input type="checkbox" data-import-index="${index}" checked> 匯入本站</label>`
                                 : `
-                                    <div class="coker-asset-error">目前無法匯入這張圖片</div>
-                                    ${item.error ? `<details class="coker-asset-source"><summary>查看原因</summary><div class="coker-asset-path">${escapeHtml(item.error)}</div></details>` : ''}
+                                    <div class="coker-asset-error" data-problem="${index}">無法存到本站</div>
                                     <div class="coker-asset-item-actions">
-                                        <label><input type="radio" name="coker-problem-${index}" value="skip" checked> 保留原狀</label>
-                                        <label><input type="radio" name="coker-problem-${index}" value="remove"> 移除圖片設定</label>
-                                        <label><input type="radio" name="coker-problem-${index}" value="delete"> 刪除圖片</label>
+                                        <label><input type="radio" name="coker-problem-${index}" value="remove"> ${item.hasImage ? '換成空白圖片，之後再補圖' : '移除這張圖片'}</label>
+                                        ${item.hasImage ? `<label><input type="radio" name="coker-problem-${index}" value="delete"> 刪除圖片，不留位置</label>` : ''}
+                                        <label><input type="radio" name="coker-problem-${index}" value="skip" checked> 先不處理</label>
                                     </div>
                                 `}
+                            <details class="coker-asset-source">
+                                <summary>詳細資料</summary>
+                                <div class="coker-asset-path">${escapeHtml(item.path)}</div>
+                                ${item.error ? `<div class="coker-asset-path">${escapeHtml(item.error)}</div>` : ''}
+                            </details>
                         </div>
                     </div>
                 `).join('')}
             </div>
-            <div class="coker-asset-actions"><button data-cancel>取消</button><button class="primary" data-apply>套用選擇</button></div>
+            <div class="coker-asset-actions"><button data-cancel>取消</button><button class="primary" data-apply>套用</button></div>
         `);
         modal.dialog.querySelectorAll('[data-preview]').forEach(image => {
-            image.addEventListener('error', () => { image.hidden = true; });
+            const index = Number(image.dataset.preview);
+            const item = items[index];
+            // 前台網址不含站台代號，後台要補上才讀得到本站的圖片。
+            const sources = [item.path];
+            if (orgName && /^\/upload\//i.test(item.path)) sources.push(item.path.replace(/^\/upload\//i, `/upload/${orgName}/`));
+            const choices = [...modal.dialog.querySelectorAll(`input[name="coker-problem-${index}"]`)];
+            let chosen = false;
+            choices.forEach(choice => choice.addEventListener('change', () => { chosen = true; }));
+            image.addEventListener('error', () => {
+                sources.shift();
+                if (sources.length) {
+                    image.src = sources[0];
+                    return;
+                }
+                image.hidden = true;
+                if (!choices.length) return;
+                // 圖片已經看不到，保留只會留下破圖；看得到的圖片則維持先不處理。
+                modal.dialog.querySelector(`[data-problem="${index}"]`).textContent = item.hasImage
+                    ? '找不到這張圖片，頁面會出現破圖' : '找不到這張圖片';
+                if (!chosen) choices.find(choice => choice.value === 'remove').checked = true;
+            });
+            image.src = sources[0];
         });
         modal.dialog.querySelector('[data-apply]').addEventListener('click', () => {
             const result = {

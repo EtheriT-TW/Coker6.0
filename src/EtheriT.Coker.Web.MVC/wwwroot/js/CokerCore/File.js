@@ -297,6 +297,17 @@
                 dataType: "json"
             });
         },
+        // 查詢哪些圖片沒有任何使用處；recycle 為 true 時移到資源回收桶。
+        UnusedImages: function (keys, recycle, paths) {
+            return $.ajax({
+                url: "/api/FileUpload/UnusedImages",
+                type: "Post",
+                contentType: 'application/json; charset=utf-8',
+                headers: _c.Data.Header,
+                data: JSON.stringify({ keys: keys, paths: paths || [], recycle: recycle === true }),
+                dataType: "json"
+            });
+        },
         DeleteFileById: function (data) {
             return $.ajax({
                 url: "/api/FileUpload/DeleteFileById",

@@ -162,6 +162,25 @@ public static partial class BackofficeSandboxChecks
         Success(await files.deleteFile(content.File.GuidKey));
         Require(!File.Exists(content.Path), "An unreferenced file must be recycled.");
 
+        // Versions left by the image editor: asking changes nothing, and a version still in use is kept.
+        var oldVersion = await NewFile("edited-old.png");
+        var newVersion = await NewFile("edited-new.png");
+        article.SaveHtml = "<img src='/upload/diagnostics/edited-new.png'>"; await box.Db.SaveChangesAsync();
+        List<Guid> versions = [oldVersion.File.GuidKey, newVersion.File.GuidKey, Guid.NewGuid()];
+        var unused = await files.UnusedImagesAsync(new() { Keys = versions });
+        Success(unused);
+        Require(unused.Object is Guid[] unusedKeys && unusedKeys.SequenceEqual([oldVersion.File.GuidKey]) && File.Exists(oldVersion.Path),
+            "Only the unused version must be offered, without touching the file.");
+        var unusedByPath = await files.UnusedImagesAsync(new() { Paths =
+            ["https://example.test/upload/diagnostics/edited-old.png?v=1", "/upload/diagnostics/edited-new.png", "/upload/diagnostics/missing.png"] });
+        Success(unusedByPath);
+        Require(unusedByPath.Object is Guid[] unusedPathKeys && unusedPathKeys.SequenceEqual([oldVersion.File.GuidKey]),
+            "Looking up by address must find the same unused version only.");
+        var recycled = await files.UnusedImagesAsync(new() { Keys = versions, Recycle = true });
+        Success(recycled);
+        Require(recycled.Object is 1 && !File.Exists(oldVersion.Path) && File.Exists(newVersion.Path),
+            "Only the unused version must be recycled.");
+
         // Header sliders: only images that nothing else uses are recycled after the header is saved.
         var kept = await NewFile("header-kept.png");
         var dropped = await NewFile("header-dropped.png");

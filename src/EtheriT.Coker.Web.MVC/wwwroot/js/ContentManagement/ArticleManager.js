@@ -45,10 +45,16 @@ async function offerArticleImageCleanup(result, context) {
     const count = Number(offer.count ?? offer.Count);
     const token = offer.token || offer.Token;
     if (!Number.isInteger(count) || count <= 0 || !token) return false;
+    // 編輯圖片時留下的舊版本一起詢問，不分兩次；兩邊可能包含同一張，因此不相加。
+    const replaced = await editor.cokerReplacedImages.findUnused().catch(function() { return []; });
+    if (!unchanged()) return false;
     const confirmed = await co.sweet.confirmAsync(context.published ? '文章已儲存並發布' : '文章已儲存',
-        '這次更新後有 ' + count + ' 張圖片已不再使用，是否移到回收桶？仍被其他內容使用的圖片會保留，移入後可從回收桶還原。',
+        (replaced.length ? '有舊圖片已不再使用' : '有 ' + count + ' 張圖片已不再使用') + '，是否移到回收桶？',
         '移到回收桶', '保留圖片');
-    if (!confirmed) return true;
+    if (!confirmed) {
+        editor.cokerReplacedImages.keep(replaced);
+        return true;
+    }
     if (!unchanged()) {
         await co.sweet.warn('已保留圖片', '畫布或目前頁面已有變更，請再次儲存後再確認清理。');
         return true;
@@ -56,7 +62,8 @@ async function offerArticleImageCleanup(result, context) {
     try {
         const cleanup = await recycleArticleUnusedImages({ id: context.id, token: token }, context.site);
         if (cleanup.success ?? cleanup.Success) {
-            await co.sweet.success('圖片清理完成', cleanup.message || cleanup.Message || '不再使用的圖片已移到回收桶。');
+            await editor.cokerReplacedImages.recycle(replaced);
+            await co.sweet.success('不再使用的圖片已移到回收桶');
         } else {
             await co.sweet.warn('文章已儲存，圖片清理未完成', cleanup.error || cleanup.Error || '圖片清理未完成，請稍後至檔案管理確認。');
         }

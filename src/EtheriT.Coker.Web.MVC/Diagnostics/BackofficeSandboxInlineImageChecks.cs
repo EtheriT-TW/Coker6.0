@@ -18,7 +18,7 @@ public static partial class BackofficeSandboxChecks
     {
         // Uses only this sandbox's InMemory database and temporary upload root.
         box.Services.GetRequiredService<IOptions<VirtualDirectory>>().Value.FileAllow.Ext =
-            new() { "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp" };
+            new() { "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml" };
         var service = box.Services.GetRequiredService<IWebMenuApplication>();
         var codec = box.Services.GetRequiredService<StringHandler>();
         using var image = new MagickImage(MagickColors.Red, 2, 2);
@@ -96,7 +96,7 @@ public static partial class BackofficeSandboxChecks
     {
         // Only this isolated fixture enables raster uploads, under its temporary root.
         box.Services.GetRequiredService<IOptions<VirtualDirectory>>().Value.FileAllow.Ext =
-            new() { "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp" };
+            new() { "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml" };
         var service = box.Services.GetRequiredService<IArticleAppService>();
         var files = box.Services.GetRequiredService<IFileUploadAppService>();
         var codec = box.Services.GetRequiredService<StringHandler>();
@@ -148,9 +148,10 @@ public static partial class BackofficeSandboxChecks
         {
             "<img src='data:image/png;base64,%%%'>",
             "<img src='data:image/png;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("not a PNG")) + "'>",
-            "<img src='data:image/svg+xml,%3Csvg%3E%3C/svg%3E'>",
+            "<img src='data:image/svg+xml,%3Csvg%3E'>",
+            "<img alt='合照' src='data:image/tiff;base64,SUkqAA=='>",
             "<img src='blob:https://example.invalid/image'>",
-            "<source srcset='" + data + " 1x'>",
+            "<source srcset='blob:https://example.invalid/image 1x'>",
             string.Concat(Enumerable.Repeat("<img src='" + data + "'>", 51)),
             "<img src='data:image/png;base64," + new string('A', 14 * 1024 * 1024) + "'>"
         })
@@ -166,6 +167,71 @@ public static partial class BackofficeSandboxChecks
         Require(!(await service.SaveConten(new() { Id = checked((int)foreign.Id), SaveHtml = html })).Success, "A cross-site save was accepted.");
         Require((await box.Db.Article.AsNoTracking().SingleAsync(row => row.Id == foreign.Id)).SaveHtml == "不可變更", "Other site content was modified.");
         var plain = "<p>不需轉存</p><img src='/upload/diagnostics/logo.png'>";
-        Require(await files.NormalizeInlineImageSourcesAsync(plain) == plain, "HTML without inline images must remain unchanged.");
+        var untouched = await files.NormalizeInlineImagesAsync(plain, "p{color:red}");
+        Require(untouched.Html == plain && untouched.Css == "p{color:red}", "Content without inline images must remain unchanged.");
+
+        // 空圖片：GrapesJS 佔位圖改用共用檔案，不另存。
+        var placeholder = "data:image/svg+xml;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" viewBox=\"0 0 24 24\"><path d=\"M8.5 13.5l2.5 3 3.5-4.5 4.5 6H5m16 1V5a2 2 0 0 0-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2z\"></path></svg>"));
+        var empty = await files.NormalizeInlineImagesAsync($"<dialog><img alt='' src='{placeholder}'></dialog>", "");
+        Require(empty.Html.Contains("src='/images/set_image.svg'") && await box.Db.FileUploads.CountAsync() == beforeFiles + 1,
+            "Empty editor images must share the fixed placeholder without creating a file.");
+
+        // CSS、行內樣式與 srcset 的 SVG 都要另存，並移除程式碼與外部連結。
+        const string svg = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 9 9' onload='alert(1)'%3E%3Cscript%3Ealert(1)%3C/script%3E%3Cimage href='https://example.invalid/a.png'/%3E%3Cpath d='M0 0h9v9z' fill='%23CFE4C4'/%3E%3C/svg%3E";
+        var converted = await files.NormalizeInlineImagesAsync(
+            $"<div style=\"background:url(&quot;{svg}&quot;) center\"></div><source srcset=\"{data} 1x, /upload/b.png 2x\">",
+            $".wave::after{{background:url(\"{svg}\") center/100% 100% no-repeat}}");
+        Require(!(converted.Html + converted.Css).Contains("data:", StringComparison.OrdinalIgnoreCase)
+            && converted.Css.Contains(".svg\") center/100% 100% no-repeat}") && converted.Html.Contains(" 1x, /upload/b.png 2x"),
+            "Inline images in CSS, style attributes or srcset were not converted.");
+        var savedSvg = await box.Db.FileUploads.AsNoTracking().SingleAsync(row => row.FK_WebsiteId == 999000001 && row.ContentType == "image/svg+xml");
+        var svgText = await File.ReadAllTextAsync(paths.GetPhysicalPathFromDownloadFileName("diagnostics", savedSvg.DownloadFileName!));
+        Require(svgText.Contains("#CFE4C4") && !svgText.Contains("alert") && !svgText.Contains("example.invalid"),
+            "Saved SVG lost its drawing or kept unsafe content.");
+
+        // 訊息要指出是哪一張、什麼格式。
+        var message = "";
+        try { await files.NormalizeInlineImagesAsync("", ".hero h2::before{background:url(data:image/x-icon;base64,AAAB)}"); }
+        catch (InvalidOperationException ex) { message = ex.Message; }
+        Require(message.Contains(".hero h2::before") && message.Contains("ICO") && message.Contains("PNG"),
+            "Unsupported image message does not say where the image is, its format and the fix.");
+    }
+
+    private static async Task CanvasInlineImages(BackofficeSandbox box)
+    {
+        // 文章與選單以外，其他使用畫布的內容也不可留下內嵌圖片。
+        box.Services.GetRequiredService<IOptions<VirtualDirectory>>().Value.FileAllow.Ext = new() { "image/png", "image/svg+xml" };
+        var codec = box.Services.GetRequiredService<StringHandler>();
+        using var image = new MagickImage(MagickColors.Green, 2, 2);
+        var html = "<p>保留文字</p><img src='data:image/png;base64," + Convert.ToBase64String(image.ToByteArray(MagickFormat.Png)) + "'>";
+        const string css = ".a{background:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M0 0h9v9z'/%3E%3C/svg%3E\")}";
+        var product = new Prod { FK_WebsiteId = 999000001, Title = "內嵌圖商品", Introduction = "", Description = "" };
+        var advertise = new Advertise { FK_WebsiteId = 999000001, Title = "內嵌圖廣告" };
+        var certificate = new TechnicalCertificate { FK_WebsiteId = 999000001, Title = "內嵌圖證書" };
+        box.Db.AddRange(product, advertise, certificate);
+        await box.Db.SaveChangesAsync();
+        Success(await box.Services.GetRequiredService<EtheriT.Coker.Application.Shared.Product.IProductAppService>()
+            .ImportConten(new() { Id = checked((int)product.Id), SaveHtml = html, SaveCss = css }));
+        Success(await box.Services.GetRequiredService<EtheriT.Coker.Application.Shared.Advertise.IAdvertiseAppService>()
+            .ImportConten(new() { Id = checked((int)advertise.Id), SaveHtml = html, SaveCss = css }));
+        Success(await box.Services.GetRequiredService<EtheriT.Coker.Application.Shared.TechnicalCertificate.ITechnicalCertificateAppService>()
+            .ImportConten(new() { Id = checked((int)certificate.Id), SaveHtml = html, SaveCss = css }));
+        box.Db.ChangeTracker.Clear();
+        var savedProduct = await box.Db.Prods.AsNoTracking().SingleAsync(row => row.Id == product.Id);
+        var savedAdvertise = await box.Db.Advertise.AsNoTracking().SingleAsync(row => row.Id == advertise.Id);
+        var savedCertificate = await box.Db.TechnicalCertificates.AsNoTracking().SingleAsync(row => row.Id == certificate.Id);
+        foreach (var (name, draft, published, styles) in new[]
+        {
+            ("商品", savedProduct.SaveHtml, savedProduct.Html, savedProduct.SaveCss + savedProduct.Css),
+            ("廣告", savedAdvertise.SaveHtml, savedAdvertise.Html, savedAdvertise.SaveCss + savedAdvertise.Css),
+            ("證書", savedCertificate.SaveHtml, savedCertificate.Html, savedCertificate.SaveCss + savedCertificate.Css)
+        })
+        {
+            var all = codec.HtmlDecode(draft) + codec.HtmlDecode(published) + styles;
+            Require(!all.Contains("data:", StringComparison.OrdinalIgnoreCase) && all.Contains("保留文字")
+                && codec.HtmlDecode(published).Contains("/upload/htmlConten/") && styles.Contains(".svg"),
+                name + " content kept inline images or lost its content.");
+        }
     }
 }

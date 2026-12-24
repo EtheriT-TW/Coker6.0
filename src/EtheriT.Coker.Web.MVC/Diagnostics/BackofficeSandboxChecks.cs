@@ -196,6 +196,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/page-request-timing": PageTimingIsolation(); break;
             case "sandbox/article-crud": await ArticleCrud(sandbox); break;
             case "sandbox/article-inline-images": await ArticleInlineImages(sandbox); break;
+            case "sandbox/canvas-inline-images": await CanvasInlineImages(sandbox); break;
             case "sandbox/article-image-cleanup": await ArticleImageCleanup(sandbox); break;
             case "sandbox/enter-ad-crud": await AdvertiseCrud(sandbox, 1); break;
             case "sandbox/side-ad-crud": await AdvertiseCrud(sandbox, 2); break;

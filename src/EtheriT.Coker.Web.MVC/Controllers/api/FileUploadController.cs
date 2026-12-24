@@ -265,6 +265,11 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
             return await fileUploadAppService.deleteFile(dto.key);
         }
         [HttpPost]
+        public async Task<ResponseMessageDto> UnusedImages(UnusedImagesInputDto dto)
+        {
+            return await fileUploadAppService.UnusedImagesAsync(dto);
+        }
+        [HttpPost]
         public async Task<ResponseMessageDto> DeleteFileById(FileDeleteDto dto)
         {
             return await fileUploadAppService.deleteFileById(dto);

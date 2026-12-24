@@ -35,12 +35,14 @@ namespace EtheriT.Coker.Application.Newsletter
         private readonly string controllerName;
         private readonly MailAppService mailAppService;
         private readonly IFileReferenceWriter fileReferenceWriter;
+        private readonly IFileUploadAppService fileUploadAppService;
         public NewsletterAppService(
             CokerDbContext db, 
             LoginUserData loginUserData,
             IMapper mapper,
             MailAppService mailAppService,
-            IFileReferenceWriter fileReferenceWriter
+            IFileReferenceWriter fileReferenceWriter,
+            IFileUploadAppService fileUploadAppService
         ) { 
             this.db = db;
             this.loginUserData = loginUserData;
@@ -48,6 +50,7 @@ namespace EtheriT.Coker.Application.Newsletter
             controllerName = "Newsletter";
             this.mailAppService = mailAppService;
             this.fileReferenceWriter = fileReferenceWriter;
+            this.fileUploadAppService = fileUploadAppService;
         }
         public async Task<JsonResult> GetRecipients(DataSourceLoadOptions loadOptions)
         {
@@ -208,8 +211,9 @@ namespace EtheriT.Coker.Application.Newsletter
                 if (data != null)
                 {
                     string Orgname = await loginUserData.GetWebsiteOrgName();
-                    data.NewsletterCss = (dto.Css??"").Replace($"/upload/{Orgname}/", "/upload/");
-                    data.NewsletterHtml = (dto.Html??"").Replace($"/upload/{Orgname}/", "/upload/");
+                    var normalized = await fileUploadAppService.NormalizeInlineImagesAsync(dto.Html, dto.Css);
+                    data.NewsletterCss = normalized.Css.Replace($"/upload/{Orgname}/", "/upload/");
+                    data.NewsletterHtml = normalized.Html.Replace($"/upload/{Orgname}/", "/upload/");
                     await loginUserData.SaveChanges(data);
                     await fileReferenceWriter.ReplaceSourceReferencesAsync(
                         data.FK_WebsiteId,

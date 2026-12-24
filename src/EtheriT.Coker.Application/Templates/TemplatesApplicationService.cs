@@ -300,7 +300,8 @@ namespace EtheriT.Coker.Application.Templates
                     .FirstOrDefaultAsync();
                 if (foot != null)
                 {
-                    await SaveDefaultFooterInternal(dto, writeAuditLog: false);
+                    var saved = await SaveDefaultFooterInternal(dto, writeAuditLog: false);
+                    if (!saved.Success) throw new InvalidOperationException(saved.Error);
                     FooterTemplate importDto = new FooterTemplate
                     {
                         Id = dto.Id,
@@ -344,7 +345,8 @@ namespace EtheriT.Coker.Application.Templates
             }
             catch (Exception e)
             {
-                throw new Exception(e.Message, e);
+                response.Success = false;
+                response.Error = e.Message;
             }
             finally
             {
@@ -369,7 +371,9 @@ namespace EtheriT.Coker.Application.Templates
                     .FirstOrDefaultAsync();
                 if (foot != null)
                 {
-                    dto.SaveHtml = stringHandler.HtmlEncode(dto.SaveHtml);
+                    var normalized = await fileUploadAppService.NormalizeInlineImagesAsync(dto.SaveHtml, dto.SaveCss);
+                    dto.SaveHtml = stringHandler.HtmlEncode(normalized.Html);
+                    dto.SaveCss = normalized.Css;
                     foot.saveHtml = dto.SaveHtml;
                     foot.saveCss = dto.SaveCss;
                     await loginUserData.SaveChanges(foot);
@@ -388,7 +392,8 @@ namespace EtheriT.Coker.Application.Templates
             }
             catch (Exception e)
             {
-                throw new Exception(e.Message, e);
+                response.Success = false;
+                response.Error = e.Message;
             }
             finally
             {

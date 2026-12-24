@@ -47,7 +47,7 @@
             formats: settings.enableNewsletter && kind === 'image' ? 'image/jpeg,image/png,image/gif' : ''
         });
         if (!items.length || !AssetManager.isOpen()) return;
-        // 不帶 guid：從清單按「×」只會移出清單，不會刪除站內其他地方的檔案。
+        // 不帶 guid：圖片可能屬於站內其他地方，按「×」時先確認沒有使用才詢問是否刪除。
         const assets = items.map(item => ({
             src: item.path,
             name: item.name,
@@ -92,6 +92,15 @@
             const picker = $('<button type="button" class="btn btn-primary w-100 mb-3 gjs-am-site-assets"></button>');
             picker.on("click", pickSiteAssets);
             assetsBody.insertBefore(picker[0], filter[0]);
+            // 套件按「×」會先移出清單；改由我們確認能刪除後才移出。
+            assetsBody.addEventListener('click', event => {
+                const card = event.target.closest('[data-toggle="asset-remove"]')?.closest('.gjs-am-asset');
+                const asset = card && AssetManager.getAll().find(item => item.view?.el === card);
+                if (!asset) return;
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                requestAssetRemoval(asset);
+            }, true);
         }
         modalBody.querySelector('.gjs-am-site-assets').textContent = `選擇站內其他${assetPickerMode().label}`;
         AssetManager.onSelect((result) => {
@@ -105,23 +114,201 @@
         });
     });
 
-    //檔案刪除
-    editor.on("asset:remove", (asset) => {
-        const guid = asset.get('guid');
-        if (!guid) return;
-        // 伺服器只看得到已儲存的內容，尚未儲存的畫面要在這裡檢查。
+    // 伺服器只看得到已儲存的內容，尚未儲存的畫面要在這裡檢查。
+    function isAssetInCanvas(asset) {
         const canvas = `${editor.getHtml() || ""}${editor.getCss() || ""}`;
-        const inCanvas = ['src', 'fullSrc', 'mediumSrc', 'thumbnailSrc'].some(key => asset.get(key) && canvas.includes(asset.get(key)));
-        if (inCanvas) {
-            co.sweet.error("已保留檔案", "圖片還在目前的畫面中使用，只從這次的圖片清單移除。", null, false);
+        return ['src', 'fullSrc', 'mediumSrc', 'thumbnailSrc'].some(key => asset.get(key) && canvas.includes(asset.get(key)));
+    }
+
+    // 圖片編輯每次儲存都會產生新圖片，記下被換掉的版本，頁面存檔後詢問是否移除。
+    // 同時記在瀏覽器：沒有存檔就離開，或只存草稿、之後才發布時，下次開啟同一筆資料仍會詢問。
+    // 電子報寄出後收件人仍會讀取舊圖，不列入。
+    const replacedImagesMaxAge = 30 * 24 * 60 * 60 * 1000;
+
+    // 代號對應圖片路徑與時間；每次開啟資料只從瀏覽器讀取一次。
+    function getReplacedImages(session) {
+        if (session.replacedImages) return session.replacedImages;
+        const id = Number($(settings.container || "#gjs").data("id") || 0);
+        let saved = [];
+        if (id > 0) {
+            session.replacedImagesKey = `coker-replaced-images:${location.pathname.toLowerCase()}:${id}`;
+            try { saved = JSON.parse(localStorage.getItem(session.replacedImagesKey) || "[]"); }
+            catch (_) { saved = []; }
+        }
+        return session.replacedImages = new Map((Array.isArray(saved) ? saved : [])
+            .filter(item => item?.guid && item.src && Date.now() - item.time < replacedImagesMaxAge)
+            .map(item => [item.guid, item]));
+    }
+
+    function storeReplacedImages(session) {
+        if (!session.replacedImagesKey) return;
+        const items = [...session.replacedImages.values()].slice(-200);
+        try {
+            if (items.length) localStorage.setItem(session.replacedImagesKey, JSON.stringify(items));
+            else localStorage.removeItem(session.replacedImagesKey);
+        } catch (_) { /* 瀏覽器不允許儲存時，只在這次開啟期間詢問。 */ }
+    }
+
+    function findAssetByGuid(guid) {
+        return AssetManager.getAll().find(item => item.get('guid') === guid);
+    }
+
+    function isReplacedImageInCanvas(item) {
+        const asset = findAssetByGuid(item.guid);
+        return asset ? isAssetInCanvas(asset) : `${editor.getHtml() || ""}${editor.getCss() || ""}`.includes(item.src);
+    }
+
+    editor.on('coker:image-editor:image-replaced', ({ from, to }) => {
+        if (settings.enableNewsletter) return;
+        const session = editor.cokerAssetSession || (editor.cokerAssetSession = {});
+        const replaced = getReplacedImages(session);
+        [from, to].forEach(src => {
+            const path = co.Grapes.pathOf(src);
+            const asset = AssetManager.getAll().find(item => item.get('guid') && co.Grapes.pathOf(item.get('src')) === path);
+            if (asset) replaced.set(asset.get('guid'), { guid: asset.get('guid'), src: asset.get('src'), name: asset.get('name') || '', time: Date.now() });
+        });
+        storeReplacedImages(session);
+    });
+
+    editor.cokerReplacedImages = {
+        // 已儲存的內容、其他頁面與目前畫面都沒有使用的舊版本。
+        findUnused: async function (includeKept = false) {
+            const session = editor.cokerAssetSession;
+            if (!session || settings.enableNewsletter) return [];
+            const keys = [...getReplacedImages(session).values()]
+                .filter(item => (includeKept || !item.kept) && !isReplacedImageInCanvas(item)).map(item => item.guid);
+            if (!keys.length) return [];
+            const result = await co.File.UnusedImages(keys);
+            return result?.success && editor.cokerAssetSession === session ? result.object || [] : [];
+        },
+        // 選擇保留後不再詢問同一批圖片，但仍留在本頁圖片清單供挑選。
+        keep: function (keys) {
+            const session = editor.cokerAssetSession;
+            if (!session?.replacedImages) return;
+            keys.forEach(key => {
+                const item = session.replacedImages.get(key);
+                if (item) item.kept = true;
+            });
+            storeReplacedImages(session);
+        },
+        recycle: async function (keys) {
+            const session = editor.cokerAssetSession;
+            const items = keys.map(key => session?.replacedImages?.get(key)).filter(item => item && !isReplacedImageInCanvas(item));
+            if (!items.length) return 0;
+            const result = await co.File.UnusedImages(items.map(item => item.guid), true);
+            if (!result?.success) throw new Error(result?.error || '');
+            items.forEach(item => session.replacedImages.delete(item.guid));
+            storeReplacedImages(session);
+            // 等待期間已換到另一筆資料時，圖片清單不是同一份，不再處理。
+            if (editor.cokerAssetSession !== session) return Number(result.object) || 0;
+            items.forEach(item => {
+                const asset = findAssetByGuid(item.guid);
+                if (!asset) return;
+                AssetManager.remove(asset);
+            });
+            return Number(result.object) || 0;
+        }
+    };
+
+    async function offerReplacedImageCleanup(title) {
+        let keys = [];
+        try { keys = await editor.cokerReplacedImages.findUnused(); }
+        catch (_) { console.warn('無法確認編輯圖片時留下的舊版本，已保留圖片。'); }
+        await askReplacedImageCleanup(keys, title, `有 ${keys.length} 張舊圖片已不再使用，是否移到回收桶？`);
+    }
+
+    // 上次編輯後沒有用到的圖片：放回本頁圖片清單，並詢問是否移除。
+    editor.on('coker:page-assets:ready', async function () {
+        const session = editor.cokerAssetSession;
+        let keys = [];
+        try { keys = await editor.cokerReplacedImages.findUnused(true); }
+        catch (_) { console.warn('無法確認上次編輯留下的圖片，已保留圖片。'); }
+        if (!keys.length || editor.cokerAssetSession !== session) return;
+
+        const items = keys.map(key => session.replacedImages.get(key)).filter(Boolean);
+        AssetManager.add(items.filter(item => !findAssetByGuid(item.guid)).map(item => ({
+            type: 'image', src: item.src, guid: item.guid, name: item.name || co.Grapes.pathOf(item.src).split('/').pop()
+        })));
+        const pending = items.filter(item => !item.kept).map(item => item.guid);
+        await askReplacedImageCleanup(pending, '上次編輯的圖片', `有 ${pending.length} 張沒有用到，是否移到回收桶？`);
+    });
+
+    async function askReplacedImageCleanup(keys, title, question) {
+        if (!keys.length) return;
+        const session = editor.cokerAssetSession;
+        const preview = $('<div class="d-flex flex-wrap justify-content-center gap-2 mt-3"></div>');
+        keys.slice(0, 6).forEach(key => {
+            const item = session.replacedImages.get(key);
+            if (item) $('<img alt="" style="width:80px;height:80px;object-fit:contain">').attr('src', item.src).appendTo(preview);
+        });
+        const confirmed = await co.sweet.confirmAsync(title, question + preview.prop('outerHTML'), '移到回收桶', '保留圖片');
+        if (editor.cokerAssetSession !== session) return;
+        if (!confirmed) {
+            editor.cokerReplacedImages.keep(keys);
             return;
         }
-        co.File.Delete(guid).done(function (result) {
-            if (!result?.success) co.sweet.error("檔案未刪除", $("<div>").text(result?.error || "刪除失敗，請稍後再試。").html(), null, false);
-        }).fail(function () {
-            co.sweet.error("檔案未刪除", "刪除失敗，請稍後再試。", null, false);
-        });
-    });
+        try {
+            const count = await editor.cokerReplacedImages.recycle(keys);
+            co.sweet.success(count > 0 ? `已將 ${count} 張舊圖片移到回收桶` : '圖片仍在使用，已全部保留');
+        } catch (_) {
+            co.sweet.warn('內容已儲存', '舊圖片清理未完成，請稍後到檔案管理確認。');
+        }
+    }
+
+    function showSaved(result, title) {
+        if (result?.handledFeedback === true) return;
+        co.sweet.success(title);
+        offerReplacedImageCleanup(title);
+    }
+
+    // 清單按「×」代表刪除檔案：刪除成功才移出清單，使用中或未刪除時留在清單。
+    async function requestAssetRemoval(asset) {
+        const src = asset.get('src') || '';
+        const guid = asset.get('guid');
+        const isImage = asset.get('type') === 'image';
+        const inUse = `${isImage ? '圖片' : '檔案'}使用中，無法刪除`;
+        if (isAssetInCanvas(asset)) {
+            co.sweet.warn(inUse, '');
+            return;
+        }
+        // 沒有代號的檔案只有站內圖片能確認使用處；電子報寄出後收件人仍會讀取。這些只移出清單。
+        if (!guid && (settings.enableNewsletter || !isImage || !/\/upload\//i.test(src))) {
+            AssetManager.remove(asset);
+            return;
+        }
+        if (asset.cokerRemoving) return;
+        asset.cokerRemoving = true;
+        try {
+            if (guid) {
+                const result = await co.File.Delete(guid);
+                if (!result?.success) {
+                    co.sweet.error('檔案未刪除', $('<div>').text(result?.error || '刪除失敗，請稍後再試。').html(), null, false);
+                    return;
+                }
+            } else {
+                // 從媒體庫選入或由內容列出的圖片可能屬於其他地方，沒有任何使用處時才詢問。
+                const result = await co.File.UnusedImages([], false, [src]);
+                if (!result?.success) throw new Error(result?.error || '');
+                if (!result.object?.length) {
+                    co.sweet.warn(inUse, '其他頁面或已儲存的內容可能還在使用。');
+                    return;
+                }
+                if (!await co.sweet.confirmAsync('是否移到回收桶？', '這張圖片目前沒有使用。', '移到回收桶', '保留圖片')) return;
+                const recycled = await co.File.UnusedImages(result.object, true);
+                if (!recycled?.success) throw new Error(recycled?.error || '');
+                if (!(Number(recycled.object) > 0)) {
+                    co.sweet.warn(inUse, '');
+                    return;
+                }
+                co.sweet.success('已移到回收桶');
+            }
+            AssetManager.remove(asset);
+        } catch (_) {
+            co.sweet.error('檔案未刪除', '刪除失敗，請稍後再試。', null, false);
+        } finally {
+            asset.cokerRemoving = false;
+        }
+    }
 
     //元件參數設定
     /***********************************************************************
@@ -1064,7 +1251,7 @@
                 }
 
                 settings.save(editor.getHtml(), editor.getCss()).done(function (result) {
-                    if (result?.handledFeedback !== true) co.sweet.success("已儲存草稿");
+                    showSaved(result, "已儲存草稿");
                 });
             },
             attributes: { title: 'save' },
@@ -1091,7 +1278,7 @@
                 t = `<body>${$html.html()}</body>`;
 
                 settings.import(t, editor.getCss()).done(function (result) {
-                    if (result?.handledFeedback !== true) co.sweet.success("已儲存並發布");
+                    showSaved(result, "已儲存並發布");
                 });
             },
             attributes: { title: 'import' },

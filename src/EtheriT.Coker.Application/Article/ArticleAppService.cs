@@ -820,9 +820,9 @@ namespace EtheriT.Coker.Application.Article
                 if (article != null)
                 {
                     var previousImages = writeAuditLog ? await CaptureArticleImageIdsAsync(article) : new HashSet<long>();
-                    var normalizedHtml = await fileUploadAppService.NormalizeInlineImageSourcesAsync(
-                        stringHandler.HtmlDecode(dto.SaveHtml));
-                    dto.SaveHtml = stringHandler.HtmlEncode(normalizedHtml);
+                    var normalized = await fileUploadAppService.NormalizeInlineImagesAsync(dto.SaveHtml, dto.SaveCss);
+                    dto.SaveHtml = stringHandler.HtmlEncode(normalized.Html);
+                    dto.SaveCss = normalized.Css;
 
                     var checktokenresponse = await tokenAppService.CheckToken(null);
                     var isLogin = checktokenresponse.IsLogin;

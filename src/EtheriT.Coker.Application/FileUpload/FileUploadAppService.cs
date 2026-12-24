@@ -966,9 +966,21 @@ namespace EtheriT.Coker.Application
                 throw new InvalidOperationException("不支援的圖片格式");
             }
 
-            buffered.Position = 0;
             var baseName = Path.GetFileNameWithoutExtension(originalFileName);
             var fileName = $"{(string.IsNullOrWhiteSpace(baseName) ? "canvas-image" : baseName)}{extension}";
+            return await SaveCanvasFileAsync(buffered, fileName, contentType, sourcePath, sourceKey, usePerUploadSourceKey);
+        }
+
+        // 內容與格式由呼叫端先確認。
+        private async Task<FileItemDto> SaveCanvasFileAsync(
+            MemoryStream buffered,
+            string fileName,
+            string contentType,
+            string sourcePath,
+            Guid sourceKey,
+            bool usePerUploadSourceKey)
+        {
+            buffered.Position = 0;
             var formFile = new FormFile(buffered, 0, buffered.Length, "files", fileName)
             {
                 Headers = new HeaderDictionary(),

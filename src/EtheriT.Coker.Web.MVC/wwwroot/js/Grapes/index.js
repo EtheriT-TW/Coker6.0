@@ -561,6 +561,11 @@ var grapesInit = function (options) {
         }
     });
 
+    // 原圖是否移除，等頁面存檔後再詢問。
+    editor.on('coker:image-editor:mosaic-saved', function () {
+        co.sweet.success("打碼完成，請記得儲存並發布頁面");
+    });
+
     return editor;
 };
 

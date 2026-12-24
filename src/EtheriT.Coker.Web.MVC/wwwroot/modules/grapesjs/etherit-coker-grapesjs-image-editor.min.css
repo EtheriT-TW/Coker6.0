@@ -49,3 +49,100 @@
         transform: rotate(360deg);
     }
 }
+
+/* 開啟工具時，工具列不蓋住圖片，長圖或放大後的最下方也捲得到。 */
+.tui-image-editor-main[class*="tui-image-editor-menu-"] .tui-image-editor-wrap {
+    bottom: 150px !important;
+}
+
+.tui-image-editor-main[class*="tui-image-editor-menu-"] .tui-image-editor-wrap .tui-image-editor {
+    top: 0 !important;
+}
+
+.tui-image-editor-main.tui-image-editor-menu-mosaic .tui-image-editor-submenu {
+    display: table;
+    height: 110px;
+}
+
+.tui-image-editor-main.tui-image-editor-menu-mosaic .tui-image-editor-wrap {
+    bottom: 110px !important;
+}
+
+.tui-image-editor-main.tui-image-editor-menu-mosaic .tui-image-editor-submenu > .tui-image-editor-menu-mosaic {
+    display: table-cell;
+}
+
+.coker-mosaic-icon {
+    fill: #8a8a8a;
+    transform: scale(0.8);
+}
+
+.tui-image-editor-item:hover > .coker-mosaic-icon {
+    fill: #e9e9e9;
+}
+
+.tui-image-editor-item.active > .coker-mosaic-icon {
+    fill: #555;
+}
+
+.tui-image-editor-menu-mosaic .tui-image-editor-submenu-item {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+    color: #ddd;
+    font-size: 13px;
+}
+
+.tui-image-editor-container .tui-image-editor-submenu .tui-image-editor-submenu-item .coker-mosaic-shapes,
+.tui-image-editor-container .tui-image-editor-submenu .tui-image-editor-submenu-item .coker-mosaic-strength {
+    vertical-align: middle;
+}
+
+.coker-mosaic-shape {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    margin: 0 4px;
+    padding: 6px 10px;
+    color: #aaa;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    cursor: pointer;
+}
+
+.coker-mosaic-shape svg {
+    width: 28px;
+    height: 28px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+}
+
+.coker-mosaic-shape:hover,
+.coker-mosaic-shape:focus-visible,
+.coker-mosaic-shape.active {
+    color: #fff;
+    border-color: #777;
+    outline: none;
+}
+
+.coker-mosaic-strength label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: 20px;
+}
+
+.coker-mosaic-strength input {
+    width: 170px;
+    accent-color: #fdba3b;
+}
+
+.tui-image-editor-container .coker-mosaic-hint {
+    margin: 4px 0 12px;
+    color: #bbb;
+    font-size: 13px;
+    white-space: normal;
+}

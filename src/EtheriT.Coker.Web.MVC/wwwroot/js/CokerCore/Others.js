@@ -217,7 +217,6 @@
             editor.UndoManager.clear(); // Clear undo history
         },
         // 同一個編輯器會輪流開啟不同資料，換一筆就要清空，否則會疊上前一筆的圖片。
-        // 用 reset 而不是逐一移除：逐一移除會被當成使用者按「×」而刪除檔案。
         resetFiles: function (editor) {
             editor.AssetManager.getAll().reset();
             editor.AssetManager.getAllVisible().reset();
@@ -248,12 +247,14 @@
                 co.Grapes.addCanvasFiles(editor);
             });
         },
-        // 查不到檔案紀錄的圖片也要能挑選，直接從畫布內容補進清單。不帶 guid，從清單移除時不會刪除檔案。
+        // 同一張圖片可能以完整網址或編碼後的路徑書寫，比對前先統一。
+        pathOf: function (src) {
+            try { return decodeURIComponent(new URL(src, location.origin).pathname).toLowerCase(); }
+            catch (_) { return String(src).toLowerCase(); }
+        },
+        // 查不到檔案紀錄的圖片也要能挑選，直接從畫布內容補進清單。不帶 guid，從清單移除時確認沒有使用才詢問是否刪除檔案。
         addCanvasFiles: function (editor) {
-            const pathOf = src => {
-                try { return decodeURIComponent(new URL(src, location.origin).pathname).toLowerCase(); }
-                catch (_) { return String(src).toLowerCase(); }
-            };
+            const pathOf = co.Grapes.pathOf;
             const listed = new Set(editor.AssetManager.getAll().map(asset => pathOf(asset.get("src"))));
             const sources = (editor.getWrapper()?.find("img") || []).map(image => image.get("src") || image.getAttributes().src);
             const styles = `${editor.getCss() || ""}${editor.getHtml() || ""}`.replace(/&quot;|&#0?39;/g, '"');
@@ -269,6 +270,7 @@
                 images.push({ src, name, type: "image" });
             });
             if (images.length) editor.AssetManager.add(images);
+            editor.trigger("coker:page-assets:ready");
         }
     }, Date: {
         GetDateTimeStr: function (str) {

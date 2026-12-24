@@ -400,7 +400,9 @@ namespace EtheriT.Coker.Application
             try {
                 var data = await db.Html_Contents.Where(e => e.Id == dto.Id).Where(e => !e.IsDeleted).FirstOrDefaultAsync();
                 if (data == null) throw new Exception("查無資料");
-                dto.Html = HttpUtility.HtmlEncode(dto.Html);
+                var normalized = await fileUploadAppService.NormalizeInlineImagesAsync(dto.Html, dto.Css);
+                dto.Html = HttpUtility.HtmlEncode(normalized.Html);
+                dto.Css = normalized.Css;
                 mapper.Map(dto, data);
                 await loginUserData.SaveChanges(data);
                 await fileReferenceWriter.ReplaceSourceReferencesAsync(
@@ -418,7 +420,7 @@ namespace EtheriT.Coker.Application
                 response.Success=true;
             }
             catch (Exception e) {
-                response.Message= e.Message;
+                response.Error = e.Message;
             }
             finally
             {

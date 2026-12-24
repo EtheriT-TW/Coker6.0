@@ -480,15 +480,17 @@ namespace EtheriT.Coker.Application.TechnicalCertificate
             ResponseMessageDto response = new ResponseMessageDto();
             try
             {
-                var encodedHtml = stringHandler.HtmlEncode(dto.SaveHtml ?? "");
                 var websiteId = await loginUserData.GetWebsiteId();
                 var tecCer = await db.TechnicalCertificates.FirstOrDefaultAsync(e => e.Id == dto.Id &&
                     e.FK_WebsiteId == websiteId && !e.IsDeleted);
 
                 if (tecCer != null)
                 {
-                    tecCer.SaveHtml = encodedHtml;
-                    tecCer.SaveCss = dto.SaveCss ?? "";
+                    var normalized = await fileUploadAppService.NormalizeInlineImagesAsync(dto.SaveHtml, dto.SaveCss);
+                    dto.SaveHtml = normalized.Html;
+                    dto.SaveCss = normalized.Css;
+                    tecCer.SaveHtml = stringHandler.HtmlEncode(dto.SaveHtml);
+                    tecCer.SaveCss = dto.SaveCss;
                     if (publish)
                     {
                         var orgName = await loginUserData.GetWebsiteOrgName();

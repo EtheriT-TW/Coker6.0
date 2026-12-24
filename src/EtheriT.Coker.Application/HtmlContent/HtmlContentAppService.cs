@@ -56,6 +56,8 @@ namespace EtheriT.Coker.Application.HtmlContent
                 long userid = await loginUserData.GetUserId();
                 var ascoid = dto.Id;
                 Html_Content? savedContent = null;
+                if (userid != 0 && (dto.Html != null || dto.css != null))
+                    (dto.Html, dto.css) = await fileUploadAppService.NormalizeInlineImagesAsync(dto.Html, dto.css);
                 dto.Html = HttpUtility.HtmlEncode(dto.Html);
                 if (dto.Id == 0)
                 {

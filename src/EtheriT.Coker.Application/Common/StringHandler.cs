@@ -19,12 +19,15 @@ namespace EtheriT.Coker.Application.Common
     {
         private static readonly Regex RxHtmlFirstImage = new("(?:src=[\\S]*quot;)[\\S]*(?:quot;)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        // GrapesJS 的 data: 佔位圖視為沒有圖，讓前台套用缺圖處理。
+        // 沒有指定圖片的 <img> 全站共用這個檔案，內容就是 GrapesJS 的佔位圖（MVC 與前台的 wwwroot/images 各有一份）。
+        internal const string EmptyImagePath = "/images/set_image.svg";
+
+        // GrapesJS 的 data: 佔位圖與共用空圖視為沒有圖，讓前台套用缺圖處理。
         internal static string ExtractHtmlMainImage(string? html)
         {
             var src = RxHtmlFirstImage.Match(html ?? "").Value
                 .Replace("quot;", "").Replace("src=&", "").Replace("&", "").Replace("amp;", "");
-            return src.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ? "" : src;
+            return src.StartsWith("data:", StringComparison.OrdinalIgnoreCase) || src == EmptyImagePath ? "" : src;
         }
 
         public string HtmlDecode(string? html) {

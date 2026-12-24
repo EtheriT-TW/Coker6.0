@@ -80,6 +80,11 @@ Coker.extend({
             fullClear: (websiteId, confirmName) => request("FullClear?" + restoreQuery(websiteId, null), {
                 method: "POST", body: JSON.stringify({ confirmName })
             }, websiteId),
+            // 只清除指定類別；targets：1 文章、2 商品、4 檔案的加總。還原和全站清除用同一組。
+            partialClearPreview: (websiteId, targets) => request("PartialClearPreview?" + new URLSearchParams({ websiteId, targets }), { cache: "no-store" }),
+            partialClear: (websiteId, targets, confirmName, confirmInUseFiles) => request("PartialClear?" + restoreQuery(websiteId, null), {
+                method: "POST", body: JSON.stringify({ targets, confirmName, confirmInUseFiles })
+            }, websiteId),
             fullRestorePreview: (websiteId, versionId) => request("FullRestorePreview?" + restoreQuery(websiteId, versionId), { cache: "no-store" }),
             fullRestore: (websiteId, versionId, selected) => request("FullRestore?" + restoreQuery(websiteId, versionId), {
                 method: "POST", body: JSON.stringify({ selected })

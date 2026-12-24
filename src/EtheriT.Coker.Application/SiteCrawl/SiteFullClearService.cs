@@ -26,9 +26,9 @@ public sealed record SiteFullRestorePreview(IReadOnlyList<SiteDataCount> Items, 
 public sealed record SiteFullClearResult(int Rows, int Files, int FilesKept, int FilesMissing, int Kept, bool FilesFailed = false);
 
 // 清除全站資料、還原全站清除。由 SiteDataClearBackgroundJob 在背景執行，呼叫前已取得網站匯入的鎖。
-public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, SiteCrawlStateStore states,
+public sealed partial class SiteFullClearService(CokerDbContext db, LoginUserData user, SiteCrawlStateStore states,
     SiteCrawlPendingStore pending, SiteImportRecorder recorder, IWebsiteCacheStateAppService cache,
-    IFileManagementAppService fileManager, FileReferenceIndexingService references, IOptions<FileCleanupOptions> fileOptions,
+    IFileManagementAppService fileManager, FileReferenceIndexingService references, IFileReferenceScanner scanner, IOptions<FileCleanupOptions> fileOptions,
     ILogger<SiteFullClearService> logger)
 {
     private const string RecycleReason = "由清除全站資料移入";
@@ -55,18 +55,7 @@ public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, 
     {
         var userId = await user.GetUserId();
         var orgName = await user.GetWebsiteOrgName(site);
-        var version = new SiteImportVersion
-        {
-            FK_WebsiteId = site,
-            FK_BackgroundTaskId = taskId,
-            Kind = SiteImportVersionKind.FullClear,
-            Note = ClearNote,
-            StateJson = await states.ReadTextAsync(orgName, token),
-            CreationTime = TruncateToSecond(DateTime.Now),
-            CreatorUserId = userId
-        };
-        db.SiteImportVersions.Add(version);
-        await db.SaveChangesAsync(token);
+        var version = await AddClearVersionAsync(site, taskId, SiteImportVersionKind.FullClear, ClearNote, userId, token);
         var marker = new SiteDataMarker(version.CreationTime, userId);
         var steps = SiteDataScope.BackupTables.Count + SiteDataScope.SoftTables.Count;
         var step = 0;
@@ -89,7 +78,8 @@ public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, 
         rows += await ClearWebsiteFieldsAsync(site, version.Id, userId, token);
 
         await progress(65, "正在把圖片與附件移到資源回收桶");
-        var (moved, kept, failed) = await RecycleFilesAsync(site, version.Id, userId, token);
+        var (moved, kept, failed) = await RecycleFilesAsync(site, version.Id, userId, null, RecycleReason,
+            includeReferenced: false, token);
         await TableOf<M.SiteOldUrl>().DeleteAsync(db, site, marker, token);
 
         await progress(95, "正在更新網站設定");
@@ -97,6 +87,24 @@ public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, 
         await states.ReplaceAsync(orgName, null, false);
         foreach (var key in WebsiteCacheKeys.FixedKeys) await cache.TouchByWebsiteIdAsync(site, key);
         return new(rows, moved, kept, 0, 0, failed);
+    }
+
+    private async Task<SiteImportVersion> AddClearVersionAsync(long site, long taskId, SiteImportVersionKind kind, string note, long userId,
+        CancellationToken token)
+    {
+        var version = new SiteImportVersion
+        {
+            FK_WebsiteId = site,
+            FK_BackgroundTaskId = taskId,
+            Kind = kind,
+            Note = note,
+            StateJson = await states.ReadTextAsync(await user.GetWebsiteOrgName(site), token),
+            CreationTime = TruncateToSecond(DateTime.Now),
+            CreatorUserId = userId
+        };
+        db.SiteImportVersions.Add(version);
+        await db.SaveChangesAsync(token);
+        return version;
     }
 
     // 網站 Logo、圖示、全站樣式存在 Website 上，不能整筆刪，清空前把原值記在異動帳。
@@ -136,22 +144,23 @@ public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, 
     }
 
     // 資料都清掉後重建引用索引，網站裡已經沒有地方在用的檔案才能移走；搬動記在這次的異動帳，還原時照著拿回。
+    // fileIds：只處理這些檔案，null＝全部；includeReferenced：連使用中的一起移走。Kept 是處理完還留著的檔案數。
     private async Task<(int Moved, int Kept, bool Failed)> RecycleFilesAsync(long site, long versionId, long userId,
-        CancellationToken token)
+        IReadOnlySet<long>? fileIds, string reason, bool includeReferenced, CancellationToken token)
     {
         var failed = false;
         recorder.Start(versionId, site);
         try
         {
             await references.RebuildWebsiteAsync(site, userId, token);
-            var ids = await db.FileUploads.Where(x => x.FK_WebsiteId == site).Select(x => x.Id).ToListAsync(token);
-            if (ids.Count > 0) await fileManager.MoveFilesToRecycleBinAsync(ids, RecycleReason);
+            var ids = await LiveFileIdsAsync();
+            if (ids.Count > 0) await fileManager.MoveFilesToRecycleBinAsync(ids, reason, includeReferenced);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or DbUpdateException)
         {
             db.ChangeTracker.Clear();
             failed = true;
-            logger.LogError(ex, "Full site clear could not move files for site {WebsiteId}", site);
+            logger.LogError(ex, "Site data clear could not move files for site {WebsiteId}", site);
         }
         finally
         {
@@ -159,12 +168,19 @@ public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, 
         }
         var moved = await db.SiteImportChanges.Where(x => x.FK_VersionId == versionId && x.EntityName == nameof(M.FileUpload))
             .Select(x => x.EntityId).Distinct().CountAsync(token);
-        return (moved, await db.FileUploads.CountAsync(x => x.FK_WebsiteId == site, token), failed);
+        return (moved, (await LiveFileIdsAsync()).Count, failed);
+
+        async Task<List<long>> LiveFileIdsAsync()
+        {
+            var live = await db.FileUploads.Where(x => x.FK_WebsiteId == site).Select(x => x.Id).ToListAsync(token);
+            return fileIds == null ? live : live.Where(fileIds.Contains).ToList();
+        }
     }
 
     public async Task<SiteFullRestorePreview> PreviewRestoreAsync(long site, long versionId, CancellationToken token)
     {
         var clear = await LoadClearAsync(site, versionId, token);
+        if (clear.Kind == SiteImportVersionKind.PartialClear) return await PreviewPartialRestoreAsync(clear, token);
         var marker = new SiteDataMarker(clear.CreationTime, clear.CreatorUserId);
         var items = new List<SiteDataCount>();
         foreach (var table in SiteDataScope.SoftTables.Where(x => x.Label != null))
@@ -182,6 +198,7 @@ public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, 
         Func<int, string, Task> progress, CancellationToken token)
     {
         var clear = await LoadClearAsync(site, versionId, token);
+        if (clear.Kind == SiteImportVersionKind.PartialClear) return await RestorePartialAsync(clear, selected, taskId, progress, token);
         var marker = new SiteDataMarker(clear.CreationTime, clear.CreatorUserId);
         var userId = await user.GetUserId();
         var orgName = await user.GetWebsiteOrgName(site);
@@ -235,13 +252,21 @@ public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, 
         await progress(95, "正在更新網站設定");
         // 清除後又匯入過就保留新的對照；舊的匯入資料救回來後不會被「清除匯入資料」處理。
         if (clear.StateJson != null && stateBefore == null) await states.ReplaceAsync(orgName, clear.StateJson, false);
+        await FinishRestoreAsync(clear, $"還原全站資料（{clear.CreationTime:yyyy/MM/dd HH:mm} 清除）", stateBefore, taskId, userId, token);
+        return new(rows, filesRestored, 0, filesMissing, kept);
+    }
+
+    // 重建引用索引、讓快取失效，並記一筆還原版本（之後同一次清除就不能再還原）。
+    private async Task FinishRestoreAsync(SiteImportVersion clear, string note, string? stateBefore, long taskId, long userId, CancellationToken token)
+    {
+        var site = clear.FK_WebsiteId;
         try
         {
             await references.RebuildWebsiteAsync(site, userId, token);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DbUpdateException)
         {
-            logger.LogWarning(ex, "Could not rebuild file references after full site restore of site {WebsiteId}", site);
+            logger.LogWarning(ex, "Could not rebuild file references after site data restore of site {WebsiteId}", site);
         }
         foreach (var key in WebsiteCacheKeys.FixedKeys) await cache.TouchByWebsiteIdAsync(site, key);
 
@@ -252,25 +277,29 @@ public sealed class SiteFullClearService(CokerDbContext db, LoginUserData user, 
             FK_BackgroundTaskId = taskId,
             FK_SourceVersionId = clear.Id,
             Kind = SiteImportVersionKind.FullRestore,
-            Note = $"還原全站資料（{clear.CreationTime:yyyy/MM/dd HH:mm} 清除）",
+            Note = note,
             StateJson = stateBefore,
             CreationTime = DateTime.Now,
             CreatorUserId = userId
         });
         await db.SaveChangesAsync(token);
-        return new(rows, filesRestored, 0, filesMissing, kept);
     }
 
     private async Task<SiteImportVersion> LoadClearAsync(long site, long versionId, CancellationToken token)
     {
         var clear = await db.SiteImportVersions.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.Id == versionId && x.FK_WebsiteId == site && x.Kind == SiteImportVersionKind.FullClear, token)
-            ?? throw new BackgroundTaskConflictException("找不到這次全站清除，請重新載入匯入紀錄。");
+                .SingleOrDefaultAsync(x => x.Id == versionId && x.FK_WebsiteId == site && SiteImportHistory.ClearKinds.Contains(x.Kind), token)
+            ?? throw new BackgroundTaskConflictException("找不到這次清除，請重新載入匯入紀錄。");
         if (await db.SiteImportVersions.AnyAsync(x => x.FK_WebsiteId == site && x.Kind == SiteImportVersionKind.FullRestore
                 && x.FK_SourceVersionId == versionId, token))
-            throw new BackgroundTaskConflictException("這次全站清除已經還原過了。");
+            throw new BackgroundTaskConflictException("這次清除已經還原過了。");
         if (clear.CreationTime.AddDays(RetentionDays) < DateTime.Now)
-            throw new BackgroundTaskConflictException($"全站清除已超過 {RetentionDays} 天，圖片與附件已從資源回收桶永久刪除，不能再還原。");
+            throw new BackgroundTaskConflictException($"這次清除已超過 {RetentionDays} 天，圖片與附件已從資源回收桶永久刪除，不能再還原。");
+        // 之後又清除全站的要先還原那一次，否則標籤等上層資料不在，只救得回一部分。
+        if (clear.Kind == SiteImportVersionKind.PartialClear && await db.SiteImportVersions.AnyAsync(x => x.FK_WebsiteId == site
+                && x.Id > versionId && x.Kind == SiteImportVersionKind.FullClear
+                && !db.SiteImportVersions.Any(y => y.Kind == SiteImportVersionKind.FullRestore && y.FK_SourceVersionId == x.Id), token))
+            throw new BackgroundTaskConflictException("這次清除之後又清除過全站資料，請先還原全站清除。");
         return clear;
     }
 

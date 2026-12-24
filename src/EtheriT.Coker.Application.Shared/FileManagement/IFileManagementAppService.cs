@@ -19,7 +19,7 @@ namespace EtheriT.Coker.Application.Shared.FileManagement
         Task<FilePathUsageDto> GetPathUsageAsync(FilePathUsageRequestDto request);
         Task MoveToRecycleBinAsync(long fileUploadId);
         Task<FileCleanupBatchResultDto> MoveAllUnreferencedToRecycleBinAsync();
-        Task<int> MoveFilesToRecycleBinAsync(IReadOnlyCollection<long> fileUploadIds, string reason);
+        Task<int> MoveFilesToRecycleBinAsync(IReadOnlyCollection<long> fileUploadIds, string reason, bool includeReferenced = false);
         Task RestoreFromRecycleBinAsync(long fileUploadId);
         Task PermanentlyDeleteAsync(long fileUploadId);
     }

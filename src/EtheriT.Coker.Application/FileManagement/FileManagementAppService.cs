@@ -458,8 +458,9 @@ namespace EtheriT.Coker.Application.FileManagement
         }
 
         // 指定的檔案（連同同一組的縮圖、壓縮檔）移到資源回收桶；同一組有任何一個還在使用就整組略過。
+        // includeReferenced＝連使用中的一起移走，只給「清除站台資料」勾選檔案時使用。
         // 回傳移入的檔案數。網站匯入的清除與還原使用，呼叫前要先更新引用索引。
-        public async Task<int> MoveFilesToRecycleBinAsync(IReadOnlyCollection<long> fileUploadIds, string reason)
+        public async Task<int> MoveFilesToRecycleBinAsync(IReadOnlyCollection<long> fileUploadIds, string reason, bool includeReferenced = false)
         {
             var websiteId = await _loginUserData.GetWebsiteId();
             var orgName = await _loginUserData.GetWebsiteOrgName();
@@ -474,7 +475,9 @@ namespace EtheriT.Coker.Application.FileManagement
             if (activeIds.Count == 0)
                 return 0;
 
-            var referencedIds = await _fileReferenceScanner.GetReferencedFileIdsAsync(websiteId);
+            var referencedIds = includeReferenced
+                ? new HashSet<long>()
+                : await _fileReferenceScanner.GetReferencedFileIdsAsync(websiteId);
             var familyGraph = await GetFileFamilyGraphAsync(websiteId);
             var processedIds = new HashSet<long>();
             var movedCount = 0;

@@ -81,7 +81,7 @@
                 items.forEach((item, index) => {
                     const entry = {
                         ...item,
-                        alt: `${altParts.join(' - ')}${index > 0 ? ` - ${index + 1}` : ''}`
+                        alt: item.alt || `${altParts.join(' - ')}${index > 0 ? ` - ${index + 1}` : ''}`
                     };
                     medium.push(entry);
                     small.push(entry);

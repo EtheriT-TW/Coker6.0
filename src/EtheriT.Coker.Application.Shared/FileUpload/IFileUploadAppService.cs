@@ -39,6 +39,7 @@ namespace EtheriT.Coker.Application
         public Task<int> CountBindFilesAsync(long sid, int type);
         public Task<ResponseMessageDto> fileSortChange(FileChangeSortDto dto);
         public Task<ResponseMessageDto> fileDataChange(FileDataChangeDto dto);
+        public Task<string?> GetProductImageAltAsync(long prodId, long uploadId);
         public Task<ResponseMessageDto> deleteFile(Guid key);
         public Task<ResponseMessageDto> deleteFileById(FileDeleteDto dto);
         public Task<ResponseMessageDto> deleteFile(string path);

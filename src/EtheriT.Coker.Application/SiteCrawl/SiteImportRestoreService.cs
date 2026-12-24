@@ -241,8 +241,8 @@ public sealed class SiteImportRestoreService(CokerDbContext db, LoginUserData us
         }
         else
         {
-            if (await versions.AnyAsync(x => x.Kind == SiteImportVersionKind.FullClear && x.Id >= fromVersionId, token))
-                throw new BackgroundTaskConflictException("全站清除之前的版本不能用匯入紀錄還原，請先還原全站清除。");
+            if (await versions.AnyAsync(x => SiteImportHistory.ClearKinds.Contains(x.Kind) && x.Id >= fromVersionId, token))
+                throw new BackgroundTaskConflictException("清除站台資料之前的版本不能用匯入紀錄還原，請先還原那次清除。");
             var target = await versions.Where(x => x.Id == fromVersionId).Select(x => new { x.StateJson }).SingleOrDefaultAsync(token)
                 ?? throw new BackgroundTaskConflictException("找不到要還原的版本，請重新載入匯入紀錄。");
             stateJson = target.StateJson;

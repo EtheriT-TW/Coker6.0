@@ -19,7 +19,7 @@ internal static class OldUrlHandler
         if (site <= 0 || !Uri.TryCreate("https://" + request.Host.ToUriComponent() + request.Path.ToUriComponent()
             + request.QueryString.ToUriComponent(), UriKind.Absolute, out var url)) return false;
         var db = context.RequestServices.GetRequiredService<CokerDbContext>();
-        var row = await OldUrlRedirect.FindAsync(db, site, url, context.RequestAborted);
+        var row = await OldUrlRedirect.FindForRequestAsync(db, site, url, context.RequestAborted);
         if (row == null)
         {
             if (filesOnly || request.Path != "/" || !OldUrlRedirect.LegacyQuery(request.Query)) return false;
@@ -32,8 +32,10 @@ internal static class OldUrlHandler
             {
                 if (request.Path.Equals(PathString.FromUriComponent(path), StringComparison.OrdinalIgnoreCase)) return false;
                 var tracking = QueryString.Create(request.Query.Where(x => OldUrlRedirect.Tracking(x.Key)));
+                // 301 預設會被瀏覽器記住，每次重新詢問，後台改對照才會馬上生效。
+                context.Response.Headers.CacheControl = "no-cache";
                 context.Response.Redirect(request.PathBase.ToUriComponent() + path + tracking.ToUriComponent(),
-                    OldUrlRedirect.Permanent(config["WebConfig:OldUrlRedirectStatusCode"]));
+                    permanent: true);
                 return true;
             }
         }

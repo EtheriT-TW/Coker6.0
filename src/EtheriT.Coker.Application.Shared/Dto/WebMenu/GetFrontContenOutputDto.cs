@@ -19,6 +19,7 @@ namespace EtheriT.Coker.Application.Shared.Dto.WebMenu
         public string Css { get; set; }
         public string GeneratedHtmlSuffix { get; set; } = string.Empty;
         public string ImageUrl { get; set; } = string.Empty;
+        public string? ImageAlt { get; set; }
         public int LayoutType { get; set; }
         public int? Popular { get; set; }
         public bool PopularVisible { get; set; }

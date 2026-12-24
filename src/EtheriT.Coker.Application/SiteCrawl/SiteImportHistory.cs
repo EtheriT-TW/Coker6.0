@@ -8,14 +8,15 @@ using EtheriT.Coker.Application.Configuration;
 namespace EtheriT.Coker.Application.SiteCrawl;
 
 // RestoreId：還原到這一列要復原到哪個版本之前；null＝目前版本，或在全站清除之前（不能用匯入紀錄還原）。
-// IsFull：全站清除或還原全站清除，沒有新增／更新筆數；FullRestoreId：可以還原的全站清除版本。
+// IsFull：清除站台資料（全站或指定類別）或它的還原，沒有新增／更新筆數；FullRestoreId：可以還原的清除版本。
 public sealed record SiteImportHistoryRow(string Label, DateTime? Time, string? UserName, int Created, int Updated, string? RestoreId,
     bool IsFull = false, string? FullRestoreId = null);
 
 public sealed class SiteImportHistory(CokerDbContext db, LoginUserData user, SiteCrawlStateStore states,
     SiteImportRecorder recorder, IOptions<FileCleanupOptions> fileOptions, ILogger<SiteImportHistory> logger)
 {
-    internal static readonly SiteImportVersionKind[] FullKinds = [SiteImportVersionKind.FullClear, SiteImportVersionKind.FullRestore];
+    internal static readonly SiteImportVersionKind[] ClearKinds = [SiteImportVersionKind.FullClear, SiteImportVersionKind.PartialClear];
+    internal static readonly SiteImportVersionKind[] FullKinds = [.. ClearKinds, SiteImportVersionKind.FullRestore];
 
     // 匯入紀錄的數量只算使用者看得到的資料，不算標籤綁定、圖片綁定這類附屬資料。
     private static readonly string[] Counted =
@@ -85,8 +86,8 @@ public sealed class SiteImportHistory(CokerDbContext db, LoginUserData user, Sit
         var versions = await db.SiteImportVersions.AsNoTracking().Where(x => x.FK_WebsiteId == websiteId).OrderBy(x => x.Id)
             .Select(x => new { x.Id, x.Kind, x.Note, x.CreationTime, x.CreatorUserId, HadImport = x.StateJson != null }).ToListAsync(token);
         if (versions.Count == 0) return [];
-        // 全站清除之前的版本不能再用匯入紀錄還原（會把全站清除一起倒回去），要先還原全站清除。
-        var lastFullClear = versions.LastOrDefault(x => x.Kind == SiteImportVersionKind.FullClear)?.Id ?? 0;
+        // 清除站台資料之前的版本不能再用匯入紀錄還原（會把清除一起倒回去），要先還原那次清除。
+        var lastFullClear = versions.LastOrDefault(x => ClearKinds.Contains(x.Kind))?.Id ?? 0;
         var restoredClears = (await db.SiteImportVersions.AsNoTracking()
             .Where(x => x.FK_WebsiteId == websiteId && x.Kind == SiteImportVersionKind.FullRestore && x.FK_SourceVersionId != null)
             .Select(x => x.FK_SourceVersionId!.Value).ToListAsync(token)).ToHashSet();
@@ -118,7 +119,7 @@ public sealed class SiteImportHistory(CokerDbContext db, LoginUserData user, Sit
                 : version.Kind == SiteImportVersionKind.Restore && version.Note != null ? RestoreNote(version.Note) : version.Note ?? "還原";
             var count = counts.GetValueOrDefault(version.Id);
             var isFull = FullKinds.Contains(version.Kind);
-            var fullRestoreId = version.Kind == SiteImportVersionKind.FullClear && !restoredClears.Contains(version.Id)
+            var fullRestoreId = ClearKinds.Contains(version.Kind) && !restoredClears.Contains(version.Id)
                 && version.CreationTime >= restorableAfter ? version.Id.ToString() : null;
             rows.Add(new(label, version.CreationTime, names.GetValueOrDefault(version.CreatorUserId), isFull ? 0 : count.Created,
                 isFull ? 0 : count.Updated, index + 1 < versions.Count ? RestoreAt(versions[index + 1].Id) : null, isFull, fullRestoreId));

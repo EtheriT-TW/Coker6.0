@@ -343,7 +343,7 @@
         const $thumb = $('<img class="spec-thumb" />')
             .toggleClass('spec-thumb-empty', !hasImage)
             .attr('src', hasImage ? imgItems[0].link[0] : resolveNoImageSrc())
-            .attr('alt', altParts.join(' - '))
+            .attr('alt', imgItems[0]?.alt || altParts.join(' - '))
             // 燈箱以規格為單位切換，這裡記的是該規格在燈箱裡的位置
             .data('specIndex', renderContext.gallerySpecIndexById[stock.id] ?? -1);
         // 圖片 404 時回報死圖並換成 noImg（與目錄一致）
@@ -623,7 +623,7 @@
             const altParts = [productTitle, name].filter(Boolean);
             const items = specImageItems(stock).map((item, index) => ({
                 ...item,
-                alt: `${altParts.join(' - ')}${index > 0 ? ` - ${index + 1}` : ''}`
+                alt: item.alt || `${altParts.join(' - ')}${index > 0 ? ` - ${index + 1}` : ''}`
             }));
 
             // media-viewer 只認 fileType / link[0] / alt；fileType 1 會走一般圖片分支

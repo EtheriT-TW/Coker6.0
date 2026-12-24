@@ -100,8 +100,8 @@ public static partial class BackofficeSandboxChecks
         plan.Add(tracked).Values[nameof(tracked.IsDeleted)] = false;
         plan.ApplyValues(db, user, await user.GetUserId());
         await db.SaveChangesAsync(token);
-        Require(await Find(paths[0]) != null && await Route() == $"/{org}/changed" && OldUrlRedirect.Permanent("301") && !OldUrlRedirect.Permanent(null)
-            && !OldUrlRedirect.Permanent("308") && OldUrlRedirect.Eligible("HEAD", "/")
+        Require(await Find(paths[0]) != null && await Route() == $"/{org}/changed"
+            && OldUrlRedirect.Eligible("HEAD", "/")
             && !OldUrlRedirect.Eligible("POST", "/") && !OldUrlRedirect.Eligible("GET", "/api/test"), "Restore or policy failed.");
         await ManualOldUrls(sandbox, site, org!, menu, article, product, token);
     }

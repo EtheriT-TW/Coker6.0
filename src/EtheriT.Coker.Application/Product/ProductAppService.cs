@@ -1698,19 +1698,19 @@ namespace EtheriT.Coker.Application.Product
             if (!coverMap.TryGetValue(output.Id, out var coverUploadId)) return;
 
             var isProductImage = output.Img_Original.Any(x => x.Id == coverUploadId);
-            var original = isProductImage ? null : await BuildCoverDisplayAsync(coverUploadId, 1, null);
+            var original = isProductImage ? null : await BuildCoverDisplayAsync(output.Id, coverUploadId, 1, null);
             if (!isProductImage && original == null) return;
 
             output.CoverFileUploadId = coverUploadId;
             output.Img_Original = MoveCoverFirst(output.Img_Original, coverUploadId, original);
             output.Img_Medium = MoveCoverFirst(output.Img_Medium, coverUploadId,
-                isProductImage ? null : await BuildCoverDisplayAsync(coverUploadId, 2, original));
+                isProductImage ? null : await BuildCoverDisplayAsync(output.Id, coverUploadId, 2, original));
             output.Img_Small = MoveCoverFirst(output.Img_Small, coverUploadId,
-                isProductImage ? null : await BuildCoverDisplayAsync(coverUploadId, 3, original));
+                isProductImage ? null : await BuildCoverDisplayAsync(output.Id, coverUploadId, 3, original));
         }
 
         // 規格圖不在商品圖清單裡，依尺寸另外取連結；該尺寸沒有就沿用原圖，確保三個清單等長
-        private async Task<FileGetProdDisplayDto?> BuildCoverDisplayAsync(long coverUploadId, int size, FileGetProdDisplayDto? fallback)
+        private async Task<FileGetProdDisplayDto?> BuildCoverDisplayAsync(long prodId, long coverUploadId, int size, FileGetProdDisplayDto? fallback)
         {
             var links = await fileUploadAppService.getImgFilesById(new List<long> { coverUploadId }, size);
             var link = links?.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
@@ -1721,6 +1721,7 @@ namespace EtheriT.Coker.Application.Product
                 Id = coverUploadId,
                 FileType = 1,
                 Name = "",
+                Alt = await fileUploadAppService.GetProductImageAltAsync(prodId, coverUploadId),
                 Link = new List<string> { link }
             };
         }
@@ -2659,6 +2660,7 @@ namespace EtheriT.Coker.Application.Product
                         if (images.Count > 0)
                         {
                             result.ImageUrl = images[0].Link;
+                            result.ImageAlt = await fileUploadAppService.GetProductImageAltAsync(prod.Id, images[0].Id);
                         }
                         result.Html = stringHandler.HtmlEncode(sanitized.Html);
                         result.Css = sanitized.Css;

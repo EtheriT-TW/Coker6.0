@@ -23,8 +23,12 @@ public sealed class SiteDataClearBackgroundJob(
         RunAsync(taskId, "清除站台資料", (site, progress) => service.ClearAsync(site, taskId, progress, cancellationToken));
 
     [AutomaticRetry(Attempts = 0)]
+    public Task ClearPartial(long taskId, SiteClearTargets targets, CancellationToken cancellationToken) =>
+        RunAsync(taskId, "清除站台資料", (site, progress) => service.ClearPartialAsync(site, targets, taskId, progress, cancellationToken));
+
+    [AutomaticRetry(Attempts = 0)]
     public Task Restore(long taskId, long versionId, string[] selected, CancellationToken cancellationToken) =>
-        RunAsync(taskId, "還原全站資料", (site, progress) => service.RestoreAsync(site, versionId,
+        RunAsync(taskId, "還原站台資料", (site, progress) => service.RestoreAsync(site, versionId,
             selected.ToHashSet(StringComparer.Ordinal), taskId, progress, cancellationToken));
 
     // 每天清掉超過還原期限的全站清除備份。

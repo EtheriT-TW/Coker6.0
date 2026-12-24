@@ -14,6 +14,7 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api;
 
 // 網站匯入的清除與版本還原。versionId 沒給＝清除所有匯入資料。
 // FullClear／FullRestore 開頭的是清除全站資料與還原全站清除，在背景執行，用 DataClearStatus 查進度。
+// PartialClear 開頭的是只清除指定類別（文章、商品、檔案），還原一樣用 FullRestore。
 [ApiController, Authorize, Route("api/SiteCrawl/[action]")]
 public sealed class SiteImportHistoryController(LoginUserData user, SiteImportHistory history, SiteImportRestoreService restore,
     SiteFullClearService fullClear, BackgroundTaskService tasks, IBackgroundJobClient jobs,
@@ -22,8 +23,8 @@ public sealed class SiteImportHistoryController(LoginUserData user, SiteImportHi
     private const int MaxSelected = 50000;
     private const int MaxConfirmLength = 200;
     private const int MaxKeywordLength = 2048;
-    // 全站還原只會列出同名衝突，不需要和清除匯入資料一樣大的上限；勾選的項目會存進背景任務的參數。
-    private const int MaxFullRestoreSelected = 2000;
+    // 還原只會列出同名衝突，不需要和清除匯入資料一樣大的上限；勾選的項目會存進背景任務的參數。
+    private const int MaxFullRestoreSelected = 20000;
 
     [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> History(long websiteId)
@@ -113,6 +114,34 @@ public sealed class SiteImportHistoryController(LoginUserData user, SiteImportHi
         return await ScheduleAsync(websiteId, "{\"mode\":\"clear\"}",
             taskId => jobs.Enqueue<SiteDataClearBackgroundJob>(job => job.Clear(taskId, CancellationToken.None)));
     }
+
+    // targets：SiteClearTargets 的組合（1 文章、2 商品、4 檔案）。
+    [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> PartialClearPreview(long websiteId, int targets)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        if (ParseTargets(targets) is not { } parsed) return BadRequest(new { message = "請選擇要清除的類別。" });
+        return Ok(await fullClear.PreviewPartialClearAsync(websiteId, parsed, HttpContext.RequestAborted));
+    }
+
+    // 一律要輸入站台名稱；清除檔案會連使用中的一起清，還要另外勾選確認。
+    [HttpPost]
+    public async Task<IActionResult> PartialClear(long websiteId, PartialClearRequest input)
+    {
+        if (!await CanAccessAsync(websiteId)) return Forbid();
+        if (await ValidateTokenAsync() is { } invalid) return invalid;
+        if (ParseTargets(input.Targets) is not { } targets) return BadRequest(new { message = "請選擇要清除的類別。" });
+        if (targets.HasFlag(SiteClearTargets.File) && !input.ConfirmInUseFiles)
+            return BadRequest(new { message = "請先確認正在使用的檔案也會一併清除。" });
+        var title = await fullClear.GetSiteTitleAsync(websiteId, HttpContext.RequestAborted);
+        if (input.ConfirmName is not { Length: > 0 and <= MaxConfirmLength } name || name.Trim() != title.Trim())
+            return BadRequest(new { message = "輸入的站台名稱不正確。" });
+        return await ScheduleAsync(websiteId, "{\"mode\":\"clear\"}",
+            taskId => jobs.Enqueue<SiteDataClearBackgroundJob>(job => job.ClearPartial(taskId, targets, CancellationToken.None)));
+    }
+
+    private static SiteClearTargets? ParseTargets(int value) =>
+        value > 0 && (value & ~(int)SiteClearTargets.All) == 0 ? (SiteClearTargets)value : null;
 
     [HttpGet, ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> FullRestorePreview(long websiteId, long versionId)
@@ -219,4 +248,5 @@ public sealed class SiteImportHistoryController(LoginUserData user, SiteImportHi
 
     public sealed record RestoreRequest(string[]? Selected);
     public sealed record FullClearRequest(string? ConfirmName);
+    public sealed record PartialClearRequest(int Targets, string? ConfirmName, bool ConfirmInUseFiles);
 }

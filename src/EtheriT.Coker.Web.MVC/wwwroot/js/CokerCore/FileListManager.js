@@ -249,6 +249,10 @@
         };
     }
 
+    function extensionOf(name) {
+        return (/\.[A-Za-z0-9]{1,10}$/.exec(name || "") || [""])[0];
+    }
+
     function FileListManager(root, options) {
         this.$root = root && root.jquery ? root : $(root);
         if (this.$root.length !== 1) throw new Error("FileListManager requires exactly one root element.");
@@ -268,6 +272,7 @@
             coverRequired: false,     // 預設圖片一定要有一張：已勾的不能取消，只能改勾別張
             isCoverItem: null,        // (item) => bool；自訂「哪張算預設圖片」，未提供時看 IsCover
             activateAfterUpload: false, // 上傳完自動選取剛加入的那張並顯示預覽
+            nameEditable: false,      // 一般圖片是否可在檔案預覽修改名稱（副檔名固定）
             onCoverChange: null      // (item, checked)；未提供時只在本清單內單選
         }, options || {});
 
@@ -313,6 +318,8 @@
         return Object.assign({}, source, {
             Id: valueOf(source, "id", "Id"),
             Name: externalVideo ? externalVideo.url : name,
+            SavedName: name,
+            OriginalName: valueOf(source, "originalName", "OriginalName") || name,
             File: type === FileType.ExternalVideo ? name : (type === FileType.Image360 ? linkList : link),
             Type: type,
             Link: externalVideo ? externalVideo.url : link,
@@ -374,6 +381,18 @@
                 self.files.forEach(file => { file.IsCover = false; });
                 item.IsCover = checked;
                 self.refreshCover();
+            })
+            .on(`input${this.namespace}`, ".media_name_input", function () {
+                const item = self.activeItem && self._find(self.activeItem);
+                if (!item) return;
+                if (/[\\/]/.test(this.value)) this.value = this.value.replace(/[\\/]/g, "");
+                const main = this.value.trim();
+                item.Name = main ? main + extensionOf(item.OriginalName) : item.OriginalName;
+                self.activeItem.find(".title").text(item.Name);
+            })
+            .on(`change${this.namespace}`, ".media_name_input", function () {
+                const item = self.activeItem && self._find(self.activeItem);
+                if (item) self._syncNameInput(item);
             })
             .on(`blur${this.namespace}`, ".upload_list .ser_no", function () {
                 self.move($(this).closest(".upload_list"), Number($(this).val()));
@@ -867,6 +886,7 @@
                 File: type === FileType.Image ? [file] : file,
                 Link: source.path,
                 Name: source.name,
+                OriginalName: source.name,
                 Size: cokerRoot.MediaLibrary.formatSize(source.size),
                 IsDelete: false
             });
@@ -916,6 +936,7 @@
             $preview.append($("<img>", { src: item.Link || item.File }));
         }
         this._syncCoverToggle(item);
+        this._syncNameInput(item);
     };
 
     FileListManager.prototype._show360 = function (item) {
@@ -989,6 +1010,7 @@
                     File: result.files,
                     Link: result.link,
                     Name: result.name,
+                    OriginalName: result.name,
                     IsDelete: false
                 }));
             } else if (type === FileType.Image360) {
@@ -1259,7 +1281,7 @@
         $preview.find(".upload_frame").empty().addClass("d-none");
         $preview.find(".media_frame, .external_video_frame, .select_frame").removeClass("d-flex").addClass("d-none");
         $preview.find(".media_frame_title").text("檔案預覽");
-        $preview.find(".cover_toggle").addClass("d-none");
+        $preview.find(".cover_toggle, .media_name_group").addClass("d-none");
         $preview.find(".external_video_preview").empty();
         $preview.find(".media_preview > div").empty().removeClass("image360_editor");
         this.uploader = null;
@@ -1282,6 +1304,20 @@
         $toggle.find(".cover_toggle_input")
             .prop("checked", checked)
             .prop("disabled", checked && this.options.coverRequired === true);
+    };
+
+    // 圖片名稱：只有開啟 nameEditable 且目前是一般圖片時才顯示，副檔名固定在右側
+    FileListManager.prototype._syncNameInput = function (item) {
+        const editable = this.options.nameEditable === true && item.Type === FileType.Image;
+        const $group = this.$root.find(".media_name_group").toggleClass("d-none", !editable);
+        if (!editable) return;
+        const extension = extensionOf(item.OriginalName);
+        const name = item.Name || "";
+        const hasExtension = extension && name.toLowerCase().endsWith(extension.toLowerCase());
+        $group.find(".media_name_input")
+            .attr("maxlength", 200 - extension.length)
+            .val(hasExtension ? name.slice(0, -extension.length) : name);
+        $group.find(".media_name_extension").text(extension).toggleClass("d-none", !extension);
     };
 
     // 重畫清單框線與勾選框（外部改了預設圖片後呼叫）

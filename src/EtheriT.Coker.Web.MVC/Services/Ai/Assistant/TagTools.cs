@@ -107,7 +107,7 @@ public sealed class TagBrandProposalTool(CokerDbContext db, AssistantEngine engi
             return new("no-change", "這些標籤目前的設定已經和建議相同，不需要修改。");
 
         var proposal = await proposals.Create(context, Action, "Tag", "品牌標籤設定（" + changes.Length + " 筆）", changes, token);
-        return new("proposed", "已產生 " + changes.Length + " 筆品牌標籤修改提案，尚未寫入。請使用者在下方確認卡核對、勾選後按確認。",
+        return new("proposed", "已產生 " + changes.Length + " 筆品牌標籤修改提案，尚未寫入。" + CokerAssistantToolbox.ProposalReply,
             new { proposalId = proposal.Id, items = changes.Select(c => new { c.TagId, c.Title, before = new { c.BeforeIsBrand, c.BeforeBrandName }, after = new { c.AfterIsBrand, c.AfterBrandName }, c.Reason }) },
             [new AssistantUiAction("Tag", "核對並確認品牌標籤修改", "proposal", proposal.Id, proposal.Revision)]);
     }
@@ -282,7 +282,7 @@ public sealed class TagSetProposalTool(CokerDbContext db, AssistantEngine engine
         var note = notes.Count == 0 ? "" : "（" + string.Join("；", notes) + "）";
         if (changes.Count == 0) return new("no-change", "不需要修改：" + string.Join("；", notes) + "。如果使用者要的不是這樣，請照使用者的原話重新填寫。");
         var proposal = await proposals.Create(context, Action, "Tag", "標籤與標籤群組（" + changes.Count + " 筆）", changes, token);
-        return new("proposed", "已產生 " + changes.Count + " 筆標籤修改提案，尚未寫入" + note + "。請使用者在下方確認卡核對、勾選後按確認。",
+        return new("proposed", "已產生 " + changes.Count + " 筆標籤修改提案，尚未寫入" + note + "。" + CokerAssistantToolbox.ProposalReply,
             new { proposalId = proposal.Id, items = changes.Select(c => new { c.Kind, c.Action, c.TargetId, c.BeforeTitle, c.Title, c.Tags, c.Reason }) },
             [new AssistantUiAction("Tag", "核對並確認標籤修改", "proposal", proposal.Id, proposal.Revision)]);
     }

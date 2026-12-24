@@ -207,6 +207,9 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/contact-reply": await ContactReply(sandbox); break;
             case "sandbox/mail-envelope": await MailEnvelope(sandbox); break;
             case "sandbox/file-recycle": await FileRecycle(sandbox); break;
+            case "sandbox/file-shared-usage": await FileSharedUsage(sandbox); break;
+            case "sandbox/file-media-library": await FileMediaLibrary(sandbox); break;
+            case "sandbox/file-path-change": await FilePathChangeCheck(sandbox); break;
             case "sandbox/file-path": FilePathBoundary(sandbox); break;
             case "sandbox/file-purge-missing-root": await FilePurgeMissingRoot(sandbox); break;
             case "sandbox/site-crawl-state": await SiteCrawlState(sandbox, token); break;

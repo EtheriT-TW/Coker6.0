@@ -320,8 +320,8 @@ public sealed class DirectoryProposalTool(CokerDbContext db, AssistantEngine eng
         if (changes.Count == 0) return new("no-change", "這些目錄目前的設定已經和要求相同，不需要修改。");
         var proposal = await proposals.Create(context, Action, "Directory", "目錄設定（" + changes.Count + " 筆）", changes, token);
         var newPage = changes.Any(c => c.Kind == "page" && c.PageMenuId == null);
-        return new("proposed", "已產生 " + changes.Count + " 筆目錄修改提案，尚未寫入。請使用者在下方確認卡核對、勾選後按確認。" +
-            (newPage ? "新增的頁面確認後會先關閉，回覆要說明已建立但尚未開啟，使用者確認內容後再到選單頁面開啟。" : ""),
+        return new("proposed", "已產生 " + changes.Count + " 筆目錄修改提案，尚未寫入。" + CokerAssistantToolbox.ProposalReply +
+            (newPage ? "另外用一句話提醒：新頁面會先關閉，看過後再到選單頁面開啟。" : ""),
             new { proposalId = proposal.Id, items = changes.Select(c => new { c.Label, c.Before, c.After }) },
             [new AssistantUiAction("Directory", "核對並確認目錄修改", "proposal", proposal.Id, proposal.Revision)]);
     }
@@ -404,8 +404,8 @@ public sealed class MenuProposalTool(CokerDbContext db, AssistantEngine engine, 
         if (changes.Count == 0) return new("no-change", "這些頁面目前的設定已經和要求相同，不需要修改。");
         var proposal = await proposals.Create(context, Action, "CustomPage", "選單頁面（" + changes.Count + " 筆）", changes, token);
         var created = changes.Any(c => c.TargetId == null);
-        return new("proposed", "已產生 " + changes.Count + " 筆選單頁面提案，尚未寫入。請使用者在下方確認卡核對、勾選後按確認。" +
-            (created ? "新增的頁面確認後會先關閉，回覆要說明已建立但尚未開啟。" : ""),
+        return new("proposed", "已產生 " + changes.Count + " 筆選單頁面提案，尚未寫入。" + CokerAssistantToolbox.ProposalReply +
+            (created ? "另外用一句話提醒：新頁面會先關閉，看過後再開啟。" : ""),
             new { proposalId = proposal.Id, items = changes.Select(c => new { c.Label, c.Before, c.After }) },
             [new AssistantUiAction("CustomPage", "核對並確認選單頁面修改", "proposal", proposal.Id, proposal.Revision)]);
     }
@@ -427,7 +427,7 @@ public sealed class MenuToArticlesTool(CokerDbContext db, AssistantEngine engine
         "takeDownSources：使用者說原本的頁面不要了、選單下面不要再有子選單時填 true，文章複製成功後下架原頁面（舊網址會轉到新文章）；沒說就不填，原頁面保留。" +
         "頁面內容、圖片由系統直接複製，文章標題沿用原頁面名稱，不需要也不要問使用者頁面內容或標題。" +
         "menuIds 用 menus.list（parentId 可列出某選單底下的頁面）自己找；只有放在哪個頁面完全無法判斷時才問使用者，問一次，其他細節自己決定後直接提案，使用者可以在確認卡取消勾選。" +
-        "回覆要說明新頁面先關閉，使用者看過後再開啟；沒有下架原頁面時，說明要不要下架可以之後再說。",
+        "新頁面會先關閉，使用者看過後再開啟。",
         "{\"menuIds\":[21,22,23],\"tag\":\"產品介紹\",\"directoryTitle\":\"產品介紹\",\"page\":{\"menuId\":20},\"articleTags\":[{\"menuId\":21,\"tags\":[\"機油\"]}],\"takeDownSources\":false,\"reason\":\"\"}",
         AssistantToolKind.Propose);
 
@@ -496,9 +496,8 @@ public sealed class MenuToArticlesTool(CokerDbContext db, AssistantEngine engine
         if (order == 0) throw new AssistantToolException("這些頁面都沒有內容，不需要搬移。" + string.Join("；", notes));
         var proposal = await proposals.Create(context, Action, "Article", "選單頁搬成文章（" + order + " 篇）", changes, token);
         return new("proposed", "已產生提案：建立目錄「" + directoryTitle + "」、放到頁面、複製 " + order + " 篇文章，尚未寫入" +
-            (notes.Count == 0 ? "" : "（" + string.Join("；", notes) + "）") + "。請使用者在下方確認卡核對、勾選後按確認。" +
-            (placement.MenuId == null ? "新頁面確認後會先關閉，回覆要說明使用者看過後再到選單頁面開啟；" : "") +
-            (takeDown ? "文章複製成功後會下架原頁面，舊網址會轉到新文章。" : "原本的頁面不會被修改，要不要下架之後再確認。"),
+            (notes.Count == 0 ? "" : "（" + string.Join("；", notes) + "）") + "。" + CokerAssistantToolbox.ProposalReply +
+            (placement.MenuId == null ? "另外用一句話提醒：新頁面會先關閉，看過後再到選單頁面開啟。" : ""),
             new { proposalId = proposal.Id, items = changes.Select(c => new { c.Label, c.Before, c.After }) },
             [new AssistantUiAction("Article", "核對並確認搬成文章", "proposal", proposal.Id, proposal.Revision)]);
     }

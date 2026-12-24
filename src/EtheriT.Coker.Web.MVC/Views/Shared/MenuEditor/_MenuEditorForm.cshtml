@@ -83,6 +83,11 @@
                 <select id="MenuVisibility" class="form-select" aria-describedby="MenuVisibilityHelp"></select>
                 <p id="MenuVisibilityHelp" class="menu-editor-form__help"></p>
             </div>
+            <div class="form-group" data-menu-page-only>
+                <label for="description" class="menu-editor-form__label">頁面描述</label>
+                <textarea id="description" name="description" class="form-control item-menu" rows="3" aria-describedby="DescriptionHelp"></textarea>
+                <p id="DescriptionHelp" class="menu-editor-form__help">搜尋結果標題下方的說明文字，留空時由系統依頁面內容產生。</p>
+            </div>
             <details id="MenuAdvanced" class="menu-editor-advanced">
                 <summary>進階設定<span id="MenuAdvancedSummary" class="menu-editor-form__help"></span></summary>
                 <details class="menu-editor-advanced__group">
@@ -190,13 +195,8 @@
                     </div>
                 </details>
                 <details class="menu-editor-advanced__group" data-menu-page-only>
-                    <summary>搜尋引擎<span class="menu-editor-form__help">搜尋結果的說明文字、是否收錄</span></summary>
+                    <summary>搜尋引擎<span class="menu-editor-form__help">是否讓搜尋引擎收錄</span></summary>
                     <div class="menu-editor-advanced__body">
-                        <div>
-                            <label for="description" class="menu-editor-form__label">頁面描述</label>
-                            <textarea id="description" name="description" class="form-control item-menu" rows="3"></textarea>
-                            <p class="menu-editor-form__help">搜尋結果標題下方的說明文字，留空時由系統依頁面內容產生。</p>
-                        </div>
                         <div>
                             <div class="menu-editor-toggle menu-editor-toggle--group mb-2" data-menu-toggle data-icon-on="search_off" data-icon-off="search">
                                 <span id="NoIndexLabel" class="menu-editor-toggle__label">禁止此頁搜尋收錄</span>

@@ -508,7 +508,7 @@ namespace EtheriT.Coker.Application.FileManagement
         {
             if (string.IsNullOrWhiteSpace(value))
                 yield break;
-            var decoded = WebUtility.HtmlDecode(value).Replace('\\', '/');
+            var decoded = FileReferenceScanner.DecodeText(value);
             foreach (Match match in UploadPathRegex.Matches(decoded))
                 yield return NormalizeUploadPath(match.Value, orgName);
         }

@@ -2975,6 +2975,7 @@ function AddUp(success_text, error_text, target) {
                                         if (typeof (data[0]["File"]) == "string") {
                                             co.File.fileSortChange({
                                                 Id: data[0]["Id"],
+                                                Type: 1,
                                                 Sid: pid,
                                                 SerNo: $self.find(".ser_no").val(),
                                             });
@@ -3046,6 +3047,7 @@ function AddUp(success_text, error_text, target) {
                                         if (typeof (data[0]["File"]) == "string") {
                                             co.File.fileSortChange({
                                                 Id: data[0]["Id"],
+                                                Type: 1,
                                                 sid: pid,
                                                 SerNo: $self.find(".ser_no").val(),
                                             });
@@ -3096,6 +3098,7 @@ function AddUp(success_text, error_text, target) {
                                         if (typeof (data[0]["File"]) == "string") {
                                             co.File.fileSortChange({
                                                 Id: data[0]["Id"],
+                                                Type: 8,
                                                 sid: pid,
                                                 SerNo: $self.find(".ser_no").val(),
                                             });
@@ -3207,7 +3210,7 @@ function AddUp(success_text, error_text, target) {
                         // 已存在（有 Id 且 File 是字串網址）→ 僅排序
                         if (typeof f.Id != "undefined" && typeof f.File == "string") {
                             specWrites.push(function () {
-                                return co.File.fileSortChange({ Id: f.Id, Sid: stockId, SerNo: currentSerNo });
+                                return co.File.fileSortChange({ Id: f.Id, Sid: stockId, SerNo: currentSerNo, Type: 16 });
                             });
                             return;
                         }

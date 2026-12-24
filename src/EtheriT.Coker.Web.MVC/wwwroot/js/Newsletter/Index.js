@@ -69,6 +69,8 @@ function PageReady() {
                 }
                 var html = co.Data.HtmlDecode(result.conten.saveHtml);
                 co.Grapes.setEditor(editor, html, result.conten.saveCss);
+                co.Grapes.resetFiles(editor);
+                co.Grapes.addCanvasFiles(editor);
                 if (!!result.title) $("#TopLine .title").text(result.title);
             } else {
                 co.sweet.error(result.error);

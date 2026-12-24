@@ -16,6 +16,7 @@ namespace EtheriT.Coker.Application.Shared.FileManagement
         Task<IReadOnlyList<FileCleanupItemDto>> GetUnreferencedFilesAsync();
         Task<IReadOnlyList<FileCleanupItemDto>> GetRecycleBinFilesAsync();
         Task<FileReferenceResultDto> GetFileReferencesAsync(long fileUploadId);
+        Task<FilePathUsageDto> GetPathUsageAsync(FilePathUsageRequestDto request);
         Task MoveToRecycleBinAsync(long fileUploadId);
         Task<FileCleanupBatchResultDto> MoveAllUnreferencedToRecycleBinAsync();
         Task<int> MoveFilesToRecycleBinAsync(IReadOnlyCollection<long> fileUploadIds, string reason);

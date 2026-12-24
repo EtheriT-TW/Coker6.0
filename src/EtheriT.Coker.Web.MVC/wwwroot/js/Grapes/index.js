@@ -272,6 +272,7 @@ var grapesInit = function (options) {
                     formData.append("type", 0);
                     if (isGalleryUpload) formData.append("gallery", "true");
 
+                    const assetSession = editor.cokerAssetSession;
                     uploadFeedback.start(files);
                     try {
                         co.File.Upload(formData, {
@@ -280,6 +281,11 @@ var grapesInit = function (options) {
                             transferred: uploadFeedback.processing
                         }).done(function (result) {
                             if (uploadFeedback.disposed) return;
+                            // 上傳途中換到另一筆資料，不把圖片帶進新開啟的畫面。
+                            if (editor.cokerAssetSession !== assetSession) {
+                                finishUpload([], false);
+                                return;
+                            }
                             try {
                                 if (result && result.success) {
                                     var myJSON = [];

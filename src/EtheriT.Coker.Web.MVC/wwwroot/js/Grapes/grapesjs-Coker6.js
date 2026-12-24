@@ -26,6 +26,39 @@
         //console.log("asset:add");
     });
 
+    // 目前開啟的圖片視窗要選什麼：批次建立相簿或輪播時可以一次選多個。
+    function assetPickerMode() {
+        const options = AssetManager.__getBehaviour?.().options || {};
+        const types = Array.isArray(options.types) ? options.types : [];
+        const multiple = types.some(type => type.endsWith('-batch-upload'));
+        if (options.cokerFileAsset === true) return { kind: 'file', label: '檔案', multiple };
+        if (types.includes('coker-swiper-batch-upload')) return { kind: 'media', label: '圖片或影片', multiple };
+        if (types.includes('video')) return { kind: 'video', label: '影片', multiple };
+        return { kind: 'image', label: '圖片', multiple };
+    }
+
+    // 選好的檔案比照剛上傳完成的檔案加入清單；單選時等同在清單中雙擊該圖片，直接套用。
+    async function pickSiteAssets() {
+        const { kind, multiple } = assetPickerMode();
+        const items = await co.MediaLibrary.open({
+            kind,
+            multiple,
+            // 電子報沿用收信軟體能顯示的格式。
+            formats: settings.enableNewsletter && kind === 'image' ? 'image/jpeg,image/png,image/gif' : ''
+        });
+        if (!items.length || !AssetManager.isOpen()) return;
+        // 不帶 guid：從清單按「×」只會移出清單，不會刪除站內其他地方的檔案。
+        const assets = items.map(item => ({
+            src: item.path,
+            name: item.name,
+            type: item.contentType.startsWith('image/') ? 'image' : item.contentType.startsWith('video/') ? 'video' : 'file',
+            mimeType: item.contentType
+        }));
+        AssetManager.add(assets);
+        editor.trigger('coker:asset-upload:complete', { success: true, assets });
+        if (!multiple) AssetManager.get(assets[0].src)?.view?.onDblClick?.();
+    }
+
     editor.on('asset:open', () => {
         const modal = editor.Modal;
         const modalBody = modal.getContentEl();
@@ -56,7 +89,11 @@
             });
             assetsHeader.style.display = 'none'
             assetsBody.insertBefore(filter[0], assetsHeader);
+            const picker = $('<button type="button" class="btn btn-primary w-100 mb-3 gjs-am-site-assets"></button>');
+            picker.on("click", pickSiteAssets);
+            assetsBody.insertBefore(picker[0], filter[0]);
         }
+        modalBody.querySelector('.gjs-am-site-assets').textContent = `選擇站內其他${assetPickerMode().label}`;
         AssetManager.onSelect((result) => {
             if (!$gjs_select || !$gjs_select.is("image")) return;
 
@@ -71,8 +108,18 @@
     //檔案刪除
     editor.on("asset:remove", (asset) => {
         const guid = asset.get('guid');
+        if (!guid) return;
+        // 伺服器只看得到已儲存的內容，尚未儲存的畫面要在這裡檢查。
+        const canvas = `${editor.getHtml() || ""}${editor.getCss() || ""}`;
+        const inCanvas = ['src', 'fullSrc', 'mediumSrc', 'thumbnailSrc'].some(key => asset.get(key) && canvas.includes(asset.get(key)));
+        if (inCanvas) {
+            co.sweet.error("已保留檔案", "圖片還在目前的畫面中使用，只從這次的圖片清單移除。", null, false);
+            return;
+        }
         co.File.Delete(guid).done(function (result) {
-            console.log(result);
+            if (!result?.success) co.sweet.error("檔案未刪除", $("<div>").text(result?.error || "刪除失敗，請稍後再試。").html(), null, false);
+        }).fail(function () {
+            co.sweet.error("檔案未刪除", "刪除失敗，請稍後再試。", null, false);
         });
     });
 

@@ -22,7 +22,7 @@
     <form id="memberForm" class="w-100 h-auto p-5 body-interface d-flex justify-content-center align-item-center my-2">
         <div class="d-flex col-12">
             <div class="d-flex justify-content-start align-items-center col-md-3 flex-column">
-                <div id="ImageUpload" name="ImageUpload" class="d-flex justify-content-center image_upload" data-issinge="true" data-needcompress="false" data-form-type="images" data-image-type="14" data-image-size="3" data-target="id">
+                <div id="ImageUpload" name="ImageUpload" class="d-flex justify-content-center image_upload" data-library="false" data-issinge="true" data-needcompress="false" data-form-type="images" data-image-type="14" data-image-size="3" data-target="id">
                     @await Component.InvokeAsync(nameof(Modal), new { dispaly = "ImageUploadModal" })
                 </div>
                 <button class="btn revise-password mt-3" type="button" data-bs-toggle="offcanvas" data-bs-target="#offcanvasTop" aria-controls="offcanvasTop">修改密碼</button>

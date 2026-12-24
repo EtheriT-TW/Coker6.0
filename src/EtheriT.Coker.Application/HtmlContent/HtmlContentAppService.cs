@@ -520,16 +520,21 @@ namespace EtheriT.Coker.Application.HtmlContent
                         }
                         match = match.NextMatch();
                     }
+                    // 舊網站轉入的圖片沒有編碼檔名，要用完整路徑比對。
+                    var paths = FileReferenceIndexingService.ExtractPaths(html, orgName).Distinct().ToList();
+                    paths.AddRange(paths.Select(path => path.Replace("/upload/", $"/upload/{orgName}/")).ToList());
                     var files = db.FileUploads
                                 .Where(e => e.FK_WebsiteId == websiteId)
                                 .Where(e => !e.IsDeleted)
-                                .Where(e => e.FileGuid != null && list.Contains(e.FileGuid.ToString().ToLower()));
+                                .Where(e => (e.FileGuid != null && list.Contains(e.FileGuid.ToString().ToLower()))
+                                    || (e.DownloadFileName != null && paths.Contains(e.DownloadFileName)));
                     var result = from file in files
                                  select new FileItemDto
                                  {
                                      Guid = file.GuidKey,
                                      Name = file.OriginalFileName,
-                                     Path = (file.DownloadFileName ?? "").Replace(@"\", "/").Replace("/upload/", $"/upload/{orgName}/"),
+                                     Path = (file.DownloadFileName ?? "").Replace(@"\", "/")
+                                        .Replace($"/upload/{orgName}/", "/upload/").Replace("/upload/", $"/upload/{orgName}/"),
                                  };
                     response.Files = await result.ToListAsync();
                 }

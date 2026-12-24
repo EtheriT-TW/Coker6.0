@@ -17,6 +17,10 @@ namespace EtheriT.Coker.Application
         public Task<UploadFileOutputDto> importCanvasImages(IReadOnlyCollection<string> paths);
         public Task<UploadFileOutputDto> uploadMediaFiles(IList<IFormFile> files, int type, long sid, int serno, string page, bool convert);
         public Task<UploadFileOutputDto> uploadFiles(IList<IFormFile> files, string filename, string areakey, int type,long id, long sid, int serno, string page, bool isVisible, bool isEncryption);
+        /// <summary>列出目前網站可重複使用的檔案。</summary>
+        public Task<MediaLibraryPageDto> getMediaLibrary(MediaLibraryQueryDto dto);
+        /// <summary>把媒體庫的既有檔案綁定到指定資料，不複製檔案；回傳格式與上傳相同。</summary>
+        public Task<UploadFileOutputDto> bindMediaLibraryFile(MediaLibraryBindDto dto);
         public Task<UploadFileOutputDto> upload360Files(IList<IFormFile> files, IList<int> fileIndexes, IList<long> frameIds, int type, long sid, int serno, long id, string page);
         public Task<ResponseMessageDto> uploadYTLink(FileYTLinkUploadDto dto);
         public Task<ResponseMessageDto> uploadImageLink(List<FileImageImportDto> dto);

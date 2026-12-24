@@ -1479,7 +1479,7 @@
           "id": "Page.Index.menu-purpose",
           "title": "新增選單詢問用途，編輯時自動判斷",
           "steps": "在測試站台新增選單，依序選擇五種用途並儲存；網址留空或在「這一頁的網址」貼上整串網址後按新增。再編輯一般頁面、有連結的一般頁面、填好兩個網址的跳頁、首頁、購物車、結構頁面與下架頁面，不改內容直接儲存。最後編輯沒有網址的一般頁面與只填一個網址的跳頁，並在編輯時變更用途再改回。",
-          "expected": "新增時會詢問用途，只顯示該用途需要的網址欄位，檢查沒過時清單不會多出項目。編輯時依現有資料顯示用途，不需要重新選擇；不改內容儲存後，頁面類型、網址與顯示設定都和原本相同。資料不足的選單會說明原因並要求選擇用途。變更用途再改回時，原本填的網址會還原。已設定的進階項目會列在收合的標題旁。",
+          "expected": "新增時會詢問用途，只顯示該用途需要的網址欄位，檢查沒過時清單不會多出項目。編輯時依現有資料顯示用途，不需要重新選擇；不改內容儲存後，頁面類型、網址與顯示設定都和原本相同。資料不足的選單會說明原因並要求選擇用途。變更用途再改回時，原本填的網址會還原。頁面與系統功能頁的「頁面描述」不用展開進階設定就能填寫。已設定的進階項目會列在收合的標題旁。",
           "mode": "isolated"
         },
         {
@@ -3286,6 +3286,13 @@
           "mode": "isolated"
         },
         {
+          "id": "MemberManagement.SelfData.avatar",
+          "title": "頁首頭貼預設圖",
+          "steps": "分別以未上傳頭貼及已上傳頭貼的專用測試帳號登入，查看頁首右上角頭貼。",
+          "expected": "未上傳者顯示與網站切換清單相同的預設圖示（/favicon.ico）；已上傳者顯示自己的頭貼。",
+          "mode": "isolated"
+        },
+        {
           "id": "MemberManagement.SelfData.password",
           "title": "修改密碼與重新登入",
           "steps": "使用專用測試帳號驗證舊密碼錯誤、弱密碼、確認不一致及有效密碼。",
@@ -4224,6 +4231,23 @@
         "Controllers/api/FileManagementController.cs",
         "Diagnostics/BackofficeSandboxFileChecks.cs",
         "../EtheriT.Coker.Application/BackgroundJob/FileCleanupWorking.cs",
+        "../EtheriT.Coker.Application/FileUpload/FileUploadAppService.cs",
+        "../EtheriT.Coker.Application/Templates/TemplatesApplicationService.cs",
+        "wwwroot/js/Grapes/grapesjs-Coker6.js",
+        "wwwroot/js/Grapes/index.js",
+        "wwwroot/js/CokerCore/Others.js",
+        "../EtheriT.Coker.Application/FileManagement/CustomFileSystemProvider.cs",
+        "../EtheriT.Coker.Application/FileManagement/FileManagementAppService.cs",
+        "../EtheriT.Coker.Application/FileManagement/FilePathChange.cs",
+        "../EtheriT.Coker.Application/FileManagement/FilePathRewriter.cs",
+        "../EtheriT.Coker.Application/FileUpload/MediaLibrary.cs",
+        "Controllers/api/FileUploadController.cs",
+        "wwwroot/js/CokerCore/MediaLibrary.js",
+        "wwwroot/js/CokerCore/FileListManager.js",
+        "wwwroot/js/CokerCore/File.js",
+        "wwwroot/js/Components/ImageUploadModal.js",
+        "wwwroot/js/AdvertisementManagement/CustomAd.js",
+        "wwwroot/js/Template/HeaderSettings.js",
         "../EtheriT.Coker.Application/FileUpload/UploadPathResolver.cs"
       ],
       "cases": [
@@ -4242,6 +4266,58 @@
           "expected": "檔案操作符合服務規則，所有實體檔案都在獨立暫存目錄；目錄界線以外的路徑必須被拒絕。",
           "mode": "isolated",
           "executor": "sandbox/file-recycle"
+        },
+        {
+          "id": "FileManagement.Index.sandbox-file-shared-usage",
+          "title": "同一檔案多處使用時的讀取與刪除",
+          "steps": "在獨立記憶體資料與暫存目錄，讓兩筆元件共用一張圖片，批次讀圖後依序移除兩個使用處；另以文章內容引用圖片後嘗試刪除；最後存入兩張頁首輪播圖，其中一張同時用於文章，再清空輪播。",
+          "expected": "兩筆元件都讀得到圖片；移除其中一處不影響另一處，最後一處移除後檔案才進資源回收桶。仍被內容引用的圖片無法刪除，移除引用後可以刪除。清空輪播後，文章仍使用的圖片保留，沒有其他使用處的圖片進資源回收桶。",
+          "mode": "isolated",
+          "executor": "sandbox/file-shared-usage"
+        },
+        {
+          "id": "FileManagement.Index.file-shared-usage-browser",
+          "title": "編輯畫面移除共用圖片",
+          "steps": "環境：已更新後端及前端資產的測試站台。在頁面編輯器的圖片視窗，分別對畫面中尚未儲存的圖片、其他頁面仍使用的圖片、沒有使用的圖片按「×」。另外將自訂廣告換圖、移除商品 360 圖片的影格、將文章既有檔案改為加密。",
+          "expected": "前兩種圖片顯示已保留或仍有使用紀錄的提示，檔案仍可讀取；沒有使用的圖片進資源回收桶。換圖、移除影格及加密只影響該筆資料，沒有其他使用處的舊檔進資源回收桶。",
+          "mode": "isolated"
+        },
+        {
+          "id": "FileManagement.Index.sandbox-media-library",
+          "title": "媒體庫清單與使用既有檔案",
+          "steps": "在獨立記憶體資料與暫存目錄建立一般圖片、縮圖、大頭貼、加密檔、360 影格、文件、AVIF 及其他網站的檔案。查詢媒體庫的類型、格式、分頁、使用處分類（含只引用壓縮圖的頁面、外嵌影片封面與尚未使用）、其他資料夾（含子資料夾）與數量，掃描使用中的外嵌影片封面，以及內容中檔名含空白或括號、JSON 跳脫與重複編碼的圖片，並用原始檔名、編碼檔名、壓縮圖檔名、完整網址、Windows 路徑及資料夾路徑尋找；將同一張圖片重複用於元件、網站 Logo 與自訂廣告並更換廣告圖片；將只有原圖的圖片用於三個商品，並在第三次前移除小圖實體檔；再嘗試使用不符合欄位、不屬於本站或實體檔案已不存在的檔案。",
+          "expected": "清單只有本站可重複使用的檔案，並顯示使用處數量。各種檔名與網址都找到同一張原圖，貼上資料夾路徑會切換到該資料夾。檔案列在實際使用它的分類，沒有使用紀錄的列在尚未使用；系統上傳資料夾不重複列在其他資料夾。使用中的影片封面不會被當成沒有使用的檔案，並查得到是哪支影片使用；特殊檔名與跳脫寫法的圖片同樣受保護，相似但沒有使用的檔名不會誤判。選用既有檔案不會新增檔案，也不會重複建立同一處的使用紀錄；網站 Logo 同步更新，更換廣告圖片不影響其他使用處。商品第一次選用時補上中圖與小圖，之後沿用，小圖遺失時只補小圖。不符合條件的檔案都被拒絕，且沒有留下使用紀錄。",
+          "mode": "isolated",
+          "executor": "sandbox/file-media-library"
+        },
+        {
+          "id": "FileManagement.Index.media-library-browser",
+          "title": "各上傳欄位從媒體庫選擇檔案",
+          "steps": "環境：已更新後端及前端資產的測試站台。在文章封面與文章檔案（含上鎖）、商品圖片／影片／檔案／規格圖、選單圖片、技術證照、進入廣告、右側浮動廣告、自訂廣告、頁首輪播、網站 Logo 與分享圖、元件圖片及電子報，點擊上傳處後分別選「新增檔案」與「從媒體庫選擇」，存檔後重新開啟。在媒體庫切換左側「用在哪裡」分類、其他資料夾與分頁，並貼上前台圖片網址、編碼檔名及資料夾路徑。另外移除一張圖片後再從媒體庫選回同一張並存檔；開啟網站圖示與個人大頭貼的上傳。",
+          "expected": "兩種方式都能正常存檔並顯示正確檔案；媒體庫左側標示目前分類或資料夾，圖片列在實際使用處，貼上網址或檔名會找到該圖片並切換到所在資料夾；從媒體庫選擇時檔案管理不會多出一份檔案，使用處數量增加。移除後選回的圖片存檔後仍在。上鎖檔案另存加密檔，原檔不變。電子報只列出 JPG、PNG、GIF，分享圖不列出 AVIF。網站圖示與個人大頭貼直接選擇本機檔案。",
+          "mode": "isolated"
+        },
+        {
+          "id": "FileManagement.Index.grapes-site-assets",
+          "title": "頁面編輯器選擇站內其他圖片",
+          "steps": "環境：已更新後端及前端資產的測試站台。在頁面與商品的頁面編輯器雙擊圖片，確認右側列出目前頁面的圖片（含編碼檔名、原始檔名及 CSS 背景圖）；按「選擇站內其他圖片」，選一張其他頁面的圖片並儲存；再分別用於背景圖片、輪播單張圖片、輪播批次新增、相簿批次新增與相簿換圖、檔案下載元件，以及電子報編輯器。重新打開圖片視窗，對剛才選入的圖片按「×」；另外在媒體庫視窗按取消。不重新整理頁面，連續開啟多筆頁面、文章、商品、技術證照與元件，每一筆都打開圖片視窗；並在圖片上傳途中切換到另一筆。",
+          "expected": "右側列出目前頁面使用的站內圖片，不重複；讀取清單失敗時仍列出畫布上的圖片。換到另一筆後只列出該筆的圖片，不會留下前一筆或途中上傳的圖片。單選時圖片直接套用到選取的位置並關閉視窗；批次新增可一次選多個，全部建立為項目。按鈕文字隨用途顯示圖片、影片或檔案，電子報只列出 JPG、PNG、GIF。檔案管理不會多出一份檔案。按「×」只移出清單，原檔仍在；按取消則回到原本的圖片視窗，畫面不變。",
+          "mode": "isolated"
+        },
+        {
+          "id": "FileManagement.Index.sandbox-file-path-change",
+          "title": "搬移資料夾並更新使用中的路徑",
+          "steps": "在獨立記憶體資料與暫存目錄建立檔名含空白與括號的圖片，用於商品與內容，內容分別以網址編碼、JSON 跳脫及其他網域的網址書寫；另有其他網站的相同路徑、名稱相近的資料夾，以及網站以固定位置讀取的橫幅。先查詢使用處，再模擬搬移失敗，最後搬移整個資料夾。",
+          "expected": "搬移前查得到兩個使用處；沒有使用的資料夾不需確認，固定位置的檔案不能搬移。搬移失敗時路徑不變。成功後檔案、檔案紀錄、使用紀錄與內容都改為新路徑，並保留原本的書寫方式；其他網站、其他網域與名稱相近的資料夾不變。",
+          "mode": "isolated",
+          "executor": "sandbox/file-path-change"
+        },
+        {
+          "id": "FileManagement.Index.file-path-change-browser",
+          "title": "搬移或改名前告知使用處",
+          "steps": "環境：已更新後端的測試站台。在檔案管理分別搬移沒有使用的檔案、使用中的圖片、一次選取多個使用中的檔案、含有使用中檔案的資料夾，並將使用中的 PDF 改名；每種情況都先取消一次再確認。完成後開啟相關頁面、商品與文章的前後台，並再次編輯存檔。",
+          "expected": "沒有使用的檔案直接搬移。使用中的檔案先列出使用處，多個檔案只詢問一次；取消後檔案與內容不變，確認後檔案移到新位置，前後台圖片與下載連結都正常。改名仍只接受 PDF 與 DWG。",
+          "mode": "isolated"
         },
         {
           "id": "FileManagement.Index.sandbox-file-purge-missing-root",

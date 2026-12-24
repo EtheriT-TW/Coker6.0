@@ -1,6 +1,8 @@
 (function (window, $) {
     "use strict";
 
+    const cokerRoot = typeof Coker !== "undefined" ? Coker : (window.Coker || {});
+
     // Usage:
     // new Coker.FileListManager("#Files", { type: Coker.FileListManager.Types.File });
     // new Coker.FileListManager("#Media", { type: [1, 3, 4], files: initialFiles });
@@ -809,10 +811,79 @@
             return;
         }
 
-        if (type === FileType.File) {
-            const input = $frame.find('input[type="file"]')[0];
-            if (input) input.click();
+        const input = $frame.find('input[type="file"]')[0];
+        const $row = this.activeItem;
+        const kind = this._libraryKind(type);
+        if (type === FileType.File && input) {
+            if (!kind) input.click();
+            else cokerRoot.MediaLibrary.choose({
+                anchor: $row[0],
+                kind: kind,
+                multiple: true,
+                onUpload: () => input.click(),
+                onPick: items => this._acceptLibraryItems($row, type, items)
+            });
+        } else if (kind) {
+            $('<button type="button" class="btn btn-outline-primary w-100 mb-2">從媒體庫選擇</button>')
+                .on("click", () => cokerRoot.MediaLibrary.open({ kind: kind, multiple: true })
+                    .then(items => this._acceptLibraryItems($row, type, items)))
+                .prependTo($frame);
         }
+    };
+
+    FileListManager.prototype._libraryKind = function (type) {
+        if (!cokerRoot.MediaLibrary) return "";
+        return { [FileType.Image]: "image", [FileType.Video]: "video", [FileType.File]: "file" }[type] || "";
+    };
+
+    // 加入媒體庫的既有檔案；存檔時由 co.File.Upload 綁定，不重新上傳。
+    FileListManager.prototype._acceptLibraryItems = function ($row, type, items) {
+        const repeated = [];
+        let $target = $row && $.contains(document.documentElement, $row[0]) ? $row : null;
+        for (const source of items) {
+            const existing = this.files.find(file => file.Type === type
+                && (Number(file.Id) === source.id || file.LibraryFileId === source.id));
+            if (existing && !existing.IsDelete) {
+                repeated.push(source.name);
+                continue;
+            }
+            if (this._remaining() <= 0) {
+                this._limitWarning();
+                break;
+            }
+            if (existing) {
+                // 剛移除、還沒存檔的檔案：恢復原本那筆，避免存檔時又被刪除。
+                existing.IsDelete = false;
+                this.lastCommittedRow = this._render(existing);
+                this._syncOrder();
+                this._notify("add", existing);
+                continue;
+            }
+            const file = cokerRoot.MediaLibrary.toFile(source);
+            this._commit($target, {
+                TempId: $target ? $target.data("tempid") : this._newTempId(),
+                Type: type,
+                LibraryFileId: source.id,
+                File: type === FileType.Image ? [file] : file,
+                Link: source.path,
+                Name: source.name,
+                Size: cokerRoot.MediaLibrary.formatSize(source.size),
+                IsDelete: false
+            });
+            $target = null;
+        }
+        if (this.lastCommittedRow && this.lastCommittedRow.length) {
+            // 全部都是恢復的檔案時，原本的空白列已用不到。
+            if ($target && $target.data("file-list-placeholder") === true) {
+                $target.remove();
+                this.activeItem = null;
+                this.clearPreview();
+                this._syncOrder();
+            }
+            if (this.options.activateAfterUpload === true) this.activate(this.lastCommittedRow, true);
+        }
+        this.lastCommittedRow = null;
+        if (repeated.length) co.sweet.warn("檔案已在清單中", $("<div>").text(repeated.join("、")).html());
     };
 
     FileListManager.prototype._showExisting = function (item) {
@@ -839,7 +910,7 @@
             .empty()
             .removeClass("image360_editor");
         if (item.Type === FileType.Video) {
-            const src = typeof item.File === "string" ? item.File : URL.createObjectURL(item.File);
+            const src = typeof item.File === "string" ? item.File : (item.LibraryFileId ? item.Link : URL.createObjectURL(item.File));
             $preview.append($("<video>", { class: "h-100 w-100", controls: true, preload: "metadata", src: src }));
         } else {
             $preview.append($("<img>", { src: item.Link || item.File }));
@@ -1233,7 +1304,6 @@
         if (typeof $list.sortable === "function" && $list.hasClass("ui-sortable")) $list.sortable("destroy");
     };
 
-    const cokerRoot = typeof Coker !== "undefined" ? Coker : (window.Coker || {});
     cokerRoot.FileListManager = FileListManager;
     window.Coker = cokerRoot;
 })(window, window.jQuery);

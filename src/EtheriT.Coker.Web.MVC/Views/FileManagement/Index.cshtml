@@ -95,6 +95,8 @@
         .OnContentReady("fileManager_onContentReady")
         .OnSelectedFileOpened("fileManager_onSelectedFileOpened")
         .OnItemDeleting("fileManager_onItemDeleting")
+        .OnItemMoving("fileManager_onItemMoving")
+        .OnItemRenaming("fileManager_onItemRenaming")
         .CustomizeThumbnail("fileManager_onCustomizeThumbnail")
         .OnFileUploading("fileManager_onFileUploading")
     )
@@ -273,6 +275,66 @@
                 "取消"
             ).then(confirmed => !confirmed);
         }
+    }
+
+    function fileManager_onItemMoving(e) {
+        e.cancel = confirmFilePathChange(e.item, { destination: e.destinationDirectory.path || "" }, "搬移");
+    }
+
+    function fileManager_onItemRenaming(e) {
+        e.cancel = confirmFilePathChange(e.item, { newName: e.newName }, "改名");
+    }
+
+    let pendingFilePathChange = null;
+
+    // 一次搬移多個檔案時，元件會為每個檔案各觸發一次；集中成一次查詢與一次確認。
+    function confirmFilePathChange(item, target, action) {
+        if (!pendingFilePathChange) {
+            const items = [];
+            const answer = Promise.resolve().then(() => {
+                pendingFilePathChange = null;
+                return askFilePathChange(items, target, action);
+            });
+            pendingFilePathChange = { items, answer };
+        }
+        pendingFilePathChange.items.push({ path: item.path, isDirectory: item.isDirectory });
+        return pendingFilePathChange.answer;
+    }
+
+    // 傳回 false 代表繼續；要停止時傳回原因。
+    async function askFilePathChange(items, target, action) {
+        const stop = errorText => ({ cancel: true, errorText });
+        let usage;
+        try {
+            usage = await $.ajax({
+                url: "/api/FileManagement/PathUsage",
+                type: "POST",
+                contentType: "application/json",
+                headers: co.Data.Header,
+                data: JSON.stringify({ items, ...target })
+            });
+        } catch (_) {
+            return stop(`無法確認檔案用在哪裡，因此沒有${action}，請稍後再試。`);
+        }
+        if (usage.blockedReason) {
+            co.sweet.warn(`無法${action}`, escapeFileHtml(usage.blockedReason));
+            return stop(`沒有${action}`);
+        }
+        if (!usage.placeCount) return false;
+
+        const name = items.length === 1
+            ? `「${escapeFileHtml(items[0].path.split(/[\\/]/).pop())}」`
+            : `選取的 ${items.length} 個項目`;
+        const places = usage.places.map(place => `<li>${escapeFileHtml(place)}</li>`).join("");
+        const more = usage.placeCount > usage.places.length ? `<li>還有 ${usage.placeCount - usage.places.length} 處</li>` : "";
+        const confirmed = await co.sweet.confirmAsync(
+            `${action}並更新使用中的路徑？`,
+            `<div class="text-start"><p>${name}正在以下 ${usage.placeCount} 處使用：</p><ul>${places}${more}</ul>`
+            + `<p>確定後，這些地方會一起改用新的路徑。</p>`
+            + `<p class="mb-0">如果有人正在編輯這些內容，請先存檔並關閉。已寄出的電子報和其他網站上的連結不會更新。</p></div>`,
+            `${action}並更新`,
+            "取消");
+        return confirmed ? false : stop(`已取消${action}`);
     }
 
     function fileManager_onSelectedFileOpened(e) {

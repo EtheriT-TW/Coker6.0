@@ -59,7 +59,7 @@ namespace EtheriT.Coker.Application.FileManagement
                 .ToListAsync(cancellationToken);
             var uploadsByPath = uploads
                 .Where(item => !string.IsNullOrWhiteSpace(item.DownloadFileName))
-                .GroupBy(item => NormalizeUploadPath(item.DownloadFileName!, website.OrgName))
+                .GroupBy(item => NormalizeUploadPath(item.DownloadFileName!, website.OrgName), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(
                     group => group.Key,
                     group => group.Select(item => item.Id).ToArray(),
@@ -78,7 +78,7 @@ namespace EtheriT.Coker.Application.FileManagement
                 join upload in db.FileUploads.IgnoreQueryFilters().AsNoTracking()
                     on binding.FK_FileUploadId equals (long?)upload.Id
                 where !binding.IsDeleted && upload.FK_WebsiteId == websiteId
-                select new { FileUploadId = upload.Id, binding.MediaLink }
+                select new { FileUploadId = upload.Id, binding.MediaLink, binding.AreaKey }
             ).ToListAsync(cancellationToken);
             var referenced = activeBindings
                 .Select(item => item.FileUploadId)
@@ -105,14 +105,30 @@ namespace EtheriT.Coker.Application.FileManagement
             // 舊商品圖片主要由 FileBind.MediaLink 顯示；即使 FileUpload 關聯資料曾有
             // 重複或搬移，仍必須以實際使用中的路徑保護對應實體檔案。
             texts.AddRange(activeBindings.Select(item => item.MediaLink));
+            // 外嵌影片的自訂封面沒有自己的 FileBind，路徑只記在影片關聯的 AreaKey。
+            texts.AddRange(activeBindings.Select(item => item.AreaKey));
             await AppendContentTextsAsync(texts, websiteId, cancellationToken);
+
+            // 檔名含空白、括號或引號時，擷取到的路徑會在該字元中斷；先依中斷前的部分找出候選，再比對完整檔名。
+            var interruptedPaths = uploadsByPath.Keys
+                .Select(path => (Path: path, Prefix: NormalizeUploadPath(UploadPathRegex.Match(path).Value, website.OrgName)))
+                .Where(item => item.Prefix.Length > 0 && item.Prefix.Length < item.Path.Length)
+                .ToLookup(item => item.Prefix, item => item.Path, StringComparer.OrdinalIgnoreCase);
 
             foreach (var text in texts.Where(value => !string.IsNullOrWhiteSpace(value)))
             {
-                foreach (Match match in UploadPathRegex.Matches(
-                    WebUtility.HtmlDecode(text!).Replace('\\', '/')))
+                var decoded = DecodeText(text!);
+                foreach (Match match in UploadPathRegex.Matches(decoded))
                 {
                     var path = NormalizeUploadPath(match.Value, website.OrgName);
+                    if (interruptedPaths.Contains(path))
+                    {
+                        var following = NormalizeUploadPath(
+                            decoded.Substring(match.Index, Math.Min(2000, decoded.Length - match.Index)), website.OrgName);
+                        foreach (var fullPath in interruptedPaths[path]
+                            .Where(item => following.StartsWith(item, StringComparison.OrdinalIgnoreCase)))
+                            referenced.UnionWith(uploadsByPath[fullPath]);
+                    }
                     if (!uploadsByPath.TryGetValue(path, out var ids))
                         continue;
 
@@ -182,12 +198,12 @@ namespace EtheriT.Coker.Application.FileManagement
                 {
                     item.SaveHtml, item.SaveCss, item.Html, item.Css,
                     item.NewsletterHtml, item.NewsletterCss, item.DataJson,
-                    item.Description, item.Subtitle
+                    item.Description, item.Subtitle, item.LinkUrl, item.FieldDataJson
                 }).ToListAsync(cancellationToken);
             articles.ForEach(item => texts.AddRange(new[] {
                 item.SaveHtml, item.SaveCss, item.Html, item.Css,
                 item.NewsletterHtml, item.NewsletterCss, item.DataJson,
-                item.Description, item.Subtitle
+                item.Description, item.Subtitle, item.LinkUrl, item.FieldDataJson
             }));
 
             var menus = await db.WebMenus.AsNoTracking()
@@ -258,6 +274,25 @@ namespace EtheriT.Coker.Application.FileManagement
                 .Select(item => item.Json)
                 .ToListAsync(cancellationToken));
 
+            texts.AddRange(await db.StoreSetDetail.AsNoTracking()
+                .Where(item => item.FK_WebsiteId == websiteId && !item.IsDeleted)
+                .Select(item => item.value)
+                .ToListAsync(cancellationToken));
+            texts.AddRange(await db.Marquees.AsNoTracking()
+                .Where(item => item.FK_WebsiteId == websiteId && !item.IsDeleted)
+                .Select(item => item.link)
+                .ToListAsync(cancellationToken));
+            texts.AddRange(await db.MarketingCampaigns.AsNoTracking()
+                .Where(item => item.FK_WebsiteId == websiteId && !item.IsDeleted)
+                .Select(item => item.Description)
+                .ToListAsync(cancellationToken));
+            texts.AddRange(await (
+                from stock in db.Prod_Stocks.AsNoTracking()
+                join product in db.Prods.AsNoTracking() on stock.FK_Pid equals product.Id
+                where product.FK_WebsiteId == websiteId && !stock.IsDeleted && !product.IsDeleted
+                select stock.SpecDescription
+            ).ToListAsync(cancellationToken));
+
             var templates = await db.Templates.AsNoTracking()
                 .Where(item => item.FK_WebsiteID == websiteId && !item.IsDeleted)
                 .Select(item => new { item.LayoutConfig, item.Css })
@@ -303,6 +338,15 @@ namespace EtheriT.Coker.Application.FileManagement
                 edges[source] = targets;
             }
             targets.Add(target);
+        }
+
+        // JSON 內的斜線與中文可能被跳脫，屬性內的 HTML 可能編碼兩次，都要還原才對得到檔名。
+        internal static string DecodeText(string text)
+        {
+            if (text.Contains("\\u", StringComparison.Ordinal))
+                text = Regex.Replace(text, @"\\u([0-9a-fA-F]{4})",
+                    match => ((char)Convert.ToInt32(match.Groups[1].Value, 16)).ToString());
+            return WebUtility.HtmlDecode(WebUtility.HtmlDecode(text.Replace("\\/", "/"))).Replace('\\', '/');
         }
 
         private static string NormalizeUploadPath(string value, string orgName)

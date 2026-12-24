@@ -116,7 +116,7 @@ public sealed class StoreSetProposalTool(CokerDbContext db, AssistantEngine engi
             return new("no-change", "商店設定目前的值已經和要求相同，不需要修改。");
 
         var proposal = await proposals.Create(context, Action, "StoreSet", "商店設定（" + string.Join("、", changes.Select(c => c.Label)) + "）", changes, token);
-        return new("proposed", "已產生商店設定修改提案，尚未寫入。請使用者在下方確認卡核對後按確認。",
+        return new("proposed", "已產生商店設定修改提案，尚未寫入。" + CokerAssistantToolbox.ProposalReply,
             new { proposalId = proposal.Id, items = changes.Select(c => new { c.Key, c.Label, c.Before, c.After, c.Note, c.Reason }) },
             [new AssistantUiAction("StoreSet", "核對並確認商店設定修改", "proposal", proposal.Id, proposal.Revision)]);
     }

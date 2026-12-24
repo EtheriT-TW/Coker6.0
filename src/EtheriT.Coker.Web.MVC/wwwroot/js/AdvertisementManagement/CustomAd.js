@@ -329,14 +329,14 @@
                 .off("click.customAd")
                 .on("click.customAd", function (event) {
                     event.preventDefault();
-                    self.$imageInput.trigger("click");
+                    self.chooseFileSource(this, "image", self.$imageInput);
                 });
 
             this.$advertiseForm.find(".btn_input_video")
                 .off("click.customAd")
                 .on("click.customAd", function (event) {
                     event.preventDefault();
-                    self.$videoInput.trigger("click");
+                    self.chooseFileSource(this, "video", self.$videoInput);
                 });
 
             this.$imageInput
@@ -642,6 +642,36 @@
             }
         },
 
+        chooseFileSource: function (button, type, $input) {
+            const self = this;
+            const version = this.route.version;
+            co.MediaLibrary.choose({
+                anchor: button,
+                kind: type,
+                onUpload: function () { $input.trigger("click"); },
+                onPick: function (items) {
+                    if (self.route.version !== version) return;
+                    $input.val("");
+                    self.showSelectedFile({
+                        id: 0,
+                        File: co.MediaLibrary.toFile(items[0]),
+                        name: items[0].name,
+                        link: items[0].path
+                    }, type, items[0].contentType);
+                }
+            });
+        },
+
+        showSelectedFile: function (selectedFile, type, contentType) {
+            this.selectedFile = selectedFile;
+            if (type === "image") {
+                this.$imagePreview.attr({ src: selectedFile.link, alt: selectedFile.name }).removeClass("d-none");
+                this.$advertiseForm.find(".btn_input_pic > span").addClass("d-none");
+            } else {
+                this.$videoPreview.attr({ type: contentType, src: selectedFile.link });
+            }
+        },
+
         readSelectedFile: function (file, type) {
             if (!file) return;
 
@@ -652,19 +682,12 @@
             reader.onload = function (event) {
                 if (self.route.version !== version) return;
 
-                self.selectedFile = {
+                self.showSelectedFile({
                     id: 0,
                     File: file,
                     name: file.name,
                     link: event.target.result
-                };
-
-                if (type === "image") {
-                    self.$imagePreview.attr({ src: event.target.result, alt: file.name }).removeClass("d-none");
-                    self.$advertiseForm.find(".btn_input_pic > span").addClass("d-none");
-                } else {
-                    self.$videoPreview.attr({ type: file.type, src: event.target.result });
-                }
+                }, type, file.type);
             };
 
             reader.readAsDataURL(file);

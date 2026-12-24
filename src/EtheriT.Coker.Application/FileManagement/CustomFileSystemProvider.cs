@@ -423,58 +423,63 @@ namespace EtheriT.Coker.Application.FileManagement
         /// <param name="options"></param>
         public override void MoveItem(FileSystemMoveItemOptions options)
         {
-            string sourcePath = options.Item.Path;
-            string destDirectoryPath = options.DestinationDirectory.Path;
+            var source = FilePathChange.Normalize(options.Item.Path);
+            var destination = FilePathChange.Normalize(options.DestinationDirectory.Path ?? string.Empty);
+            var name = Path.GetFileName(source);
+            ChangePath(source, destination.Length == 0 ? name : $"{destination}/{name}", () => base.MoveItem(options));
+        }
 
-            string fullSourcePath = Path.Combine(RootDirectoryPath, PreparePath(sourcePath));
-            string sourceFileName = Path.GetFileName(sourcePath);
-            string destFullPath = Path.Combine(RootDirectoryPath, PreparePath(destDirectoryPath), sourceFileName);
+        /// <summary>
+        /// 完成的路徑變更，供呼叫端更新快取與操作紀錄。
+        /// </summary>
+        public (string OldPath, string NewPath, int UpdatedCount)? PathChange { get; private set; }
 
-            // 檢查目標檔案是否已存在
-            if (File.Exists(destFullPath))
+        /// <summary>
+        /// 搬移或改名，並把檔案紀錄與站內使用中的路徑一起換成新位置。路徑都相對於上傳根目錄。
+        /// </summary>
+        private void ChangePath(string source, string target, Action change)
+        {
+            var fullSource = Path.Combine(RootDirectoryPath, PreparePath(source));
+            var fullTarget = Path.Combine(RootDirectoryPath, PreparePath(target));
+            var isDirectory = System.IO.Directory.Exists(fullSource);
+            // 檔名可以用底線開頭，只有底線開頭的資料夾保留給系統。
+            if (new[] { source, target }.Any(path => HasReservedPathSegment(isDirectory ? path : Path.GetDirectoryName(path) ?? string.Empty)))
+                throw new FileSystemException(FileSystemErrorCode.NoAccess, "名稱以底線開頭的是系統資料夾，不能搬移或改名。");
+            if (isDirectory && (target + "/").StartsWith(source + "/", StringComparison.OrdinalIgnoreCase))
+                throw new FileSystemException(FileSystemErrorCode.NoAccess, "不能把資料夾搬移到自己裡面。");
+            if (File.Exists(fullTarget) || System.IO.Directory.Exists(fullTarget))
+                throw new FileSystemException(FileSystemErrorCode.FileExists, $"「{Path.GetFileName(target)}」已存在");
+
+            var websiteId = GetWebsiteId();
+            if (websiteId <= 0)
+                throw new FileSystemException(FileSystemErrorCode.Unspecified, "找不到網站資料，檔案沒有變更。");
+
+            void Undo()
             {
-                throw new FileSystemException(FileSystemErrorCode.FileExists, $"目標位置的檔案 {sourceFileName} 已存在");
+                if (isDirectory)
+                    System.IO.Directory.Move(fullTarget, fullSource);
+                else
+                    File.Move(fullTarget, fullSource);
             }
 
-            // 先執行實際的檔案搬移
-            base.MoveItem(options);
-
-            // 現在處理資料庫更新
-            string fileName = Path.GetFileNameWithoutExtension(sourcePath);
-            if (Guid.TryParse(fileName, out Guid guidKey))
-            {                // 取得檔案新的資訊
-                FileInfo fileInfo = new FileInfo(destFullPath);
-                long fileSize = fileInfo.Length;
-                string relativeDestPath = Path.GetRelativePath(RootDirectoryPath, destFullPath).Replace("\\", "/");
-                string downloadFileName = Path.Combine(_downloadFilePath, relativeDestPath).Replace("\\", "/");
-
-                // 更新 FileUploads 表
-                var fileUpload = _dbContext.FileUploads.FirstOrDefault(f => f.FileGuid == guidKey);
-                if (fileUpload != null)
-                {
-                    fileUpload.DownloadFileName = downloadFileName;
-                    fileUpload.Size = fileSize;
-                    fileUpload.LastModifierUserId = _userId;
-                    fileUpload.LastModificationTime = DateTime.Now;
-
-                    // 更新 FileBinds 表中的 MediaLink
-                    var fileBinds = _dbContext.FileBinds.Where(f => f.FK_FileUploadId == fileUpload.Id).ToList();
-                    foreach (var fileBind in fileBinds)
-                    {
-                        // 假設 MediaLink 包含檔案路徑，需要更新
-                        string mediaLink = fileBind.MediaLink;
-                        // 取代舊路徑為新路徑
-                        if (!string.IsNullOrEmpty(mediaLink))
-                        {
-                            string oldFileName = Path.GetFileName(sourcePath);
-                            string newFileName = Path.GetFileName(destFullPath);
-                            string newMediaLink = mediaLink.Replace(oldFileName, newFileName);
-                            fileBind.MediaLink = newMediaLink;
-                        }
-                    }
-
-                    _dbContext.SaveChanges();
-                }
+            try
+            {
+                var updated = new FilePathChange(_dbContext, websiteId, _orgName, new[] { new FilePathRule(source, target, isDirectory) })
+                    .ApplyAsync(_userId, change, Undo).GetAwaiter().GetResult();
+                PathChange = (source, target, updated);
+            }
+            catch (FileSystemException)
+            {
+                throw;
+            }
+            catch (InvalidOperationException ex)
+            {
+                throw new FileSystemException(FileSystemErrorCode.Unspecified, ex.Message);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error changing file path: {ex}");
+                throw new FileSystemException(FileSystemErrorCode.Unspecified, "變更沒有完成，請重新整理確認後再試。");
             }
         }
 
@@ -626,100 +631,29 @@ namespace EtheriT.Coker.Application.FileManagement
         /// <exception cref="FileSystemException"></exception>
         public override void RenameItem(FileSystemRenameItemOptions options)
         {
-            string oldPath = options.Item.Path;
-            string newName = options.ItemNewName;
-            string directoryPath = Path.GetDirectoryName(oldPath) ?? string.Empty;
-            string newPath = Path.Combine(directoryPath, newName);
+            if (RenameError(options.ItemNewName) is { } error)
+                throw new FileSystemException(FileSystemErrorCode.WrongFileExtension, error);
 
-            // 檢查副檔名是否為允許更改檔名的類型
-            string extension = Path.GetExtension(newName).ToLower();
-            List<string> allowedExtensions = new List<string>
-            {
-                ".pdf",
-                ".dwg"
-            };
-            if (!allowedExtensions.Contains(extension.ToLower()))
-            {
-                throw new FileSystemException(FileSystemErrorCode.WrongFileExtension, $"僅支援更名的副檔名為 {string.Join(", ", allowedExtensions)} 檔案");
-            }
+            var source = FilePathChange.Normalize(options.Item.Path);
+            var directory = FilePathChange.Normalize(Path.GetDirectoryName(source) ?? string.Empty);
+            var target = directory.Length == 0 ? options.ItemNewName : $"{directory}/{options.ItemNewName}";
+            ChangePath(source, target, () => File.Move(
+                Path.Combine(RootDirectoryPath, PreparePath(source)),
+                Path.Combine(RootDirectoryPath, PreparePath(target))));
+        }
 
-            // 準備檔案路徑
-            string fullOldPath = Path.Combine(RootDirectoryPath, PreparePath(oldPath));
-            string fullNewPath = Path.Combine(RootDirectoryPath, PreparePath(newPath));
-
-            // 檢查新檔案名稱是否已存在
-            if (File.Exists(fullNewPath))
-            {
-                throw new FileSystemException(FileSystemErrorCode.FileExists, $"{newName}已存在");
-            }
-
-            // 執行實際的檔案重新命名
-            try
-            {
-                // 取得來源檔案名稱（不含路徑）
-                string sourceFileName = Path.GetFileName(oldPath);
-
-                // 實際重新命名檔案
-                File.Move(fullOldPath, fullNewPath);
-
-                // 更新資料庫記錄
-                // 嘗試從檔名解析 Guid
-                string fileName = Path.GetFileNameWithoutExtension(oldPath);
-                bool isGuidFile = Guid.TryParse(fileName, out Guid guidKey);
-
-                // 取得網站 ID
-                long websiteId = GetWebsiteId();
-                if (websiteId <= 0)
-                {
-                    return; // 如果無法獲取網站 ID，則僅重新命名檔案，不更新資料庫
-                }                // 查找相關的 FileUpload 記錄
-                FileUpload? fileUpload = null;
-
-                // 如果檔名是 Guid，則用 FileGuid 查找
-                if (isGuidFile)
-                {
-                    fileUpload = _dbContext.FileUploads.FirstOrDefault(f => f.FileGuid == guidKey);
-                }
-
-                // 如果未找到，則嘗試通過 DownloadFileName 查找
-                if (fileUpload == null)
-                {
-                    string relativeOldPath = oldPath.Replace("\\", "/");
-                    string downloadPath = Path.Combine(_downloadFilePath, relativeOldPath).Replace("\\", "/");
-
-                    fileUpload = _dbContext.FileUploads
-                        .FirstOrDefault(f => f.FK_WebsiteId == websiteId &&
-                                          f.DownloadFileName != null &&
-                                          f.DownloadFileName.EndsWith(sourceFileName));
-                }
-
-                // 如果找到資料庫記錄，更新它
-                if (fileUpload != null)
-                {
-                    // 取得新的相對路徑和下載路徑
-                    string relativeNewPath = newPath.Replace("\\", "/");
-                    string newDownloadPath = Path.Combine(_downloadFilePath, relativeNewPath).Replace("\\", "/");
-
-                    // 更新記錄
-                    fileUpload.DownloadFileName = newDownloadPath;
-                    fileUpload.LastModifierUserId = _userId;
-                    fileUpload.LastModificationTime = DateTime.Now;
-
-                    // 儲存變更
-                    _dbContext.SaveChanges();
-                }
-            }
-            catch (IOException ex)
-            {
-                // 處理 IO 異常
-                throw new FileSystemException(FileSystemErrorCode.Unspecified, ex.Message);
-            }
-            catch (Exception ex)
-            {
-                // 處理其他異常
-                System.Diagnostics.Debug.WriteLine($"Error renaming file: {ex.Message}");
-                throw new FileSystemException(FileSystemErrorCode.Unspecified, $"重新命名檔案時發生錯誤{ex.Message}");
-            }
+        /// <summary>
+        /// 新檔名不能使用時傳回原因。
+        /// </summary>
+        internal static string? RenameError(string newName)
+        {
+            if (string.IsNullOrWhiteSpace(newName) || newName.IndexOfAny(new[] { '/', '\\' }) >= 0)
+                return "檔名不可空白，也不可包含斜線。";
+            // 允許更改檔名的類型
+            var allowedExtensions = new[] { ".pdf", ".dwg" };
+            return allowedExtensions.Contains(Path.GetExtension(newName).ToLowerInvariant())
+                ? null
+                : $"僅支援更名的副檔名為 {string.Join(", ", allowedExtensions)} 檔案";
         }
 
         /// <summary>

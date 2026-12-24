@@ -36,6 +36,7 @@
         "wwwroot/js/CokerCore/Freight.js",
         "wwwroot/js/CokerCore/HashPage.js",
         "wwwroot/js/CokerCore/HtmlContent.js",
+        "wwwroot/js/CokerCore/MediaLibrary.js",
         "wwwroot/js/CokerCore/FileListManager.js",
         "wwwroot/js/CokerCore/Member.js",
         "wwwroot/js/CokerCore/Marketing.js",
@@ -144,7 +145,8 @@
       "input": [
         "wwwroot/css/CokerCore/hashPage.css",
         "wwwroot/css/CokerCore/editor.css",
-        "wwwroot/css/CokerCore/FileListManager.css"
+        "wwwroot/css/CokerCore/FileListManager.css",
+        "wwwroot/css/CokerCore/MediaLibrary.css"
       ]
     },
     {

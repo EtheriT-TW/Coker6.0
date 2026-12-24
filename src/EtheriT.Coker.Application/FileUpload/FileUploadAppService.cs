@@ -602,6 +602,8 @@ namespace EtheriT.Coker.Application
                 x.Id == fileId && x.FK_WebsiteId == websiteId && !x.IsDeleted);
             if (file == null) return;
             if (await db.FileBinds.AnyAsync(x => x.FK_FileUploadId == fileId && !x.IsDeleted)) return;
+            // 沒有綁定但已放進頁面或文章內容的圖片也要保留。
+            if (await db.FileReferences.AnyAsync(x => x.FK_FileUploadId == fileId && !x.IsDeleted)) return;
             await RecycleUnboundFileAsync(file, websiteId);
         }
 
@@ -1234,8 +1236,6 @@ namespace EtheriT.Coker.Application
         }
         public async Task<UploadFileOutputDto> uploadMediaFiles(IList<IFormFile> files, int type, long sid, int serno, string page, bool convert)
         {
-            long usetId = await loginUserData.GetUserId();
-            ResponseMessageDto DeleResponse;
             UploadFileOutputDto response = new UploadFileOutputDto
             {
                 Files = new List<FileItemDto>(),
@@ -1247,21 +1247,7 @@ namespace EtheriT.Coker.Application
                 if (IsWebsiteOwnedFileType(type) && sid != currentWebsiteId)
                     throw new UnauthorizedAccessException("不可修改其他網站的檔案");
 
-                if (type == (int)FileBindTypeEnum.自訂廣告)
-                {
-                    var db_fb = await db.FileBinds.Where(e => e.Sid == sid && e.type == (int)FileBindTypeEnum.自訂廣告 && !e.IsDeleted).FirstOrDefaultAsync();
-                    if (db_fb != null)
-                    {
-                        var db_fu = await db.FileUploads.Where(e => e.Id == db_fb.FK_FileUploadId).FirstOrDefaultAsync();
-                        if (db_fu != null)
-                        {
-                            DeleResponse = await this.deleteFile(db_fu.GuidKey);
-                            if (!DeleResponse.Success)
-                                throw new InvalidOperationException(
-                                    DeleResponse.Error ?? "舊檔案移至資源回收桶失敗");
-                        }
-                    }
-                }
+                if (type == (int)FileBindTypeEnum.自訂廣告) await RemoveCustomAdFileAsync(sid);
                 using var productVariants = files.Count == 1 &&
                     (type == (int)FileBindTypeEnum.產品 || type == (int)FileBindTypeEnum.產品規格圖 ||
                         files[0].ContentType is ("image/gif" or "image/webp" or "image/avif")) &&
@@ -1275,34 +1261,7 @@ namespace EtheriT.Coker.Application
                 }
                 response.Success = true;
 
-                var websiteid = currentWebsiteId;
-                switch (type)
-                {
-                    case (int)FileBindTypeEnum.網站圖示:
-                        var icon_db_website = await db.Websites
-                            .Where(e => e.Id == sid && e.Id == websiteid)
-                            .FirstOrDefaultAsync();
-                        if (icon_db_website != null) icon_db_website.Icon = response.Files[0].Path;
-                        break;
-                    case (int)FileBindTypeEnum.網站Logo:
-                        var logo_db_website = await db.Websites
-                            .Where(e => e.Id == sid && e.Id == websiteid)
-                            .FirstOrDefaultAsync();
-                        if (logo_db_website != null) logo_db_website.Logo = response.Files[0].Path;
-                        break;
-                    case (int)FileBindTypeEnum.選單圖:
-                        var db_bind = await db.WebMenus.Where(e => e.Id == sid && !e.IsDeleted && e.FK_WebsiteId == websiteid).FirstOrDefaultAsync();
-                        if (db_bind != null) db_bind.ImgId = response.Files[0].Id;
-                        break;
-                    case (int)FileBindTypeEnum.選單覆蓋:
-                        var db_bind_over = await db.WebMenus.Where(e => e.Id == sid && !e.IsDeleted && e.FK_WebsiteId == websiteid).FirstOrDefaultAsync();
-                        if (db_bind_over != null) db_bind_over.OverImgId = response.Files[0].Id;
-                        break;
-                    case (int)FileBindTypeEnum.選單Icon:
-                        var db_bind_icon = await db.WebMenus.Where(e => e.Id == sid && !e.IsDeleted && e.FK_WebsiteId == websiteid).FirstOrDefaultAsync();
-                        if (db_bind_icon != null) db_bind_icon.icon = $"IconId:{response.Files[0].Id}";
-                        break;
-                }
+                await ApplyBoundFileSlotAsync(type, sid, currentWebsiteId, response.Files[0]);
                 db.SaveChanges();
                 return response;
             }
@@ -1310,6 +1269,61 @@ namespace EtheriT.Coker.Application
             {
                 response.ErrorFiles.Add(ex.Message);
                 return response;
+            }
+        }
+
+        // 只解除這則廣告的關聯，同一檔案若還有其他使用處要保留。
+        private async Task RemoveCustomAdFileAsync(long sid)
+        {
+            const int type = (int)FileBindTypeEnum.自訂廣告;
+            var db_fb = await db.FileBinds.Where(e => e.Sid == sid && e.type == (int)FileBindTypeEnum.自訂廣告 && !e.IsDeleted).FirstOrDefaultAsync();
+            if (db_fb != null)
+            {
+                var db_fu = await db.FileUploads.Where(e => e.Id == db_fb.FK_FileUploadId).FirstOrDefaultAsync();
+                if (db_fu != null)
+                {
+                    var DeleResponse = await deleteFileById(new FileDeleteDto
+                    {
+                        Sid = sid,
+                        Type = type,
+                        Fid = new List<long> { db_fu.Id }
+                    });
+                    if (!DeleResponse.Success)
+                        throw new InvalidOperationException(
+                            DeleResponse.Error ?? "舊檔案移至資源回收桶失敗");
+                }
+            }
+        }
+
+        // 部分欄位除了檔案關聯，還要把檔案寫回網站或選單資料。
+        private async Task ApplyBoundFileSlotAsync(int type, long sid, long websiteId, FileItemDto item)
+        {
+            switch (type)
+            {
+                case (int)FileBindTypeEnum.網站圖示:
+                    var icon_db_website = await db.Websites
+                        .Where(e => e.Id == sid && e.Id == websiteId)
+                        .FirstOrDefaultAsync();
+                    if (icon_db_website != null) icon_db_website.Icon = item.Path;
+                    break;
+                case (int)FileBindTypeEnum.網站Logo:
+                    var logo_db_website = await db.Websites
+                        .Where(e => e.Id == sid && e.Id == websiteId)
+                        .FirstOrDefaultAsync();
+                    if (logo_db_website != null) logo_db_website.Logo = item.Path;
+                    break;
+                case (int)FileBindTypeEnum.選單圖:
+                    var db_bind = await db.WebMenus.Where(e => e.Id == sid && !e.IsDeleted && e.FK_WebsiteId == websiteId).FirstOrDefaultAsync();
+                    if (db_bind != null) db_bind.ImgId = item.Id;
+                    break;
+                case (int)FileBindTypeEnum.選單覆蓋:
+                    var db_bind_over = await db.WebMenus.Where(e => e.Id == sid && !e.IsDeleted && e.FK_WebsiteId == websiteId).FirstOrDefaultAsync();
+                    if (db_bind_over != null) db_bind_over.OverImgId = item.Id;
+                    break;
+                case (int)FileBindTypeEnum.選單Icon:
+                    var db_bind_icon = await db.WebMenus.Where(e => e.Id == sid && !e.IsDeleted && e.FK_WebsiteId == websiteId).FirstOrDefaultAsync();
+                    if (db_bind_icon != null) db_bind_icon.icon = $"IconId:{item.Id}";
+                    break;
             }
         }
 
@@ -1539,13 +1553,8 @@ namespace EtheriT.Coker.Application
                     }
                 });
 
-                foreach (var removed in removedFiles)
-                {
-                    var deleteResponse = await deleteFile(removed.GuidKey);
-                    if (!deleteResponse.Success)
-                        throw new InvalidOperationException(
-                            deleteResponse.Error ?? "360 圖片移至資源回收桶失敗");
-                }
+                if (removedFiles.Count > 0)
+                    await RecycleUnreferencedFilesAsync(removedFiles.Select(item => item.Id).ToList(), websiteId);
             }
             catch (Exception ex)
             {
@@ -2007,59 +2016,24 @@ namespace EtheriT.Coker.Application
 
             var uploadIds = binds.Select(x => x.UploadId).Distinct().ToList();
 
-            // 不同文章的封面可共用同一份匯入圖片，每篇文章都要有自己的 Sid。
-            if (dto.Type == (int)FileBindTypeEnum.文章管理)
-            {
-                var images = (await _getLinksByUploadIdsAsync(uploadIds, dto.Size)).ToDictionary(image => image.Id);
-                var articleOrder = dto.Sid.Select((id, index) => (id, index)).ToDictionary(item => item.id, item => item.index);
-                return binds.Where(bind => images.ContainsKey(bind.UploadId))
-                    .OrderBy(bind => articleOrder[bind.Sid]).ThenBy(bind => bind.SerNo).ThenBy(bind => bind.UploadId)
-                    .DistinctBy(bind => (bind.Sid, bind.UploadId))
-                    .Select(bind =>
+            // 同一個檔案可以給多筆資料共用，每筆資料都要拿到自己的 Sid。
+            var images = (await _getLinksByUploadIdsAsync(uploadIds, dto.Size)).ToDictionary(image => image.Id);
+            var sidOrder = dto.Sid.Distinct().Select((sid, index) => (sid, index)).ToDictionary(item => item.sid, item => item.index);
+            return binds.Where(bind => images.ContainsKey(bind.UploadId))
+                .OrderBy(bind => sidOrder[bind.Sid]).ThenBy(bind => bind.SerNo).ThenBy(bind => bind.UploadId)
+                .DistinctBy(bind => (bind.Sid, bind.UploadId))
+                .Select(bind =>
+                {
+                    var image = images[bind.UploadId];
+                    return new FileGetImgDto
                     {
-                        var image = images[bind.UploadId];
-                        return new FileGetImgDto
-                        {
-                            Id = image.Id,
-                            Sid = bind.Sid,
-                            Name = string.IsNullOrWhiteSpace(bind.Name) ? image.Name : bind.Name,
-                            Link = image.Link,
-                            Size = image.Size
-                        };
-                    }).ToList();
-            }
-
-            // 同一 UploadId 可能對應多筆 bind，沿用 SerNo 最小者
-            var uploadIdMeta = binds
-                .GroupBy(x => x.UploadId)
-                .ToDictionary(
-                    g => g.Key,
-                    g =>
-                    {
-                        var first = g.OrderBy(x => x.SerNo).First();
-                        return (Sid: first.Sid, BindName: first.Name);
-                    });
-
-            var imgDtos = await _getLinksByUploadIdsAsync(uploadIds, dto.Size, uploadIdMeta);
-
-            var serNoMap = binds
-                .GroupBy(b => b.UploadId)
-                .ToDictionary(
-                    g => g.Key,
-                    g => g.Min(x => x.SerNo)
-                );
-
-            var sidOrder = dto.Sid
-                .Select((sid, index) => new { sid, index })
-                .ToDictionary(x => x.sid, x => x.index);
-
-            imgDtos = imgDtos
-                .OrderBy(d => sidOrder.TryGetValue(d.Sid, out var idx) ? idx : int.MaxValue)
-                .ThenBy(d => serNoMap.TryGetValue(d.Id, out var serno) ? serno : int.MaxValue)
-                .ThenBy(d => d.Id)
-                .ToList();
-
-            return imgDtos;
+                        Id = image.Id,
+                        Sid = bind.Sid,
+                        Name = string.IsNullOrWhiteSpace(bind.Name) ? image.Name : bind.Name,
+                        Link = image.Link,
+                        Size = image.Size
+                    };
+                }).ToList();
         }
         public async Task<List<string>> getImgFilesById(List<long> ids, int size)
         {
@@ -2077,8 +2051,7 @@ namespace EtheriT.Coker.Application
                 .ToDictionary(group => group.Key, group => group.First().Link);
         }
         private async Task<List<FileGetImgDto>> _getLinksByUploadIdsAsync(
-            List<long> uploadIds, int size,
-            Dictionary<long, (long Sid, string? BindName)>? uploadIdMeta = null)
+            List<long> uploadIds, int size)
         {
             var result = new List<FileGetImgDto>();
             if (uploadIds == null || uploadIds.Count == 0) return result;
@@ -2190,23 +2163,11 @@ namespace EtheriT.Coker.Application
                     }
                 }
 
-                // 這裡優先使用 FileBinds.Name
-                long sid = 0;
-                string name = FileNameOnly(originalName); // 預設退回「只保留檔名」
-
-                if (uploadIdMeta != null && uploadIdMeta.TryGetValue(up.Id, out var meta))
-                {
-                    sid = meta.Sid;
-                    if (!string.IsNullOrWhiteSpace(meta.BindName))
-                        name = meta.BindName!;
-                }
-
                 result.Add(new FileGetImgDto
                 {
                     Id = up.Id,
-                    Name = name,     // ← 以 FileBinds.Name 為主；空時退回檔名
+                    Name = FileNameOnly(originalName),
                     Link = link,
-                    Sid = sid,
                     Size = up.Size
                 });
             }
@@ -2634,7 +2595,7 @@ namespace EtheriT.Coker.Application
                 var checkStatus = new List<int> { (int)FileBindTypeEnum.產品, (int)FileBindTypeEnum.產品規格圖, (int)FileBindTypeEnum.產品檔案, (int)FileBindTypeEnum.文章檔案 };
                 var userid = await loginUserData.GetUserId();
                 var db_fb = await db.FileBinds.Where(e => !e.IsDeleted && e.Sid == dto.sid && e.FK_FileUploadId == dto.id)
-                    .Where(e => checkStatus.Contains(e.type))
+                    .Where(e => checkStatus.Contains(e.type) && (dto.Type == null || e.type == dto.Type))
                     .FirstOrDefaultAsync();
                 if (db_fb != null)
                 {
@@ -2725,35 +2686,10 @@ namespace EtheriT.Coker.Application
                 if (file == null)
                     throw new Exception("檔案不存在");
 
-                var bindings = await db.FileBinds
-                    .Where(item => item.FK_FileUploadId == file.Id && !item.IsDeleted)
-                    .Select(item => new { item.Sid, item.type })
-                    .Distinct()
-                    .ToListAsync();
-                if (bindings.Count == 0)
-                {
-                    await RecycleUnboundFileAsync(file, websiteId);
-                }
-                else
-                {
-                    foreach (var binding in bindings)
-                    {
-                        var result = await RecycleBoundFilesAsync(new FileDeleteDto
-                        {
-                            Sid = binding.Sid,
-                            Type = binding.type,
-                            Fid = new List<long> { file.Id }
-                        });
-                        if (!result.Success)
-                            throw new InvalidOperationException(result.Error ?? "檔案移至資源回收桶失敗");
-                        if (IsMenuFileType(binding.type))
-                        {
-                            await websiteCacheStateAppService.TouchByWebsiteIdAsync(
-                                websiteId,
-                                WebsiteCacheKeys.Menu);
-                        }
-                    }
-                }
+                // 呼叫端只知道檔案、不知道是哪個使用處要移除，所以仍有引用時一律保留。
+                // 要移除特定使用處請用 deleteFileById。
+                if (!await RecycleUnreferencedFilesAsync(new List<long> { file.Id }, websiteId))
+                    throw new InvalidOperationException("檔案仍有使用紀錄，已保留檔案。");
                 response.Success = true;
             }
             catch (Exception ex)
@@ -2896,16 +2832,44 @@ namespace EtheriT.Coker.Application
             return response;
         }
 
+        // 沒有任何引用的檔案（連同同一組的縮圖、壓縮檔）移到資源回收桶；同一組還有引用就整組保留。
+        // 回傳是否全部移入。只掃描一次引用，呼叫前要先儲存最新內容。
+        private async Task<bool> RecycleUnreferencedFilesAsync(IReadOnlyCollection<long> fileIds, long websiteId)
+        {
+            if (fileReferenceScanner == null)
+                throw new InvalidOperationException("目前執行環境未啟用檔案引用掃描與回收權限");
+
+            var referencedIds = await fileReferenceScanner.GetReferencedFileIdsAsync(websiteId);
+            var familyGraph = await GetRecycleFamilyGraphAsync(websiteId);
+            var recycleIds = new HashSet<long>();
+            var allRecycled = true;
+            foreach (var fileId in fileIds)
+            {
+                var familyIds = ExpandRecycleFamily(fileId, familyGraph);
+                if (familyIds.Any(referencedIds.Contains))
+                    allRecycled = false;
+                else
+                    recycleIds.UnionWith(familyIds);
+            }
+            if (recycleIds.Count > 0)
+                await RecycleFilesAsync(recycleIds, websiteId);
+            return allRecycled;
+        }
+
         private async Task RecycleUnboundFileAsync(FileUpload file, long websiteId)
+        {
+            var familyGraph = await GetRecycleFamilyGraphAsync(websiteId);
+            await RecycleFilesAsync(ExpandRecycleFamily(file.Id, familyGraph), websiteId);
+        }
+
+        private async Task RecycleFilesAsync(HashSet<long> fileIds, long websiteId)
         {
             var orgName = await loginUserData.GetWebsiteOrgName();
             var userId = await loginUserData.GetUserId();
             var now = DateTime.Now;
-            var familyGraph = await GetRecycleFamilyGraphAsync(websiteId);
-            var familyIds = ExpandRecycleFamily(file.Id, familyGraph);
             var files = await db.FileUploads
                 .Where(item => item.FK_WebsiteId == websiteId
-                    && familyIds.Contains(item.Id))
+                    && fileIds.Contains(item.Id))
                 .ToListAsync();
             var movedFiles = FileRecycleStorage.MoveToRecycleBin(
                 uploadPathResolver,
@@ -3495,7 +3459,11 @@ namespace EtheriT.Coker.Application
             }
             else if (id != 0)
             {
-                outputs.Add(await SaveFile(null, "", directory, false, true, id, isEncryption));
+                var encrypted = await SaveFile(null, "", directory, false, true, id, isEncryption);
+                outputs.Add(encrypted);
+                // 只解除這筆資料對原檔的關聯；原檔沒有其他使用處時才會移到資源回收桶。
+                if (encrypted.Id > 0)
+                    await deleteFileById(new FileDeleteDto { Sid = sid, Type = asotype, Fid = new List<long> { id } });
             }
             outputs.ForEach(e =>
             {
@@ -3671,8 +3639,6 @@ namespace EtheriT.Coker.Application
 
                             db.FileUploads.Add(new_fileUpload);
                             await loginUserData.SaveChanges(new_fileUpload);
-
-                            await deleteFile(fileUpload.GuidKey);
 
                             return new FileItemDto
                             {

@@ -47,6 +47,10 @@ public sealed class CokerAssistantToolbox(IEnumerable<ICokerAssistantTool> tools
 
     public const int MaxActions = 12;
 
+    /// <summary>提案工具回傳給模型的回覆寫法：測試者反映說明流程的長文字看不懂，只要簡述修改並請使用者按確定。</summary>
+    public const string ProposalReply = "回覆只要一兩句：簡單說要改什麼，再請使用者確認下方的修改，按「確定修改」才會生效。" +
+        "不要解釋確認卡、勾選、尚未寫入或儲存的流程。";
+
     /// <summary>AI 執行紀錄用的工具軌跡，例如 runtime:tags.list>tags.proposeBrand。</summary>
     public static string Trace(IReadOnlyList<AssistantStep> steps)
     {

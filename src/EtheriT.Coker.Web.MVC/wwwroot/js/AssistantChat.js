@@ -587,10 +587,13 @@
         title.textContent = proposal.title + "（" + proposal.stateText + "）";
         card.appendChild(title);
         var pending = proposal.state === "pending" && new Date(proposal.expiresAtUtc) > new Date();
+        // 只有一筆時不用勾選，直接按「確定修改」；多筆才顯示勾選框讓使用者排除不要的項目。
+        var single = (proposal.items || []).length <= 1;
         var list = document.createElement("div"); list.className = "assistant-proposal-items";
         (proposal.items || []).forEach(function (item) {
             var row = document.createElement("label"); row.className = "assistant-proposal-item";
             var box = document.createElement("input"); box.type = "checkbox"; box.value = String(item.id); box.checked = pending; box.disabled = !pending;
+            if (single) box.hidden = true;
             var text = document.createElement("span");
             var name = document.createElement("strong"); name.textContent = item.title;
             var change = document.createElement("div"); change.textContent = item.before + " → " + item.after;
@@ -602,9 +605,16 @@
         card.appendChild(list);
         if (!pending) return;
         var bar = document.createElement("div"); bar.className = "assistant-proposal-actions";
-        var confirm = document.createElement("button"); confirm.type = "button"; confirm.className = "btn btn-sm btn-success"; confirm.textContent = "確認套用勾選項目";
-        var reject = document.createElement("button"); reject.type = "button"; reject.className = "btn btn-sm btn-outline-secondary"; reject.textContent = "不套用";
+        var confirm = document.createElement("button"); confirm.type = "button"; confirm.className = "btn btn-sm btn-success";
+        var reject = document.createElement("button"); reject.type = "button"; reject.className = "btn btn-sm btn-outline-secondary"; reject.textContent = "不要修改";
         var note = document.createElement("small"); note.className = "assistant-proposal-note";
+        function label() {
+            var count = list.querySelectorAll("input:checked").length;
+            confirm.textContent = single ? "確定修改" : "確定修改（" + count + " 項）";
+            confirm.disabled = !single && count === 0;
+        }
+        label();
+        list.addEventListener("change", label);
         async function decide(apply) {
             var selected = Array.from(list.querySelectorAll("input:checked")).map(function (box) { return Number(box.value); });
             if (apply && !selected.length) { note.textContent = "請至少勾選一筆。"; return; }

@@ -228,7 +228,7 @@ namespace EtheriT.Coker.Application.Authorization
                     Size = 3,
                     Type = (int)FileBindTypeEnum.大頭貼
                 });
-                output.ProfileImage = profileImages.FirstOrDefault()?.Link ?? "/images/user.png";
+                output.ProfileImage = profileImages.FirstOrDefault()?.Link ?? "/favicon.ico";
                 output.Webs = await (
                     from website in db.Websites
                     join mapping in db.MappingUserAndWebsites on website.Id equals mapping.WebsiteId

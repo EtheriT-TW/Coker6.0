@@ -198,7 +198,7 @@
                             <div class="title mb-2">網站Logo</div>
                             @await Component.InvokeAsync(nameof(Modal), new { dispaly = "ImageUploadTemplateModal" })
                         </div>
-                        <div id="ShareImageUpload" class="d-flex image_upload flex-column align-items-center" data-issinge="true" data-needcompress="false">
+                        <div id="ShareImageUpload" class="d-flex image_upload flex-column align-items-center" data-library-formats="image/jpeg,image/png,image/gif,image/webp" data-issinge="true" data-needcompress="false">
                             <div class="title mb-2">網站分享預設圖</div>
                             @await Component.InvokeAsync(nameof(Modal), new { dispaly = "ImageUploadTemplateModal" })
                         </div>

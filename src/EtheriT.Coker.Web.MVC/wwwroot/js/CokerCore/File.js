@@ -1,6 +1,9 @@
 ﻿Coker.extend({
     File: {
         Upload: function (formData, callbacks) {
+            // 從媒體庫選的檔案不重新上傳，直接綁定既有檔案；回傳格式相同。
+            const libraryFileId = co.MediaLibrary?.findReference(formData);
+            if (libraryFileId) return co.MediaLibrary.bind(libraryFileId, formData);
             if (callbacks && typeof formData?.append === 'function') {
                 // 讓後端回報動畫影格處理進度（GET /api/FileUpload/uploadProgress?id=...）。
                 const progressId = (window.crypto?.randomUUID?.() ||

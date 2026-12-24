@@ -83,25 +83,8 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
                     return await fileUploadAppService.uploadMediaFiles(files, type, (long)sid, serno, "Product", convert);
                 case FileBindTypeEnum.產品規格圖:
                     {
-                        var productPageLayout = await storeSetAppService.getValues(new StoreSetGetValueInput { key = "ProductPageLayout" });
-                        var isLayout2 = productPageLayout.Success
-                            && productPageLayout.detailItem?.value != null
-                            && productPageLayout.detailItem.value.Contains("Layout_2");
-
-                        if (!isLayout2)
-                        {
-                            // 一次呼叫的多個 files 是「同一張圖的原圖／壓縮／縮圖」，只會建立一筆 FileBind，
-                            // 所以這裡比的是既有張數，不是 files.Count。
-                            var existing = await fileUploadAppService.CountBindFilesAsync((long)sid, type);
-                            if (existing >= SpecMediaLimitForLayout1)
-                            {
-                                return new ResponseMessageDto
-                                {
-                                    Success = false,
-                                    Error = $"目前商品頁版型的規格圖片最多 {SpecMediaLimitForLayout1} 張"
-                                };
-                            }
-                        }
+                        var limitError = await CheckSpecMediaLimitAsync((long)sid);
+                        if (limitError != null) return limitError;
 
                         return await fileUploadAppService.uploadMediaFiles(files, type, (long)sid, serno, "Product", convert);
                     }
@@ -137,6 +120,44 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
                 default:
                     return await fileUploadAppService.uploadHtmlContentFiles(files);
             }
+        }
+        // 目前商品頁版型不是 Layout_2 時限制規格圖片張數；未超過時回傳 null。
+        private async Task<ResponseMessageDto?> CheckSpecMediaLimitAsync(long sid)
+        {
+            var productPageLayout = await storeSetAppService.getValues(new StoreSetGetValueInput { key = "ProductPageLayout" });
+            var isLayout2 = productPageLayout.Success
+                && productPageLayout.detailItem?.value != null
+                && productPageLayout.detailItem.value.Contains("Layout_2");
+            if (isLayout2) return null;
+
+            // 一次呼叫的多個 files 是「同一張圖的原圖／壓縮／縮圖」，只會建立一筆 FileBind，
+            // 所以這裡比的是既有張數，不是 files.Count。
+            var existing = await fileUploadAppService.CountBindFilesAsync(sid, (int)FileBindTypeEnum.產品規格圖);
+            return existing < SpecMediaLimitForLayout1
+                ? null
+                : new ResponseMessageDto
+                {
+                    Success = false,
+                    Error = $"目前商品頁版型的規格圖片最多 {SpecMediaLimitForLayout1} 張"
+                };
+        }
+        /// <summary>媒體庫：目前網站可重複使用的檔案清單。</summary>
+        [HttpGet]
+        public async Task<MediaLibraryPageDto> MediaLibrary([FromQuery] MediaLibraryQueryDto dto)
+        {
+            Response.Headers.CacheControl = "no-store";
+            return await fileUploadAppService.getMediaLibrary(dto);
+        }
+        /// <summary>使用媒體庫的既有檔案，回傳格式與 uploadFiles 相同。</summary>
+        [HttpPost]
+        public async Task<ResponseMessageDto> BindMediaLibraryFile(MediaLibraryBindDto dto)
+        {
+            if (dto.Type == (int)FileBindTypeEnum.產品規格圖)
+            {
+                var limitError = await CheckSpecMediaLimitAsync(dto.Sid);
+                if (limitError != null) return limitError;
+            }
+            return await fileUploadAppService.bindMediaLibraryFile(dto);
         }
         [HttpPost]
         public async Task<UploadFileOutputDto> EnsureGalleryImages(GalleryImagesEnsureDto dto)

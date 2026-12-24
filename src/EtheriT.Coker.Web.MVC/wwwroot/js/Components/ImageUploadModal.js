@@ -70,6 +70,56 @@ function ImageUploadModalDataInsert($select, id, link, name) {
     }
 }
 
+// 點擊圖片：選擇新增檔案或從媒體庫選擇。
+// 容器可設定 data-library="false"（只能上傳新檔案）與 data-library-formats（限制媒體庫的內容類型）。
+function ImageChooseSource($button, $root) {
+    var $img_input = $button.closest(".img_input");
+    var $input_pic = $img_input.children(".input_pic");
+    var library = typeof co === "undefined" ? null : co.MediaLibrary;
+    var canUseLibrary = library && $input_pic.attr("accept") === "image/*" && !$button.closest('[data-library="false"]').length;
+    if (!canUseLibrary) {
+        $input_pic.click();
+        return;
+    }
+    library.choose({
+        anchor: $button[0],
+        kind: "image",
+        formats: $button.closest("[data-library-formats]").data("library-formats") || "",
+        multiple: $input_pic.prop("multiple"),
+        onUpload: function () { $input_pic.click(); },
+        onPick: function (items) { ImageUseLibraryItems($img_input, $root, items); }
+    });
+}
+
+function ImageUseLibraryItems($img_input, $root, items) {
+    var $frame = $img_input.closest(".img_input_frame");
+    var needCompress = $img_input.closest("[data-needcompress]").data("needcompress");
+    items.forEach(function (item, index) {
+        var isUsed = $frame.children(".img_input").toArray().some(function (element) {
+            var data = $(element).data("file");
+            return data && (Number(data.id) === item.id || data.libraryFileId === item.id);
+        });
+        if (isUsed) return;
+
+        // 剛移除、還沒存檔的圖片：恢復原本的關聯，避免存檔時又被刪除。
+        var isRemoved = ($frame.data("delectList") || []).some(function (id) { return Number(id) === item.id; });
+        var file = isRemoved ? null : co.MediaLibrary.toFile(item);
+        var $target = index === 0 && typeof ($img_input.data("file")) != "undefined" ? $img_input : $root;
+        ImageSetData($target, {
+            id: isRemoved ? item.id : 0,
+            File: file && needCompress ? [file, file, file] : file,
+            libraryFileId: item.id,
+            name: item.name,
+            link: item.path
+        });
+        if (isRemoved) {
+            var removed = $frame.data("delectList").filter(function (id) { return Number(id) !== item.id; });
+            // 空陣列會被存檔流程當成刪除全部圖片，要清成 null。
+            $frame.data("delectList", removed.length ? removed : null);
+        }
+    });
+}
+
 function ImageSetData($select, file) {
     var isSingle = $select.data("issinge");
     var needCompress = $select.data("needcompress");
@@ -102,9 +152,10 @@ function ImageSetData($select, file) {
 
     if (!isSingle || file == null) {
         if (!isSingle && file == null) input_frame.find(".input_pic").each(function () { $(this).attr("multiple", "multiple") })
-        input_frame.find(".btn_input_pic").on("click", function (even) {
+        var $root = $select;
+        input_frame.find(".btn_input_pic").off("click.imageUpload").on("click.imageUpload", function (even) {
             even.preventDefault();
-            $(this).parents("div").first().prev(".input_pic").click();
+            ImageChooseSource($(this), $root);
         });
         input_frame.find(".btn_img_delete").on("click", function (even) {
             even.preventDefault();

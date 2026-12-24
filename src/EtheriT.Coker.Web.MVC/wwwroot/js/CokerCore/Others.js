@@ -216,9 +216,20 @@
             editor.setStyle(content.css);
             editor.UndoManager.clear(); // Clear undo history
         },
+        // 同一個編輯器會輪流開啟不同資料，換一筆就要清空，否則會疊上前一筆的圖片。
+        // 用 reset 而不是逐一移除：逐一移除會被當成使用者按「×」而刪除檔案。
+        resetFiles: function (editor) {
+            editor.AssetManager.getAll().reset();
+            editor.AssetManager.getAllVisible().reset();
+            editor.settings.asset = [];
+            return editor.cokerAssetSession = {};
+        },
         setFile: function (editor, id, type) {
-            if(!!!id) return
+            const session = co.Grapes.resetFiles(editor);
+            if (!id) return;
             co.File.getFileList({ id: id, type: type }).done(function (result) {
+                // 已經換到另一筆資料，晚到的結果不能再加進清單。
+                if (editor.cokerAssetSession !== session) return;
                 if (result.success) {
                     var images = [];
                     $(result.files).each(function (index) {
@@ -231,7 +242,33 @@
                     editor.settings.asset = result.files;
                     editor.AssetManager.add(images);
                 }
+            }).always(function (result, state) {
+                if (editor.cokerAssetSession !== session) return;
+                if (state !== "success" || !result?.success) console.warn("本頁圖片清單讀取失敗", result?.error || result?.status);
+                co.Grapes.addCanvasFiles(editor);
             });
+        },
+        // 查不到檔案紀錄的圖片也要能挑選，直接從畫布內容補進清單。不帶 guid，從清單移除時不會刪除檔案。
+        addCanvasFiles: function (editor) {
+            const pathOf = src => {
+                try { return decodeURIComponent(new URL(src, location.origin).pathname).toLowerCase(); }
+                catch (_) { return String(src).toLowerCase(); }
+            };
+            const listed = new Set(editor.AssetManager.getAll().map(asset => pathOf(asset.get("src"))));
+            const sources = (editor.getWrapper()?.find("img") || []).map(image => image.get("src") || image.getAttributes().src);
+            const styles = `${editor.getCss() || ""}${editor.getHtml() || ""}`.replace(/&quot;|&#0?39;/g, '"');
+            for (const match of styles.matchAll(/url\(\s*["']?([^"')]+)/gi)) sources.push(match[1].trim());
+            const images = [];
+            sources.forEach(src => {
+                if (!src || !/\/upload\//i.test(src)) return;
+                const path = pathOf(src);
+                if (listed.has(path)) return;
+                listed.add(path);
+                let name = String(src).split(/[?#]/)[0].split("/").pop();
+                try { name = decodeURIComponent(name); } catch (_) { }
+                images.push({ src, name, type: "image" });
+            });
+            if (images.length) editor.AssetManager.add(images);
         }
     }, Date: {
         GetDateTimeStr: function (str) {

@@ -262,7 +262,6 @@
                     [!toBool(field("visibleHeader").val()), "不顯示版頭"],
                     [!toBool(field("visibleFooter").val()), "不顯示頁尾"],
                     [!toBool(field("visibleTitle").val()), "不顯示標題"],
-                    [text("description"), "頁面描述"],
                     [toBool(field("noIndex").val()), "禁止收錄"]
                 );
             }

@@ -1,3 +1,35 @@
+## 2026-12-24 檔案搬移、改名時同步更新路徑
+
+檔案管理的搬移與改名原本只更新編碼檔名的檔案紀錄，資料夾搬移與內容中的路徑都不會更新。改為先以 POST /api/FileManagement/PathUsage 查詢使用處，使用中就列出並請使用者確認；執行時由 FilePathChange 一起更新檔案紀錄、使用紀錄、站內草稿與已發布內容、版型及設定中的路徑，再更新站台快取版本並寫入操作紀錄。FilePathRewriter 支援網址編碼、HTML 編碼與 JSON 跳脫，只替換本站路徑。資料儲存失敗會把檔案放回原位；同一站台依序執行，避免同一篇內容互相覆蓋。網站以固定位置讀取的檔案不能搬移。FilePathChange 讀取的欄位須與 FileReferenceScanner 相同。
+
+不會更新：已寄出的電子報、其他網站的連結、操作歷程中的舊畫布，以及正在編輯而尚未存檔的內容。改名仍只開放 PDF 與 DWG。
+
+同一輪修正頁面編輯器連續編輯多筆時，圖片清單累積前一筆圖片的問題：換一筆就清空，晚到的清單與上傳結果不再加入；技術證照、元件與電子報改由畫布列出圖片。
+
+新增 FileManagement.Index.sandbox-file-path-change → sandbox/file-path-change，以及內部人工規格 file-path-change-browser，並擴充 grapes-site-assets。路徑替換、資料更新、搬移指令與確認視窗以替身資料表和假資料在專案外的隔離環境試跑；專案本身未編譯、未執行後台檢測、未產生 bundle。無 schema 或 Migration 變更。
+
+## 2026-12-24 共用媒體庫與「從媒體庫選擇」
+
+新增 CokerCore/MediaLibrary.js 共用選單與視窗，以及 GET /api/FileUpload/MediaLibrary（本站可重複使用的檔案）與 POST /api/FileUpload/BindMediaLibraryFile（綁定既有檔案，不複製）。選到的檔案以代號放進既有上傳流程，由 co.File.Upload 改為綁定，各頁存檔流程不變。接入 ImageUploadModal、FileListManager、自訂廣告與頁首輪播。清單排除加密檔、大頭貼、網站圖示、縮圖、360 影格與外部連結；網站圖示與個人大頭貼只能上傳新檔案，電子報限 JPG／PNG／GIF，分享圖不使用 AVIF。fileSortChange 增加選填 Type，避免同一檔案用在編號相同的商品與規格時改錯排序。
+
+依使用者試用回饋，視窗左側改為依實際使用處分類（商品、文章、頁面內容、廣告、尚未使用等），系統上傳資料夾以外的資料夾列在「其他資料夾」並顯示原名，另加分頁，同時顯示原始與編碼檔名；搜尋支援編碼檔名、壓縮圖檔名、完整網址與資料夾路徑，壓縮圖會對應回原圖。
+
+頁面編輯器的圖片視窗新增「選擇站內其他圖片」，依用途改為影片或檔案；單選直接套用，相簿與輪播批次新增可多選。選入的檔案不帶 guid，從清單移除時不會刪除原檔。檔案引用掃描與「使用處」查詢改為認得外嵌影片的自訂封面（路徑只存在影片關聯的 AreaKey），避免清理使用中的封面。新增人工規格 grapes-site-assets。
+
+商品圖、規格圖與技術證照從媒體庫選用時，缺少中圖或小圖會依上傳規則補上並存在原圖的資料夾，已有的沿用；補圖失敗仍可選用並先使用原圖。sandbox/file-media-library 增加這項檢查，尚未執行。
+
+檔案引用掃描補上檔名含空白或括號、JSON 跳脫與重複編碼的比對，並加入文章連結與自訂欄位、商店設定、跑馬燈連結、行銷活動說明與規格說明；文章匯入取消時，已放進內容的圖片也會保留。sandbox/file-media-library 增加這些檢查，尚未執行。
+
+頁面編輯器的「本頁圖片」原本只列出編碼檔名且查得到紀錄的圖片，讀取失敗時也沒有提示。改為同時比對完整路徑，並從畫布補上其餘站內圖片；失敗原因寫入瀏覽器主控台。
+
+新增 FileManagement.Index.sandbox-media-library → sandbox/file-media-library，以及內部人工規格 media-library-browser。前端以固定假資料在獨立瀏覽器試跑選單、視窗、單圖、多圖、檔案清單、數量上限及 Bootstrap 視窗內的搜尋；自訂廣告、頁首輪播與真實頁面未試跑。未編譯、未執行後台檢測、未產生 bundle。無 schema 或 Migration 變更。
+
+## 2026-12-24 同一檔案多處使用時的刪除與讀圖
+
+deleteFile(Guid) 改為仍有引用就保留；自訂廣告換圖與文章既有檔案加密改用 deleteFileById，只解除該筆資料的關聯；360 影格移除一次掃描引用後再回收；頁首輪播改為新版存檔後才清理舊圖。getImgsFiles 對所有類型都讓每筆資料取得自己的圖片。GrapesJS 圖片「×」先檢查目前畫面，並顯示未刪除原因。
+
+新增 FileManagement.Index.sandbox-file-shared-usage → sandbox/file-shared-usage，以及內部人工規格 file-shared-usage-browser。僅做靜態閱讀、JSON／唯一 ID、JS 語法與 diff 檢查；未編譯、未執行檢測、未產生 bundle。無 schema 或 Migration 變更。
+
 ## 2026-12-18 處理等待時間與成功自動關閉
 
 圖庫目前依序進行大圖／中圖／640px動畫縮圖的編碼及解碼驗證，HTTP上傳傳送完成不代表轉檔完成；未量測實際伺服器耗時，不能宣稱卡在特定編碼階段。本輪維持壓縮參數、影格與尺寸，僅在File.js補每秒等待秒數，30秒說明動畫逐影格處理、120秒明確顯示仍等待伺服器回覆且尚未確認完成；這是前端等候計時，不是伺服器心跳或處理百分比。重複傳送完成事件不重設時鐘，終態及銷毀清除定時器。

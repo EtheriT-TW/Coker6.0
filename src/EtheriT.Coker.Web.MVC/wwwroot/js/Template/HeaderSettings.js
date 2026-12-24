@@ -205,13 +205,24 @@
 
     $("#sliderList .add-new").on("click", addSlider);
 
-    $('#editDesktopImagePreview').on("click", function () {
-        $('#editDesktopImageInput').trigger('click');
-    });
+    // 頁首設定直接記錄圖片網址，選媒體庫圖片時不需要另外上傳或綁定。
+    function chooseImage(type) {
+        const $input = $(`#edit${capitalize(type)}ImageInput`);
+        co.MediaLibrary.choose({
+            anchor: $(`#edit${capitalize(type)}ImagePreview`)[0],
+            kind: "image",
+            onUpload: () => $input.trigger('click'),
+            onPick: items => {
+                $input.val('');
+                sliders[$('#editIndex').val()][`${type}Deleted`] = false;
+                updateImagePreview(type, items[0].path);
+            }
+        });
+    }
 
-    $('#editMobileImagePreview').on("click", function () {
-        $('#editMobileImageInput').trigger('click');
-    });
+    $('#editDesktopImagePreview').on("click", () => chooseImage("desktop"));
+
+    $('#editMobileImagePreview').on("click", () => chooseImage("mobile"));
 
     $('#editDesktopImagePreview + .image-remove-icon').on("click", function () {
         clearImage("desktop");

@@ -193,8 +193,8 @@ public sealed class FreightProposalTool(CokerDbContext db, AssistantEngine engin
         if (changes.Count == 0) return new("no-change", "這次填的數值和各方案目前設定完全相同，沒有產生提案。若使用者要的數值和你填的不同（例如要滿 1000 免運，你卻填了目前的 2500），請改填使用者要的數值再呼叫一次；不可說成已完成設定。");
 
         var proposal = await proposals.Create(context, Action, "FreightSettings", "運費方案（" + changes.Count + " 筆）", changes, token);
-        return new("proposed", "已產生運費方案提案，尚未寫入。請使用者在下方確認卡核對後按確認。" +
-            (creates > 0 ? "回覆必須提醒：新增的運費方案確認後會先是「停用」，前台還看不到，請管理者檢查後到運費設定把狀態改成「一般」才會啟用。" : "修改的方案確認後立即生效。"),
+        return new("proposed", "已產生運費方案提案，尚未寫入。" + CokerAssistantToolbox.ProposalReply +
+            (creates > 0 ? "另外用一句話提醒：新方案會先停用，檢查後到運費設定改成「一般」才會啟用。" : ""),
             new { proposalId = proposal.Id, items = changes.Select(c => new { c.Action, c.SettingId, before = c.Before == null ? null : FreightRules.Describe(c.Before), after = FreightRules.Describe(c.After), c.Reason }) },
             [new AssistantUiAction("FreightSettings", "核對並確認運費修改", "proposal", proposal.Id, proposal.Revision)]);
     }

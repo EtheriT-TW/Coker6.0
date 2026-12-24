@@ -248,6 +248,14 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
         }
 
         [HttpPost]
+        public async Task<IActionResult> PathUsage([FromBody] FilePathUsageRequestDto request)
+        {
+            if (!ModelState.IsValid)
+                return BadRequest(ModelState);
+            return Ok(await _fileManagementAppService.GetPathUsageAsync(request));
+        }
+
+        [HttpPost]
         public async Task<IActionResult> StartReferenceScan()
         {
             var websiteId = await _loginUserData.GetWebsiteId();

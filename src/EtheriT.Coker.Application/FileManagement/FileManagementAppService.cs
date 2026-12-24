@@ -111,7 +111,71 @@ namespace EtheriT.Coker.Application.FileManagement
 
             var processor = new FileSystemCommandProcessor(config);
             var result = processor.Execute(command, arguments);
+            if (customFileSystemProvider.PathChange is { } change)
+                RecordPathChangeAsync(change).GetAwaiter().GetResult();
             return result.GetClientCommandResult();
+        }
+
+        private async Task RecordPathChangeAsync((string OldPath, string NewPath, int UpdatedCount) change)
+        {
+            var websiteId = await _loginUserData.GetWebsiteId();
+            foreach (var key in WebsiteCacheKeys.FixedKeys)
+                await _websiteCacheStateAppService.TouchByWebsiteIdAsync(websiteId, key);
+            await _loginUserData.SetLogs(
+                $"檔案路徑變更：{change.OldPath} → {change.NewPath}",
+                $"同步更新 {change.UpdatedCount} 處路徑");
+        }
+
+        public async Task<FilePathUsageDto> GetPathUsageAsync(FilePathUsageRequestDto request)
+        {
+            var rules = new List<FilePathRule>();
+            foreach (var item in request.Items)
+            {
+                var oldPath = FilePathChange.Normalize(item.Path);
+                var name = request.NewName ?? oldPath.Split('/')[^1];
+                var directory = FilePathChange.Normalize(request.NewName == null
+                    ? request.Destination ?? string.Empty
+                    : Path.GetDirectoryName(oldPath) ?? string.Empty);
+                if (oldPath.Length == 0)
+                    continue;
+                if (request.NewName != null && CustomFileSystemProvider.RenameError(name) is { } error)
+                    return new FilePathUsageDto { BlockedReason = error };
+                rules.Add(new FilePathRule(oldPath, directory.Length == 0 ? name : $"{directory}/{name}", item.IsDirectory));
+            }
+            if (rules.Count == 0)
+                return new FilePathUsageDto();
+
+            var websiteId = await _loginUserData.GetWebsiteId();
+            var orgName = await _loginUserData.GetWebsiteOrgName();
+            var (usages, blocked) = await new FilePathChange(_dbContext, websiteId, orgName, rules).InspectAsync();
+            if (blocked != null)
+                return new FilePathUsageDto { BlockedReason = blocked };
+
+            await PopulateReferenceSourceNamesAsync(websiteId, usages);
+            var places = usages
+                .Select(item => item.SourceType switch
+                {
+                    "Article" => $"文章「{item.SourceName}」",
+                    "WebMenu" => $"頁面「{item.SourceName}」",
+                    "Product" => $"商品「{item.SourceName}」",
+                    "Advertise" => $"廣告「{item.SourceName}」",
+                    "TechnicalCertificate" => $"技術證照「{item.SourceName}」",
+                    "HtmlContent" => $"元件「{item.SourceName}」",
+                    "Website" => "網站基本設定",
+                    "Header" => "頁首",
+                    "Footer" => "頁尾",
+                    "Template" or "TemplateSection" => "網站版型",
+                    "Contact" => "聯絡表單紀錄",
+                    "JsonObject" => "網站選單與清單資料",
+                    "StoreSetting" => "商店設定",
+                    "Marquee" => "跑馬燈",
+                    "Campaign" => "行銷活動",
+                    "ProductSpec" => "商品規格說明",
+                    _ => item.SourceType
+                })
+                .Distinct()
+                .ToList();
+            return new FilePathUsageDto { PlaceCount = places.Count, Places = places.Take(8).ToList() };
         }
 
         public async Task<bool> CheckFileHasBindingsAsync(string filePath)
@@ -303,6 +367,33 @@ namespace EtheriT.Coker.Application.FileManagement
                 Path = file.DownloadFileName ?? string.Empty,
                 OccurrenceCount = 1
             }));
+
+            // 外嵌影片的自訂封面沒有自己的 FileBind，路徑只記在影片關聯的 AreaKey。
+            var coverName = file.DownloadFileName?.Replace('\\', '/').Split('/').Last();
+            if (!string.IsNullOrEmpty(coverName)
+                && file.DownloadFileName!.Contains("ExternalVideoThumbnail", StringComparison.OrdinalIgnoreCase))
+            {
+                var coverPath = "/ExternalVideoThumbnail/" + coverName;
+                var videos = await (
+                    from binding in _dbContext.FileBinds.AsNoTracking()
+                    join video in _dbContext.FileUploads.AsNoTracking()
+                        on binding.FK_FileUploadId equals (long?)video.Id
+                    where video.FK_WebsiteId == websiteId
+                        && !binding.IsDeleted
+                        && binding.AreaKey != null
+                        && binding.AreaKey.EndsWith(coverPath)
+                    select new { binding.Sid, binding.type }
+                ).ToListAsync();
+                details.AddRange(videos.Select(item => new FileReferenceDetailDto
+                {
+                    SourceType = GetFileBindSourceType(item.type),
+                    SourceId = item.Sid,
+                    SourceState = "Binding",
+                    SourceField = "外嵌影片封面",
+                    Path = file.DownloadFileName!,
+                    OccurrenceCount = 1
+                }));
+            }
 
             if (details.Count == 0)
             {
@@ -1160,7 +1251,7 @@ namespace EtheriT.Coker.Application.FileManagement
                 ? ((FileBindTypeEnum)type).ToString()
                 : $"檔案類型 {type}";
 
-        private static string GetFileBindSourceType(int type)
+        internal static string GetFileBindSourceType(int type)
         {
             if (type == (int)FileBindTypeEnum.產品
                 || type == (int)FileBindTypeEnum.產品檔案

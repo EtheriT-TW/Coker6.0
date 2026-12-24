@@ -432,6 +432,8 @@
                         if (result.success) {
                             var html = co.Data.HtmlDecode(result.conten.html);
                             co.Grapes.setEditor(editor, html, result.conten.css);
+                            co.Grapes.resetFiles(editor);
+                            co.Grapes.addCanvasFiles(editor);
                             $("body").addClass("grapesEdit");
                             $("#TopLine .title").text(data.text);
                             pageState.replace("canvas", data.id);

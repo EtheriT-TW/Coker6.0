@@ -410,6 +410,7 @@ namespace EtheriT.Coker.Application.Templates
                 {
                     var orgName = await loginUserData.GetWebsiteOrgName();
                     HeaderContentConfigDto? existingConfig = null;
+                    var removedImages = new HashSet<string>();
                     header.template.HeadType = dto.HeadType;
                     dto.ContentConfig.Sliders.ForEach(e =>
                     {
@@ -428,17 +429,11 @@ namespace EtheriT.Coker.Application.Templates
                             {
                                 var isDeleted = !dto.ContentConfig.Sliders.Any(x => x.DesktopImage == e.DesktopImage);
                                 if (!string.IsNullOrEmpty(e.DesktopImage) && !e.DesktopImage.StartsWith("http") && isDeleted)
-                                {
-                                    var file = db.FileUploads.Where(f => f.DownloadFileName == e.DesktopImage).FirstOrDefault();
-                                    if (file != null) await fileUploadAppService.deleteFile(file.GuidKey);
-                                }
+                                    removedImages.Add(e.DesktopImage);
 
                                 isDeleted = !dto.ContentConfig.Sliders.Any(x => x.MobileImage == e.MobileImage);
                                 if (!string.IsNullOrEmpty(e.MobileImage) && !e.MobileImage.StartsWith("http") && isDeleted)
-                                {
-                                    var file = db.FileUploads.Where(f => f.DownloadFileName == e.MobileImage).FirstOrDefault();
-                                    if (file != null) await fileUploadAppService.deleteFile(file.GuidKey);
-                                }
+                                    removedImages.Add(e.MobileImage);
                             }
                         }
                     }
@@ -461,6 +456,16 @@ namespace EtheriT.Coker.Application.Templates
                                 ["ContentConfig"] = header.ContentConfig
                             }),
                         await loginUserData.GetUserId());
+
+                    // 要等新版頁首存檔後再清理，引用檢查才不會把舊設定當成仍在使用；其他地方還在用的圖片會保留。
+                    var imageWebsiteId = await loginUserData.GetWebsiteId();
+                    foreach (var image in removedImages)
+                    {
+                        var file = await db.FileUploads
+                            .Where(f => f.FK_WebsiteId == imageWebsiteId && f.DownloadFileName == image)
+                            .FirstOrDefaultAsync();
+                        if (file != null) await fileUploadAppService.deleteFile(file.GuidKey);
+                    }
                     response.Success = true;
                 }
                 else throw new Exception("找不到頁首資料");

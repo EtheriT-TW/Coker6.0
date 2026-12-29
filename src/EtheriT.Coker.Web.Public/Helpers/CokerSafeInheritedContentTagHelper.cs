@@ -10,13 +10,16 @@ namespace EtheriT.Coker.Web.Public.Helpers
     {
         private readonly IHtmlSanitizeService htmlSanitizeService;
         private readonly IHtmlProcessor htmlProcessor;
+        private readonly PreparedHtmlContent preparedHtml;
 
         public CokerSafeInheritedContentTagHelper(
             IHtmlSanitizeService htmlSanitizeService,
-            IHtmlProcessor htmlProcessor)
+            IHtmlProcessor htmlProcessor,
+            PreparedHtmlContent preparedHtml)
         {
             this.htmlSanitizeService = htmlSanitizeService;
             this.htmlProcessor = htmlProcessor;
+            this.preparedHtml = preparedHtml;
         }
 
         [HtmlAttributeName("website-id")]
@@ -61,7 +64,8 @@ namespace EtheriT.Coker.Web.Public.Helpers
                     ContentKey = "Published",
                     SanitizePolicy = SanitizePolicy
                 });
-                var verifiedParentContent = initializedParent.PublishedHtml ?? initializedParent.Html;
+                var verifiedParentContent = await preparedHtml.FillTablesAsync(
+                    WebsiteId, initializedParent.PublishedHtml ?? initializedParent.Html);
 
                 // 商品 childContent 含即時價格與會員狀態，維持逐次組合，不落入共用產物。
                 renderedHtml = MainHeadingHtml.PrepareInheritedContent(

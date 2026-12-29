@@ -6,6 +6,8 @@ var canvasHash = "";
 function PageReady() {
     const editor = grapesInit({
         restoreHistory: { source: "TechnicalCertificate" },
+        // 證照內容由前台程式載入，不會填入我的表格，只能複製。
+        canLinkSharedTables: false,
         save: function (html, css) {
             var deferred = $.Deferred();
             co.TechnicalCertificate.SaveConten({

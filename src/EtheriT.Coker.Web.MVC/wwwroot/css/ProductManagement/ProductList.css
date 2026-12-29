@@ -137,6 +137,17 @@ input[type="number"] {
     vertical-align: middle;
 }
 
+/* 被收起的欄位寬度為 0，內容若換行會把整列撐高。 */
+#devProdListGrid .dx-data-row > td.dx-datagrid-hidden-column {
+    white-space: nowrap !important;
+}
+
+#devProdListGrid .product-tag-badge {
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+}
+
 .product-list-title {
     font-weight: 600;
     line-height: 1.45;

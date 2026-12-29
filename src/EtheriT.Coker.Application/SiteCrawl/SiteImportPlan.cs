@@ -38,6 +38,7 @@ internal sealed class SiteImportTarget(FullAuditedEntity entity)
         M.Advertise => "廣告",
         M.Html_Content => "內容區塊",
         M.TechnicalCertificate => "證照",
+        M.SharedTable => "我的表格",
         M.StoreSetDetail => "商店設定",
         _ => null
     };
@@ -48,6 +49,7 @@ internal sealed class SiteImportTarget(FullAuditedEntity entity)
         M.Article x => x.Title ?? "",
         M.Prod x => x.Title,
         M.Marquee x => x.title,
+        M.SharedTable x => x.Title,
         M.FooterTemplate => "網站頁尾",
         M.TemplateSections => "網站版頭與輪播",
         M.Website => "樣式、Logo 與版型",

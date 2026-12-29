@@ -21,6 +21,8 @@ public sealed record AnnouncementDetailDto(
     SystemAnnouncementStatusEnum Status,
     bool UseHtmlSource);
 
+public sealed record AnnouncementImageDto(string Url);
+
 // ───────────────────────── 送出 ─────────────────────────
 
 public sealed class AnnouncementSaveRequest
@@ -30,7 +32,8 @@ public sealed class AnnouncementSaveRequest
     public string Title { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "請輸入公告內容。")]
-    [StringLength(200000, ErrorMessage = "公告內容過長，請精簡後再儲存。")]
+    // 內嵌圖片會在存檔時轉成檔案，這裡要放得下轉換前的內容；轉換後的上限在 AnnouncementsController
+    [StringLength(25_000_000, ErrorMessage = "內嵌圖片太大，請改用工具列的圖片按鈕上傳。")]
     public string Content { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "請選擇發布日期。")]

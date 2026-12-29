@@ -118,7 +118,7 @@ namespace EtheriT.Coker.Application
 
             // decode 後再檢查
             var html = WebUtility.HtmlDecode(s.Html);
-            return Regex.IsMatch(html, @"<(img|iframe|video)\b", RegexOptions.IgnoreCase);
+            return Regex.IsMatch(html, @"<(img|iframe|video)\b|data-coker-table=", RegexOptions.IgnoreCase);
         }
         // Mapping
         // 第一個參數是來源，第二個參數是目標

@@ -766,7 +766,7 @@ namespace EtheriT.Coker.Application.Article
                     );
 
                     article.Css = sanitized.Css;
-                    article.PageText = htmlProcessor.text(sanitized.Html);
+                    article.PageText = await SharedTables.SharedTableContent.WithTableTextAsync(db, htmlProcessor, article.FK_WebsiteId, sanitized.Html, htmlProcessor.text(sanitized.Html));
                     article.Html = stringHandler.HtmlEncode(sanitized.Html);
                     article.LastModificationTime = DateTime.Now;
                     article.LastModifierUserId = userId;
@@ -1073,7 +1073,7 @@ namespace EtheriT.Coker.Application.Article
                                 true
                             );
 
-                            article.PageText = htmlProcessor.text(sanitized.Html);
+                            article.PageText = await SharedTables.SharedTableContent.WithTableTextAsync(db, htmlProcessor, article.FK_WebsiteId, sanitized.Html, htmlProcessor.text(sanitized.Html));
                             article.Html = stringHandler.HtmlEncode(sanitized.Html);
                             article.Css = sanitized.Css;
                         }
@@ -1140,7 +1140,7 @@ namespace EtheriT.Coker.Application.Article
             {
                 article.Html = stringHandler.HtmlEncode(sanitized.Html);
                 article.Css = sanitized.Css;
-                article.PageText = htmlProcessor.text(sanitized.Html);
+                article.PageText = await SharedTables.SharedTableContent.WithTableTextAsync(db, htmlProcessor, article.FK_WebsiteId, sanitized.Html, htmlProcessor.text(sanitized.Html));
                 await loginUserData.SaveChanges(article);
             }
 

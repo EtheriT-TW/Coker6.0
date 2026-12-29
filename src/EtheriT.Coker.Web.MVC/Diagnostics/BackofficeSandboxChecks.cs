@@ -75,6 +75,8 @@ public static partial class BackofficeSandboxChecks
         , ["sandbox/article-import-description"] = "ContentManagement.Directory"
         , ["sandbox/cust-search-settings"] = "SearchManagement.CustSearch"
         , ["sandbox/search-keyword-codec"] = "Page.Index"
+        , ["sandbox/product-offer-policy"] = "StoreSettings.Index"
+        , ["sandbox/llms-txt"] = "Page.Index"
         , ["sandbox/search-log-validation"] = "Page.Index"
         , ["sandbox/directory-all-content"] = "Page.Index"
         , ["sandbox/website-code-redirect"] = "Page.Index"
@@ -104,6 +106,7 @@ public static partial class BackofficeSandboxChecks
         , ["sandbox/file-media-library"] = "FileManagement.Index"
         , ["sandbox/file-path-change"] = "FileManagement.Index"
         , ["sandbox/file-purge-missing-root"] = "FileManagement.Index"
+        , ["sandbox/announcement-image-cleanup"] = "Announcement.Detail"
         , ["sandbox/product-image-name"] = "ProductManagement.ProductList"
         , ["sandbox/site-crawl-state"] = "Page.Index"
         , ["sandbox/site-crawl-reimport"] = "Page.Index"
@@ -187,11 +190,14 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/article-import-description": await ArticleImportDescription(sandbox); break;
             case "sandbox/cust-search-settings": await CustSearchSettings(sandbox); break;
             case "sandbox/search-keyword-codec": SearchKeywordEncoding(); break;
+            case "sandbox/product-offer-policy": ProductOfferPolicy(); break;
+            case "sandbox/llms-txt": LlmsTxtCompose(); break;
             case "sandbox/search-log-validation": await SearchLogValidation(sandbox); break;
             case "sandbox/directory-all-content": await DirectoryAllContents(sandbox); break;
             case "sandbox/website-code-redirect": await WebsiteCodeRedirect(sandbox); break;
             case "sandbox/menu-content-cache": await MenuPublishedContentCache(sandbox); break;
             case "sandbox/menu-inline-images": await MenuInlineImages(sandbox); break;
+            case "sandbox/shared-tables": await SharedTables(sandbox); break;
             case "sandbox/animated-images": await AnimatedImages(sandbox); break;
             case "sandbox/page-request-timing": PageTimingIsolation(); break;
             case "sandbox/article-crud": await ArticleCrud(sandbox); break;
@@ -217,6 +223,7 @@ public static partial class BackofficeSandboxChecks
             case "sandbox/file-path-change": await FilePathChangeCheck(sandbox); break;
             case "sandbox/file-path": FilePathBoundary(sandbox); break;
             case "sandbox/file-purge-missing-root": await FilePurgeMissingRoot(sandbox); break;
+            case "sandbox/announcement-image-cleanup": await AnnouncementImageCleanup(sandbox); break;
             case "sandbox/product-image-name": await ProductImageNames(sandbox); break;
             case "sandbox/site-crawl-state": await SiteCrawlState(sandbox, token); break;
             case "sandbox/site-crawl-reimport": SiteCrawlReimportRules(); break;

@@ -1082,10 +1082,17 @@
           "executor": "sandbox/product-workflow"
         },
         {
+          "id": "ProductManagement.ProductList.responsive-columns",
+          "title": "商品列表小螢幕欄位排列",
+          "steps": "以有設定品牌、標籤與產品型號且商品名稱較長的網站開啟商品列表，視窗寬度依序調整為 1920、1536、1366、1280、1100、768、390，並切換側邊選單收合。在寬螢幕輸入商品名稱篩選後縮到 1366 再放大。點擊列尾「…」展開收起的欄位。",
+          "expected": "電腦與筆電寬度時商品名稱欄至少 240px，不會一兩個字就換行；放不下時依序收起 id、排序、結束日期、品牌、標籤、產品型號，展開後可看到。列高不因收起的欄位變高，標籤不超出欄位，搜尋框不與按鈕重疊。寬螢幕與筆電寬度之間切換時保留篩選條件。",
+          "mode": "review"
+        },
+        {
           "id": "ProductManagement.ProductList.brand",
           "title": "商品品牌欄與品牌過濾",
           "steps": "以有品牌標籤、未貼品牌標籤（網站有／無預設品牌）及貼了兩個不同品牌標籤的商品，檢查品牌欄顯示，並依指定品牌、未綁定品牌標籤、多個品牌標籤過濾。另以沒有品牌標籤也沒有預設品牌的網站、只有預設品牌的網站開啟商品列表。",
-          "expected": "品牌欄依品牌標籤→網站預設品牌→未設定顯示來源；多個不同品牌標籤顯示「多個品牌標籤」且前台不輸出品牌；過濾結果與條件一致並可與標籤過濾併用。未設定品牌的網站不顯示品牌欄與品牌過濾；只有預設品牌時顯示品牌欄、不顯示品牌過濾。",
+          "expected": "品牌欄依品牌標籤→網站預設品牌→未設定顯示來源；多個不同品牌標籤時，以商品名稱中最早出現的品牌為準並顯示「依商品名稱，另有：…」（例：ODK 帝國蠟同掛 ODK、TACSystem → ODK）；名稱都沒出現或分不出先後才顯示「多個品牌標籤」且前台不輸出品牌；過濾結果與條件一致並可與標籤過濾併用。未設定品牌的網站不顯示品牌欄與品牌過濾；只有預設品牌時顯示品牌欄、不顯示品牌過濾。",
           "mode": "review"
         }
       ]
@@ -1416,6 +1423,9 @@
         "Controllers/api/DirectoryController.cs",
         "Diagnostics/BackofficeSandboxContentChecks.cs",
         "Diagnostics/BackofficeSandboxSearchChecks.cs",
+        "Diagnostics/BackofficeSandboxLlmsTxtChecks.cs",
+        "../EtheriT.Coker.Application.Shared/Common/LlmsTxtRules.cs",
+        "../EtheriT.Coker.Application/LlmsTxt.cs",
         "Diagnostics/BackofficeSandboxSiteCrawlChecks.cs",
         "../EtheriT.Coker.Application/SiteCrawl/OldUrlBatch.cs",
         "../EtheriT.Coker.Application/SiteCrawl/OldUrlRedirect.cs",
@@ -1722,6 +1732,35 @@
           "mode": "external"
         },
         {
+          "id": "Page.Index.table-editor-browser",
+          "title": "表格編輯視窗：新增、合併、隱藏與寬度不夠時的顯示",
+          "steps": "環境：已重建 GrapesJS 模組、後台與前台 bundle 的隔離測試站。在頁面、文章與商品畫布拖入「表格」，貼上 Excel 內容、合併與分割、移動列欄、加入連結與圖片、設定常用選項，隱藏一欄與一列後完成並儲存、重開再編輯。再從 Excel 複製有合併儲存格與隱藏欄的範圍貼上，分別貼到新表格、已有內容的表格與按「清空表格」之後，也試只複製一列、沒有點在儲存格時貼上，再按復原；並用「匯入 Excel」匯入有多個工作表、日期、金額與公式的 .xlsx，另試 .xls 與有密碼的檔案。分別選框線、斑馬紋、簡潔與卡片、左右捲動、上下排列，發布後在手機、平板寬度與兩欄排版核對前台，並檢視網頁原始碼。表格寬度分別選滿版、依內容、自訂 %、px 與左中右位置，切換電腦、平板、手機各設不同的寬度、欄寬、文字大小與顏色，拖曳欄線與輸入 % 調整欄寬，再增加、隱藏、刪除欄。以兩欄的窄表格切到手機的「寬度不夠時」，比較「放不下時」與「手機」可選的顯示方式，再切回電腦的「版面」。另以標題在左、一欄內容與多欄內容的表格，在手機選「卡片」。滑鼠移過儲存格與列、欄名稱，再點選與拖曳多格。填寫表格標題與描述，並確認「使用說明」、關閉、取消、完成都能使用。另點選既有舊表格的任一格、點兩下開啟，以「自訂」只改文字後發布，再換成框線並復原。最後在電子報畫布確認表格操作不變。",
+          "expected": "重開後內容、合併、隱藏與常用選項都還在；新表格與清空後的表格貼上時直接換成貼上的列欄，已有內容時詢問取代整個表格或從選到的儲存格開始，只有一列或一欄時直接貼在選到的位置，清空與貼上都能復原；點任一格都選到整個表格，沒有舊的列、欄按鈕；欄寬加總維持 100%，前台寬度足夠時比例相同，改成卡片或捲動時不套用；編輯視窗、畫布與前台的表格寬度一致，修改平板或手機不影響較大的裝置，手機沒有設定時為滿版，短標題在手機寬度不折行，標題在左的舊表格，多欄內容可以選卡片，一欄內容只能選上下排列並說明原因；手機放得下的表格不能選左右捲動；手機也放得下的表格選「放不下時」不能選顯示方式並說明原因，改選「手機」後可以選，「第一欄的欄名」只在會用到時出現，切回「版面」後左側仍為設定的寬度；標題在左的卡片標題維持在左邊，多欄內容時一欄一張卡片，預覽、畫布與前台的列高一致；滑鼠移到的儲存格會變色並標示所在的列與欄，移到列、欄名稱時整列、整欄變色，選取的列、欄名稱維持醒目；開啟後已選好一格並有游標，可直接輸入，空格顯示「輸入文字」，斑馬紋、簡潔與淺色線條在編輯格有虛線，提示與虛線不會出現在畫布與前台；視窗外框、設定與選單為 GrapesJS 配色，編輯格與預覽為白底，文字都看得清楚；最後一列與最右欄的選單完整留在視窗內，每一項都點得到；取消不會改到畫布，復原可退回編輯前。貼上與匯入都保留合併儲存格，數字與日期和 Excel 顯示的一樣，Excel 裡隱藏的列、欄不會帶入，不支援的檔案會說明原因。寬度不夠時依設定改變，無法判斷屬於哪一欄的合併會說明原因並改用左右捲動。前台原始碼沒有隱藏的列、欄與常用選項，表格只有一份並有 thead、scope、表格標題與描述。舊表格選「自訂」時前台外觀不變，未編輯過的表格完全不受影響。人工規格未綁 executor，尚未執行。",
+          "mode": "external"
+        },
+        {
+          "id": "Page.Index.shared-tables",
+          "title": "我的表格：草稿、發布、使用位置與站台隔離",
+          "steps": "環境：獨立 InMemory 資料庫。呼叫實際的我的表格服務，存入不是表格的內容、含不合規樣式的草稿、同名表格；讓本站與另一站台的頁面引用後，依序存草稿、發布、再存草稿，讀取前台內容與頁面搜尋文字，查詢使用位置，並在使用中與未使用時刪除。",
+          "expected": "不是表格與同名的存檔被拒絕，只保留 --ct- 樣式變數。沒有發布的表格前台讀不到；發布後再存草稿，前台仍是發布的內容，也不含後台資料。另一站台讀不到這個表格，搜尋文字也不變。使用中不能刪除，移除頁面後可以刪除。只驗證記憶體資料，不代表 SQL 或瀏覽器通過，尚未執行。",
+          "mode": "isolated",
+          "executor": "sandbox/shared-tables"
+        },
+        {
+          "id": "Page.Index.shared-tables-browser",
+          "title": "我的表格：共用與複製",
+          "steps": "環境：已套用 SharedTables 資料表、重建 GrapesJS 模組與前後台的隔離測試站。編輯一般表格後按「存成我的表格」，填名稱儲存，儲存頁面前後各看一次使用位置，並試著刪除這個表格；存過的表格再點兩下編輯並儲存；一般表格修改後按完成、不修改按完成、修改後按取消各做一次；另在一般表格的編輯視窗按「換成我的表格」，先取消再選一個放入，關閉後按復原；從「我的表格」區塊把同一個表格以共用放入頁面、文章、商品與頁尾，另以複製放入一頁，全部發布後核對前台。再修改表格並存草稿、發布，查看使用位置、改名、刪除使用中的表格、改成獨立表格。在元件庫與技術證照畫布放入表格，並在另一個分頁切換網站後存檔。檢視前台原始碼、手機寬度、站內搜尋與檔案管理的使用位置。",
+          "expected": "「存成我的表格」與「新增表格」只需要填名稱，沒有草稿與發布可選，存好後原頁面的表格馬上共用這一份，使用位置列出目前編輯的這一頁（還沒儲存），儲存頁面後列出頁面名稱，兩種情況都不能刪除。存過的表格再次編輯時直接存草稿或發布，不再問名稱，也不會多出一筆。套用、放入後提醒要儲存頁面，存草稿後提醒發布後前台才會更新，沒有修改就不提醒，修改後按取消會先詢問是否放棄。「換成我的表格」取消時回到編輯視窗，編輯到一半的內容還在，復原一次就回到原本的表格。之後修改時才選存草稿或發布，存草稿時前台與其他頁面不變；發布前列出會一起更新的地方，發布後共用的頁面不必重新發布就顯示新內容，複製的不變。沒有發布的表格不能選共用，可以直接按「現在發布」。使用中的表格不能刪除，並列出是哪些頁面。元件庫與技術證照只能複製，電子報沒有我的表格。切換網站後存檔會被擋下。前台原始碼直接有表格內容，樣式沒有被 CSP 擋下，手機排法與一般表格相同。站內搜尋找得到表格裡的字，表格用到的圖片不會被列為未使用。人工規格未綁 executor，尚未執行。",
+          "mode": "external"
+        },
+        {
+          "id": "Page.Index.front-upload-path-browser",
+          "title": "貼上前台網址自動換成後台網址",
+          "steps": "環境：已重建 GrapesJS 模組與前端 bundle 的隔離測試站，站台上傳資料夾有圖片與 PDF。在頁面、文章與商品畫布，分別以匯入原始碼、文字編輯貼上及連結設定，放入 /upload/檔案、../upload/檔案、srcset、背景圖與 PDF 連結，另放入不存在的檔案、其他站台的檔案、完整外部網址及 /about 頁面連結。等待圖片出現後按復原，再儲存、重開及發布，核對前台；另開啟原本存有 /upload/檔案 的舊內容，並檢查本頁圖片清單與外部圖片視窗。",
+          "expected": "後台有的檔案自動換成 /upload/站台代號/檔案，畫布顯示圖片；不存在的檔案、其他站台、外部網址與頁面連結維持原樣。復原一次就移除剛加入的內容。發布後的內容不含站台代號，前台圖片與檔案可讀取。舊內容開啟後圖片正常顯示，本頁圖片清單不重複，本站圖片不列為外部圖片。人工規格未綁 executor，尚未執行。",
+          "mode": "external"
+        },
+        {
           "id": "Page.Index.custom-layout-browser",
           "title": "客製首頁、頁尾與主選單版面",
           "steps": "環境：隔離測試站與對應客製版型，完整取代舊版全站 CSS 並重新匯入頁尾。以桌面、992px 上下及手機開啟首頁與一般內頁。展開主選單、切換同層項目、點擊可導覽連結與手機第三層選單，核對頁尾背景與內容寬度及水平捲動。",
@@ -1809,10 +1848,18 @@
           "executor": "sandbox/search-keyword-codec"
         },
         {
+          "id": "Page.Index.llms-txt",
+          "title": "llms.txt 網站導覽",
+          "steps": "用共用組字規則驗證：站名與摘要轉成單行並去除 HTML、空白重點略過、連結文字跳脫中括號、網址空白與括號編碼、同段重複網址只列一次、過長說明截斷、空段落不輸出。人工：開啟前台 /llms.txt，另將測試站設為禁止全站搜尋收錄後再開一次。",
+          "expected": "內容為 Markdown：H1 網站名稱、引言為網站描述，條列網址、聯絡方式、一般運費方案與退貨天數，再依選單分段列出可收錄頁面、有上架商品的品牌標籤、最新 30 篇文章與退換貨說明、網站地圖；不逐一列出商品。全站禁止收錄時回 404。執行器只驗證共用組字規則，實際資料與路由需人工確認。",
+          "mode": "isolated",
+          "executor": "sandbox/llms-txt"
+        },
+        {
           "id": "Page.Index.directory-all-content",
           "title": "全商品與全文章資料範圍、分頁及唯讀查詢",
-          "steps": "在獨立記憶體站台建立公開、隱藏、過期、下架、其他站及會員限定商品，以及公開、隱藏、過期與其他站文章。呼叫實際目錄服務的 all-products／all-articles，檢查無關鍵字、殘留目錄 ID、偽造站台、跨頁及最大筆數、未知來源。 另以無 searchtext 的 search 商品／文章網址查詢上下則，驗證首末邊界、反向導覽及隱藏商品拒絕。 同步驗證名稱升降序反轉上下則、商品名稱過濾後單筆邊界、最大筆數截斷，以及有關鍵字的搜尋帶排序與名稱條件。",
-          "expected": "只回傳適用站台與訪客權限的公開有效內容，商品及文章分開；總筆數、分頁與最大筆數一致，回傳正確 detail 路由，不寫搜尋紀錄，未知來源拒絕。不代表 SQL 翻譯、瀏覽器或正式環境已驗證。 無搜尋字的正式商品／文章路由能取得同類公開相鄰 ID；首末空槽正確，不回傳隱藏、過期、下架、跨站內容或一般選單，也不寫搜尋紀錄。 所有商品及真實搜尋的排序／名稱篩選／筆數限制傳遞一致；明確排序反轉相鄰方向，單筆篩選雙向空槽。",
+          "steps": "在獨立記憶體站台建立公開、隱藏、過期、下架、其他站及會員限定商品，以及公開、隱藏、過期與其他站文章。呼叫實際目錄服務的 all-products／all-articles，檢查無關鍵字、殘留目錄 ID、偽造站台、跨頁及最大筆數、未知來源。 另以無 searchtext 的 search 商品／文章網址查詢上下則，驗證首末邊界、反向導覽及隱藏商品拒絕。 同步驗證名稱升降序反轉上下則、商品名稱過濾後單筆邊界、最大筆數截斷，以及有關鍵字的搜尋帶排序與名稱條件。 再以規格名稱、規格料號、規格描述搜尋商品，並建立隱藏規格與已刪除規格名稱作為反例。",
+          "expected": "只回傳適用站台與訪客權限的公開有效內容，商品及文章分開；總筆數、分頁與最大筆數一致，回傳正確 detail 路由，不寫搜尋紀錄，未知來源拒絕。不代表 SQL 翻譯、瀏覽器或正式環境已驗證。 無搜尋字的正式商品／文章路由能取得同類公開相鄰 ID；首末空槽正確，不回傳隱藏、過期、下架、跨站內容或一般選單，也不寫搜尋紀錄。 所有商品及真實搜尋的排序／名稱篩選／筆數限制傳遞一致；明確排序反轉相鄰方向，單筆篩選雙向空槽。 商品搜尋也比對顯示中規格的名稱（如 4L）、規格料號與規格描述；隱藏規格或已刪除規格名稱不會讓商品被搜到。",
           "mode": "isolated",
           "requiredFeatures": [
             "ProductList",
@@ -3397,7 +3444,9 @@
       "sources": [
         "Controllers/StoreSettingsController.cs",
         "Views/StoreSettings/Index.cshtml",
-        "Diagnostics/BackofficeObjectChecks.cs"
+        "Diagnostics/BackofficeObjectChecks.cs",
+        "Diagnostics/BackofficeSandboxOfferPolicyChecks.cs",
+        "../EtheriT.Coker.Application.Shared/Common/ProductOfferPolicyRules.cs"
       ],
       "cases": [
         {
@@ -3407,6 +3456,14 @@
           "expected": "實際服務成功且符合此項執行器定義的資料條件；無寫入。",
           "mode": "review",
           "executor": "object/shop-settings"
+        },
+        {
+          "id": "StoreSettings.Index.product-offer-policy",
+          "title": "退換貨設定與商品結構化資料運費、退貨政策",
+          "steps": "用共用規則驗證：滿額免運與滿額折抵的單件運費、免運與依箱計費、特殊方案排除、無運費方案；退貨天數解析、未設定不輸出、運費全免與需付費的退貨運費、宅配與自取的退貨方式；不可退貨標籤存成逗號分隔的標籤 Id，無效與重複 Id 忽略。人工：在商店設定「退換貨」區填退貨期限 7、說明頁 /站台代碼/shopping_note，用標籤選擇視窗選不可退貨標籤後儲存並重新整理（應顯示標籤名稱，刪除的標籤顯示已失效），替一個商品掛該標籤，檢視前台商品頁原始碼與提示。",
+          "expected": "一般方案依售價換算運費輸出 shippingDetails（台灣），特殊方案與依箱計費不輸出；未填退貨期限不輸出退貨政策；有填則輸出期限、退貨方式、退貨運費與說明頁連結。掛不可退貨標籤的商品輸出 MerchantReturnNotPermitted，商品頁不需 JS 即顯示提示文字（有說明頁時可點）。執行器只驗證共用規則，前台頁面與 Google 複合式結果測試需人工確認。",
+          "mode": "isolated",
+          "executor": "sandbox/product-offer-policy"
         },
         {
           "id": "StoreSettings.Index.load",
@@ -4815,6 +4872,13 @@
           "mode": "review"
         },
         {
+          "id": "SystemManagement.SEO.cookie-notice",
+          "title": "Cookie 提醒顯示方式",
+          "steps": "於隔離測試站的 SEO 設定，分別選自動、一律顯示、不顯示並保存重開。以無會員無追蹤碼、僅有 GA4 或 GTM、有會員、可購物四種站台，清除瀏覽資料後開啟前台；另測沒有自訂 Cookie 樣式的版型與手機寬度。",
+          "expected": "自動時，有會員、可購物或有 Google 追蹤碼的站台顯示，其餘不顯示；一律顯示與不顯示依設定生效；可購物的站台選不顯示仍會顯示。接受後不再出現，隱私權政策可開啟。人工規格，尚未執行。",
+          "mode": "external"
+        },
+        {
           "id": "SystemManagement.SEO.save",
           "title": "SEO 保存與站台隔離",
           "steps": "修改測試站 SEO 設定，儲存後重新載入。",
@@ -5323,7 +5387,10 @@
       "title": "後台登入",
       "sources": [
         "Controllers/AccountController.cs",
-        "Views/Account/Index.cshtml"
+        "Views/Account/Index.cshtml",
+        "Controllers/api/NavigationController.cs",
+        "Middleware/BackofficeNavigationPreferenceMiddleware.cs",
+        "../EtheriT.Coker.Authentication/Backoffice/BackofficeNavigationPreferenceCookie.cs"
       ],
       "cases": [
         {
@@ -5338,6 +5405,13 @@
           "title": "無權限與登入逾時",
           "steps": "以無 MVC 權限及逾時工作階段存取後台。",
           "expected": "拒絕未授權存取或要求登入，不洩露資料。",
+          "mode": "isolated"
+        },
+        {
+          "id": "Account.Index.last-location-report",
+          "title": "看過報表後重新登入",
+          "steps": "開啟檢貨單並捲動到圖片載入完成，登出後重新登入。再以 LastLocation Cookie 已記錄 /DXXRDV 網址的瀏覽器登入，並以 returnUrl=/DXXRDV?actionKey=getPage 開啟登入頁後登入。另開啟一般頁面，等背景請求完成後登出再登入。",
+          "expected": "回到最後開啟的檢貨單或一般頁面；Cookie 已記錄報表背景網址時進入歡迎頁。任何情況都不會停在 /DXXRDV 的 JSON 錯誤畫面。",
           "mode": "isolated"
         }
       ]
@@ -5386,6 +5460,51 @@
           "steps": "輸入不符規則、不一致及有效的新密碼。",
           "expected": "無效輸入拒絕；有效密碼可登入，舊密碼失效。",
           "mode": "isolated"
+        }
+      ]
+    },
+    {
+      "id": "Announcement.Detail",
+      "module": "帳號與工作階段",
+      "controller": "Announcement",
+      "action": "Detail",
+      "title": "公告內容",
+      "sources": [
+        "Controllers/AnnouncementController.cs",
+        "Views/Announcement/Detail.cshtml",
+        "wwwroot/js/Announcement/Index.js",
+        "wwwroot/css/Announcement/Announcement.css",
+        "../EtheriT.Coker.Application/Announcement/SystemAnnouncementAppService.cs",
+        "../EtheriT.Coker.Application.Shared/Announcement/AnnouncementFiles.cs",
+        "../EtheriT.Coker.Application/BackgroundJob/AnnouncementImageCleanupWorking.cs",
+        "../EtheriT.Coker.Web.Platform/Services/AnnouncementImageStore.cs",
+        "../EtheriT.Coker.Application.Shared/Announcement/AnnouncementHtml.cs",
+        "Helpers/AnnouncementContentTagHelper.cs",
+        "../EtheriT.Coker.Web.Platform/ClientApp/src/components/HtmlEditor.vue",
+        "../EtheriT.Coker.Web.Platform/ClientApp/src/views/AnnouncementEditView.vue"
+      ],
+      "cases": [
+        {
+          "id": "Announcement.Detail.custom-style-browser",
+          "title": "公告自訂樣式與後台畫面隔離驗收",
+          "mode": "review",
+          "steps": "環境：測試用 Platform 與後台，同版部署並重建兩邊前端資產。在 Platform 編輯公告，切到 HTML 原始碼貼上含 style（body、標籤選擇器、@media、@keyframes、CSS 變數、100vh）、main／article、class、id、空白裝飾標籤、表格與 details 的內容，來回切換可視化並改一個字後儲存，再重新開啟（維持上次儲存時的模式）。用電腦、平板、手機檢視按鈕切換寬度，核對 @media 效果且不會提示未儲存。另存一則含 script、onclick、javascript: 連結、外部樣式的公告，再直接在測試資料庫把已存公告的內容改成含 script 與 onclick（模擬資料被竄改），以及只有 style 沒有文字的公告。在編輯區內按 Ctrl+S，並核對未修改就離開時不提示未儲存。到後台開啟公告，縮放視窗、展開 details、點連結，並開啟一則舊公告與一則資安提醒。",
+          "expected": "來回切換與重新開啟後，標籤、class、id 與 style 保留，只有修改的文字改變；載入後不能復原成空白內容。script、事件、危險連結與外部樣式在存檔時移除，只有 style 的公告不能儲存。Ctrl+S 觸發頁面儲存。後台的選單、按鈕與字型不受公告 CSS 影響；公告高度隨內容與寬度調整且不會持續變高，連結開新分頁，開啟後列為已讀。編輯器不從外部網站載入程式。未執行的人工規格不列自動通過數。"
+        },
+        {
+          "id": "Announcement.Detail.images-browser",
+          "title": "公告圖片上傳、內嵌轉檔與文字大小驗收",
+          "mode": "review",
+          "steps": "環境：測試用 Platform 與後台的 VirtualDirectory:Announcements 指向同一個測試資料夾。在公告編輯器用圖片按鈕、貼上及拖曳各上傳一張圖，再上傳同一張圖、超過 10 MB 的圖、SVG 與改了副檔名的文字檔。在原始碼貼入 data: 的 PNG（img 與 CSS 背景各一）、內嵌 SVG 及其他網站的圖片後儲存。用文字大小選單改字級，並貼入 px 與 pt 的 font-size。到後台開啟公告，核對圖片、高度與字型；直接開啟資料夾內的非圖片檔網址，再把設定清空重新啟動兩站。",
+          "expected": "圖片以 /announcement-files/ 相對網址存入，後台可以顯示且不超出版面；相同圖片只有一個檔案。過大與不支援的檔案顯示原因。內嵌圖片存檔後變成檔案，內容不含 data:；內嵌 SVG 與外部圖片不能儲存，訊息指出第幾張與改法，編輯內容保留。文字大小選單與存檔後的 font-size 都是 rem，畫面大小不變。非圖片檔回 404。沒有設定資料夾時兩站仍可啟動，上傳顯示尚未設定。未執行的人工規格不列自動通過數。"
+        },
+        {
+          "id": "Announcement.Detail.sandbox-image-cleanup",
+          "title": "未使用公告圖片的每日清理",
+          "steps": "使用獨立記憶體資料庫與暫存資料夾，建立兩則公告共用、草稿使用、CSS 背景使用、已刪除公告使用、沒有公告使用、剛上傳與非公告產生的檔案，呼叫實際清理工作；再依序從兩則公告移除共用圖片並重跑。",
+          "expected": "只刪除超過 7 天且沒有任何公告使用的圖片；共用圖片要等最後一則公告移除後才刪。草稿、CSS、已刪除公告使用的圖片、7 天內的檔案與其他檔案都保留，資料夾不存在時略過且不建立。不連 SQL、不提交 Hangfire 工作，不代表真實共用資料夾的刪除權限已驗證。",
+          "mode": "isolated",
+          "executor": "sandbox/announcement-image-cleanup"
         }
       ]
     },

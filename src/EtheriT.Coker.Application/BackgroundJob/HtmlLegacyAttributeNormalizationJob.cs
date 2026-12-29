@@ -290,7 +290,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 outputHtml = stringHandler.HtmlEncode(sanitized.Html);
                 outputCss = sanitized.Css;
                 if (updatePageText)
-                    pageText = htmlProcessor.text(sanitized.Html);
+                    pageText = await SharedTables.SharedTableContent.WithTableTextAsync(db, htmlProcessor, row.WebsiteId, sanitized.Html, htmlProcessor.text(sanitized.Html));
             }
 
             return new NormalizedContent(

@@ -244,7 +244,10 @@
             }).always(function (result, state) {
                 if (editor.cokerAssetSession !== session) return;
                 if (state !== "success" || !result?.success) console.warn("本頁圖片清單讀取失敗", result?.error || result?.status);
-                co.Grapes.addCanvasFiles(editor);
+                // 等畫布的前台網址換成後台網址，避免同一張圖片列出兩次。
+                Promise.resolve(editor.cokerFrontUploadPaths?.settled()).then(function () {
+                    if (editor.cokerAssetSession === session) co.Grapes.addCanvasFiles(editor);
+                });
             });
         },
         // 同一張圖片可能以完整網址或編碼後的路徑書寫，比對前先統一。

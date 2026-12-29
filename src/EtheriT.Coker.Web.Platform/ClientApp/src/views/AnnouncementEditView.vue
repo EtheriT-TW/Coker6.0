@@ -1,8 +1,7 @@
 <script setup lang="ts">
-    import { computed, onMounted, ref, watch } from "vue";
+    import { computed, onMounted, ref } from "vue";
     import { useRoute, useRouter } from "vue-router";
-    import { DxHtmlEditor, DxItem, DxToolbar } from "devextreme-vue/html-editor";
-    import { ApiError, FormFieldErrors, requestAlert, requestConfirm, useManagedForm } from "@/core/coker";
+    import { ApiError, FormFieldErrors, requestAlert, useManagedForm } from "@/core/coker";
     import {
         ANNOUNCEMENT_STATUS_OPTIONS,
         ANNOUNCEMENT_TITLE_MAX,
@@ -11,18 +10,25 @@
         emptyAnnouncementForm,
         fetchAnnouncement,
         toAnnouncementForm,
+        uploadAnnouncementImage,
         updateAnnouncement
     } from "@/services/announcement-api";
     import type { AnnouncementDetail, AnnouncementForm } from "@/types/announcement";
     import DateField from "@/components/DateField.vue";
+    import HtmlEditor from "@/components/HtmlEditor.vue";
 
     const LIST_PATH = "/announcements";
-    const EDITOR_HEIGHT = 420;
-    const HEADER_LEVELS: Array<number | boolean> = [false, 2, 3, 4];
-    const CONTENT_ROWS = 18;
-    const CONTENT_PLACEHOLDER = "<p>公告內容</p>";
-    // 預覽套用後台同版 Bootstrap（wwwroot/lib 是從 Web.MVC 複製來的 5.3.8），外觀才接近後台公告頁
-    const PREVIEW_STYLESHEET = "/lib/bootstrap/dist/css/bootstrap.min.css";
+    const EDITOR_HEIGHT = 520;
+    // 後台公告頁（Web.MVC Views/Announcement/Detail.cshtml）用同一份 Bootstrap 與基本樣式，兩邊要一起改
+    const CONTENT_STYLESHEETS = [
+        "/lib/bootstrap/dist/css/bootstrap.min.css",
+        "https://fonts.googleapis.com/css2?family=Work+Sans:wght@400;600;700&display=swap"
+    ];
+    const CONTENT_STYLE =
+        'body{margin:0;font-family:"Work Sans","Microsoft JhengHei",sans-serif;font-size:.9375rem;font-weight:300;line-height:1.5;color:#4e565a;background:#fff;overflow-wrap:anywhere}' +
+        "img{max-width:100%;height:auto}table{display:block;max-width:100%;overflow-x:auto}";
+    // 後台公告頁在各裝置上的內容寬度（裝置寬度扣掉頁面與公告框的留白），內容的 @media 才會和實際相同
+    const CONTENT_WIDTHS = { tablet: 768 - 74, phone: 375 - 58 };
 
     const route = useRoute();
     const router = useRouter();
@@ -35,6 +41,8 @@
 
     const loading = ref(false);
     const pageError = ref("");
+    // 編輯模式（true＝HTML 原始碼）隨公告一起儲存，但只切換模式不算修改內容，所以不放在表單裡
+    const sourceMode = ref(false);
 
     const form = useManagedForm<AnnouncementForm, AnnouncementDetail>({
         id: "platform-announcement-editor",
@@ -49,8 +57,8 @@
             pageError.value = "";
         },
         save: values => isEdit.value
-            ? updateAnnouncement(announcementId.value, values)
-            : createAnnouncement(values),
+            ? updateAnnouncement(announcementId.value, values, sourceMode.value)
+            : createAnnouncement(values, sourceMode.value),
         afterSave: () => {
             void router.push(LIST_PATH);
         },
@@ -69,33 +77,6 @@
     });
 
     const isFormLocked = computed(() => loading.value || form.isSaving.value);
-    const isSourceMode = computed(() => form.model.value.UseHtmlSource);
-
-    const previewDocument = computed(() =>
-        `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="utf-8">` +
-        `<link rel="stylesheet" href="${PREVIEW_STYLESHEET}"></head>` +
-        `<body class="p-3">${form.model.value.Content}</body></html>`);
-
-    // 沙箱 iframe 在外層重新排版時可能沒重畫而變空白：內容一有變動就換 key 重建預覽
-    const previewVersion = ref(0);
-    watch(() => form.model.value.Content, () => { previewVersion.value++; });
-
-    function switchToSource(): void {
-        form.model.value.UseHtmlSource = true;
-    }
-
-    // 可視化編輯器（Quill）不認得的排版會被丟掉，切回前先確認
-    async function switchToVisual(): Promise<void> {
-        if (!isSourceMode.value) return;
-        const confirmed = await requestConfirm({
-            title: "切換回可視化編輯",
-            message: "可視化編輯器只支援段落、標題、粗斜體、清單、連結、顏色與對齊；原始碼裡的其他排版（例如 div、表格、class）切換後會被移除，儲存後無法復原。確定要切換嗎？",
-            icon: "warning",
-            confirmText: "切換",
-            tone: "danger"
-        });
-        if (confirmed) form.model.value.UseHtmlSource = false;
-    }
 
     function cancel(): void {
         void router.push(LIST_PATH);
@@ -107,7 +88,9 @@
         loading.value = true;
         try {
             // 用 reset 載入，才不會一進頁面就被標成「尚未儲存」
-            form.reset(toAnnouncementForm(await fetchAnnouncement(announcementId.value)));
+            const detail = await fetchAnnouncement(announcementId.value);
+            form.reset(toAnnouncementForm(detail));
+            sourceMode.value = detail.UseHtmlSource;
         }
         catch (error) {
             console.error(error);
@@ -181,84 +164,19 @@
         <fieldset class="form-card form-section"
                   aria-labelledby="section-announcement-content-title"
                   :disabled="isFormLocked">
-            <div class="form-section-heading announcement-content-heading">
+            <div class="form-section-heading">
                 <span id="section-announcement-content-title">公告內容 <i class="form-required">*</i></span>
-                <div class="announcement-mode-switch" role="group" aria-label="編輯模式">
-                    <button type="button"
-                            class="announcement-mode-switch__button"
-                            :class="{ 'is-active': !isSourceMode }"
-                            :aria-pressed="!isSourceMode"
-                            @click="switchToVisual">
-                        <span class="material-symbols-outlined" aria-hidden="true">edit_note</span>
-                        <span>可視化</span>
-                    </button>
-                    <button type="button"
-                            class="announcement-mode-switch__button"
-                            :class="{ 'is-active': isSourceMode }"
-                            :aria-pressed="isSourceMode"
-                            @click="switchToSource">
-                        <span class="material-symbols-outlined" aria-hidden="true">code</span>
-                        <span>HTML 原始碼</span>
-                    </button>
-                </div>
             </div>
 
-            <!-- 用 v-if 而不是隱藏：原始碼模式時不建立可視化編輯器，內容才不會被它改寫 -->
-            <div v-if="!isSourceMode" class="form-field">
-                <DxHtmlEditor v-model:value="form.model.value.Content"
-                              :height="EDITOR_HEIGHT"
-                              :read-only="isFormLocked">
-                    <DxToolbar :multiline="true">
-                        <DxItem name="undo" />
-                        <DxItem name="redo" />
-                        <DxItem name="separator" />
-                        <DxItem name="header" :accepted-values="HEADER_LEVELS" />
-                        <DxItem name="separator" />
-                        <DxItem name="bold" />
-                        <DxItem name="italic" />
-                        <DxItem name="underline" />
-                        <DxItem name="strike" />
-                        <DxItem name="separator" />
-                        <DxItem name="color" />
-                        <DxItem name="background" />
-                        <DxItem name="separator" />
-                        <DxItem name="orderedList" />
-                        <DxItem name="bulletList" />
-                        <DxItem name="separator" />
-                        <DxItem name="alignLeft" />
-                        <DxItem name="alignCenter" />
-                        <DxItem name="alignRight" />
-                        <DxItem name="separator" />
-                        <DxItem name="link" />
-                        <DxItem name="separator" />
-                        <DxItem name="clear" />
-                    </DxToolbar>
-                </DxHtmlEditor>
-            </div>
-
-            <div v-else class="announcement-html-editor">
-                <div class="form-field">
-                    <label>
-                        <span>HTML 原始碼</span>
-                        <textarea v-model="form.model.value.Content"
-                                  class="announcement-html-editor__source"
-                                  :rows="CONTENT_ROWS"
-                                  :placeholder="CONTENT_PLACEHOLDER"
-                                  spellcheck="false"></textarea>
-                    </label>
-                    <p class="field-note">可用 class 套用後台的 Bootstrap 樣式；script、style、iframe、img 與 on 開頭的事件屬性會在存檔時自動移除。</p>
-                </div>
-                <div class="form-field">
-                    <span class="announcement-html-editor__label">預覽</span>
-                    <!-- sandbox 不給任何權限：預覽內容裡的 script 不會執行 -->
-                    <iframe :key="previewVersion"
-                            class="announcement-html-editor__preview"
-                            title="公告內容預覽"
-                            sandbox=""
-                            :srcdoc="previewDocument"></iframe>
-                    <p class="field-note">預覽已套用後台的 Bootstrap 樣式，字型與外框仍以後台公告頁為準。</p>
-                </div>
-            </div>
+            <HtmlEditor v-model="form.model.value.Content"
+                        v-model:source-mode="sourceMode"
+                        :height="EDITOR_HEIGHT"
+                        :read-only="isFormLocked"
+                        :stylesheets="CONTENT_STYLESHEETS"
+                        :content-style="CONTENT_STYLE"
+                        :device-widths="CONTENT_WIDTHS"
+                        :upload-image="uploadAnnouncementImage" />
+            <p class="field-note">可使用 style 標籤與 class 排版；script 與外部樣式檔會在存檔時移除。圖片請上傳，不可使用其他網站的圖片網址。</p>
 
             <FormFieldErrors :errors="form.getErrors('Content')" />
             <p v-if="isEdit" class="field-note">修改已發布的公告不會讓客戶重新收到未讀通知。</p>
@@ -279,102 +197,3 @@
         </div>
     </form>
 </template>
-
-<style scoped>
-.announcement-content-heading {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: .75rem;
-}
-
-.announcement-mode-switch {
-    display: inline-flex;
-    border: 1px solid #cfd6e2;
-    border-radius: 6px;
-    overflow: hidden;
-}
-
-.announcement-mode-switch__button {
-    display: inline-flex;
-    align-items: center;
-    gap: .3rem;
-    padding: .35rem .75rem;
-    border: 0;
-    background: #fff;
-    color: var(--platform-ink);
-    font-size: .85rem;
-    cursor: pointer;
-}
-
-.announcement-mode-switch__button + .announcement-mode-switch__button {
-    border-left: 1px solid #cfd6e2;
-}
-
-.announcement-mode-switch__button .material-symbols-outlined {
-    font-size: 18px;
-}
-
-.announcement-mode-switch__button:hover:not(:disabled):not(.is-active) {
-    background: var(--platform-primary-soft);
-}
-
-.announcement-mode-switch__button.is-active {
-    background: var(--platform-primary);
-    color: #fff;
-}
-
-.announcement-mode-switch__button:focus-visible {
-    outline: 2px solid var(--platform-primary);
-    outline-offset: -2px;
-}
-
-.announcement-mode-switch__button:disabled {
-    cursor: not-allowed;
-    opacity: .6;
-}
-
-.announcement-html-editor {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
-}
-
-.announcement-html-editor__source {
-    min-height: 24rem;
-    font-family: Consolas, "Courier New", monospace;
-    font-size: .875rem;
-    line-height: 1.5;
-    resize: vertical;
-}
-
-.announcement-html-editor__label {
-    font-weight: 600;
-}
-
-.announcement-html-editor__preview {
-    width: 100%;
-    min-height: 24rem;
-    border: 1px solid #cfd6e2;
-    border-radius: 6px;
-    background: #fff;
-}
-
-@media (max-width: 1100px) {
-    .announcement-html-editor {
-        grid-template-columns: 1fr;
-    }
-}
-
-@media (max-width: 520px) {
-    .announcement-mode-switch {
-        width: 100%;
-    }
-
-    .announcement-mode-switch__button {
-        flex: 1 1 50%;
-        justify-content: center;
-    }
-}
-</style>

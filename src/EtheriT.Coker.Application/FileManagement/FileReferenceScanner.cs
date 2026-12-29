@@ -259,6 +259,11 @@ namespace EtheriT.Coker.Application.FileManagement
                 item.Img, item.Description
             }));
 
+            var sharedTables = await db.SharedTables.AsNoTracking()
+                .Where(item => item.FK_WebsiteId == websiteId && !item.IsDeleted)
+                .Select(item => new { item.SaveHtml, item.Html }).ToListAsync(cancellationToken);
+            sharedTables.ForEach(item => texts.AddRange(new[] { item.SaveHtml, item.Html }));
+
             texts.AddRange(await (
                 from contact in db.Contacts.AsNoTracking()
                 join menu in db.WebMenus.AsNoTracking()

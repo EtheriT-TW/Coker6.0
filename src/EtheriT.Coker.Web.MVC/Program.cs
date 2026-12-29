@@ -256,6 +256,7 @@ builder.Services.AddScoped<IFrontRoleContextService, FrontRoleContextService>();
 builder.Services.AddScoped<IProductDisplayPriceService, ProductDisplayPriceService>();
 builder.Services.AddScoped<IHtmlContentAppService, HtmlContentAppService>();
 builder.Services.AddScoped<ITechnicalCertificateAppService, TechnicalCertificateAppService>();
+builder.Services.AddScoped<EtheriT.Coker.Application.SharedTables.SharedTableAppService>();
 builder.Services.AddScoped<IWebMenuApplication, WebMenuApplication>();
 builder.Services.AddScoped<ImportAppService>();
 builder.Services.AddScoped<StringHandler>();
@@ -675,6 +676,9 @@ foreach (var uploadRoot in uploadRoots)
 // 其他固定虛擬目錄維持原本方式
 app.UseVirtualDirectory("shared", builder.Configuration.GetValue<string>("VirtualDirectory:Shared"));
 app.UseVirtualDirectory("layout", builder.Configuration.GetValue<string>("VirtualDirectory:Layout"));
+
+// Platform 上傳的公告圖片，只提供白名單內的圖片格式
+app.UseAnnouncementFiles(builder.Configuration, app.Logger);
 
 app.UseHttpsRedirection();
 

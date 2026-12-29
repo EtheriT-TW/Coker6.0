@@ -582,3 +582,29 @@ a[href="https://translate.google.com"] {
         padding-left: 0px;
     }
 }
+
+/* Cookie 提醒基本樣式：供沒有自訂樣式的版型使用，各版型樣式在後載入可覆寫 */
+.cookie {
+    z-index: 1000;
+    background-color: #000000aa;
+    display: none;
+}
+
+    .cookie.show {
+        display: flex;
+    }
+
+.cookie_text {
+    text-align: justify;
+    width: 60vw;
+}
+
+.btn_cookie_accept {
+    background-color: #b73925;
+    cursor: pointer;
+}
+
+.btn_cookie_reject {
+    background-color: gray;
+    cursor: pointer;
+}

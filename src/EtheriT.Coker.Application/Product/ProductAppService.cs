@@ -1146,7 +1146,8 @@ namespace EtheriT.Coker.Application.Product
                     tagMap.TryGetValue(p.Id, out var tagsText);
                     var brandInfo = ProductBrandRules.Resolve(
                         brandTagMap.TryGetValue(p.Id, out var brandTags) ? brandTags : null,
-                        siteDefaultBrandName);
+                        siteDefaultBrandName,
+                        p.Title);
                     stockMap.TryGetValue(p.Id, out var stockInfo);
                     var stockQuantity = stockInfo?.StockQuantity ?? 0;
                     var alertQuantity = stockInfo?.AlertQuantity ?? 0;
@@ -2552,7 +2553,7 @@ namespace EtheriT.Coker.Application.Product
                         true
                     );
 
-                    prod.PageText = htmlProcessor.text(sanitized.Html);
+                    prod.PageText = await SharedTables.SharedTableContent.WithTableTextAsync(db, htmlProcessor, prod.FK_WebsiteId, sanitized.Html, htmlProcessor.text(sanitized.Html));
                     prod.Html = stringHandler.HtmlEncode(sanitized.Html);
                     prod.Css = sanitized.Css;
                     prod.LastModificationTime = DateTime.Now;
@@ -2866,6 +2867,13 @@ namespace EtheriT.Coker.Application.Product
                 .Where(e => e.Id == websiteId)
                 .Select(e => e.DefaultBrandName)
                 .FirstOrDefaultAsync();
+            var tagIds = await (
+                from ta in db.Tag_Associates.AsNoTracking()
+                join t in db.Tags.AsNoTracking() on ta.FK_TId equals t.Id
+                where ta.Type == TagAssociateTypeEnum.商品 && ta.FK_AId == product.Id
+                   && !ta.IsDeleted && !t.IsDeleted && t.FK_WebsiteId == websiteId
+                select t.Id
+            ).Distinct().ToListAsync();
 
             return new ProductSeoDataDto
             {
@@ -2879,7 +2887,9 @@ namespace EtheriT.Coker.Application.Product
                 Variants = variants,
                 Brand = ProductBrandRules.Resolve(
                     brandTags.TryGetValue(product.Id, out var tags) ? tags : null,
-                    siteDefaultBrandName)
+                    siteDefaultBrandName,
+                    product.Title),
+                TagIds = tagIds
             };
         }
 
@@ -3067,7 +3077,7 @@ namespace EtheriT.Coker.Application.Product
             {
                 product.Html = stringHandler.HtmlEncode(sanitized.Html);
                 product.Css = sanitized.Css;
-                product.PageText = htmlProcessor.text(sanitized.Html);
+                product.PageText = await SharedTables.SharedTableContent.WithTableTextAsync(db, htmlProcessor, product.FK_WebsiteId, sanitized.Html, htmlProcessor.text(sanitized.Html));
                 await loginUserData.SaveChanges(product);
             }
 

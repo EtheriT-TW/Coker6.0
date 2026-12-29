@@ -1,3 +1,4 @@
+using EtheriT.Coker.Application.Shared.Announcement;
 using EtheriT.Coker.Authentication.Backoffice;
 using EtheriT.Coker.Core.Models;
 using EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore;
@@ -15,8 +16,13 @@ namespace EtheriT.Coker.Web.Platform.Controllers.Api;
 [Route("api/announcements")]
 [Authorize(Policy = BackofficeAuthorizationPolicies.PlatformDataManagement)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class AnnouncementsController(CokerDbContext db, PlatformAuditor auditor) : ControllerBase
+public sealed class AnnouncementsController(
+    CokerDbContext db,
+    PlatformAuditor auditor,
+    AnnouncementImageStore images) : ControllerBase
 {
+    private const int ContentMaxLength = 200000;
+
     [HttpGet]
     public async Task<List<AnnouncementListItemDto>> GetList()
     {
@@ -50,10 +56,11 @@ public sealed class AnnouncementsController(CokerDbContext db, PlatformAuditor a
     [HttpPost]
     public async Task<ActionResult<AnnouncementDetailDto>> Create(AnnouncementSaveRequest request)
     {
-        var content = ValidateContent(request);
+        var content = await ValidateContentAsync(request);
         if (!ModelState.IsValid)
             return ValidationProblem(ModelState);
 
+        images.Renew(content);
         var announcement = new SystemAnnouncement();
         Apply(request, content, announcement);
         // 新增時最後編輯＝建立當下，清單「最後編輯」欄才不會是空的
@@ -73,23 +80,57 @@ public sealed class AnnouncementsController(CokerDbContext db, PlatformAuditor a
         if (announcement is null)
             return NotFound();
 
-        var content = ValidateContent(request);
+        var content = await ValidateContentAsync(request);
         if (!ModelState.IsValid)
             return ValidationProblem(ModelState);
 
+        images.Renew(announcement.Content);
+        images.Renew(content);
         Apply(request, content, announcement);
         await auditor.SaveChangesAsync(HttpContext.RequestAborted);
 
         return ToDetail(announcement);
     }
 
-    /// <summary>回傳清理後的內容；清理後沒有文字時寫入 ModelState。</summary>
-    private string ValidateContent(AnnouncementSaveRequest request)
+    /// <summary>上傳公告圖片，回傳寫進內容的相對網址。</summary>
+    [HttpPost("images")]
+    [RequestSizeLimit(AnnouncementImageStore.MaxBytes + 1024 * 1024)]
+    public async Task<ActionResult<AnnouncementImageDto>> UploadImage(IFormFile file)
     {
-        var content = AnnouncementHtml.Sanitize(request.Content);
-        if (!AnnouncementHtml.HasVisibleContent(content))
-            ModelState.AddModelError(nameof(request.Content), "請輸入公告內容。");
-        return content;
+        using var stream = new MemoryStream();
+        await file.CopyToAsync(stream, HttpContext.RequestAborted);
+        try
+        {
+            return new AnnouncementImageDto(await images.SaveAsync(stream.ToArray(), HttpContext.RequestAborted));
+        }
+        catch (AnnouncementImageException exception)
+        {
+            ModelState.AddModelError(nameof(file), exception.Message);
+            return ValidationProblem(ModelState);
+        }
+    }
+
+    /// <summary>回傳可存檔的內容：內嵌圖片轉成檔案，再清理 HTML；有問題時寫入 ModelState。</summary>
+    private async Task<string> ValidateContentAsync(AnnouncementSaveRequest request)
+    {
+        try
+        {
+            var html = await images.StoreInlineImagesAsync(request.Content, HttpContext.RequestAborted);
+            var result = AnnouncementHtml.Sanitize(html);
+            foreach (var error in result.ImageErrors)
+                ModelState.AddModelError(nameof(request.Content), error);
+
+            if (result.ImageErrors.Count == 0 && !AnnouncementHtml.HasVisibleContent(result.Content))
+                ModelState.AddModelError(nameof(request.Content), "請輸入公告內容。");
+            if (result.Content.Length > ContentMaxLength)
+                ModelState.AddModelError(nameof(request.Content), "公告內容過長，請精簡後再儲存。");
+            return result.Content;
+        }
+        catch (AnnouncementImageException exception)
+        {
+            ModelState.AddModelError(nameof(request.Content), exception.Message);
+            return string.Empty;
+        }
     }
 
     private static void Apply(AnnouncementSaveRequest request, string content, SystemAnnouncement announcement)

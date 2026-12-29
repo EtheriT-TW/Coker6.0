@@ -27,6 +27,7 @@ import {
 import 'grapesjs/dist/css/grapes.min.css';
 import './styles/imageListEditor.css';
 import './styles/swiperEditor.css';
+import './styles/tableEditor.css';
 import './styles/componentInsert/Modal.css';
 import './styles/richText/Index.css';
 import './styles/aiAssistant.css';

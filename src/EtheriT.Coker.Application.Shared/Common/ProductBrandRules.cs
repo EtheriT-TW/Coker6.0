@@ -40,6 +40,8 @@ namespace EtheriT.Coker.Application.Shared.Common
         public string? TagTitle { get; set; }
         /// <summary>衝突時列出的品牌名稱，供後台顯示。</summary>
         public List<string> ConflictNames { get; set; } = new();
+        /// <summary>有多個品牌標籤，但依商品名稱判斷出其中一個（ConflictNames 保留全部名稱）。</summary>
+        public bool ResolvedByTitle { get; set; }
 
         public string SourceLabel => Source switch
         {
@@ -51,6 +53,7 @@ namespace EtheriT.Coker.Application.Shared.Common
 
         public string DisplayText => Source switch
         {
+            ProductBrandSourceEnum.Tag when ResolvedByTitle => $"{Name}（依商品名稱，另有：{string.Join("、", ConflictNames.Where(n => !string.Equals(n, Name, StringComparison.OrdinalIgnoreCase)))}）",
             ProductBrandSourceEnum.Tag or ProductBrandSourceEnum.SiteDefault => $"{Name}（{SourceLabel}）",
             ProductBrandSourceEnum.Conflict => $"多個品牌標籤：{string.Join("、", ConflictNames)}",
             _ => "未設定"
@@ -67,7 +70,12 @@ namespace EtheriT.Coker.Application.Shared.Common
         /// <summary>前台標籤搜尋頁的關鍵字代號（與商品頁標籤連結相同）。</summary>
         public const string TagSearchType = "-2";
 
-        public static ProductBrandInfo Resolve(IEnumerable<ProductBrandTag>? brandTags, string? siteDefaultBrandName)
+        /// <summary>
+        /// 品牌判斷：品牌標籤 → 網站預設品牌 → 無。
+        /// 商品有多個不同品牌標籤時，若給了商品名稱，取名稱中最早出現的品牌（例如「ODK 帝國蠟」同時掛 ODK、TACSystem → ODK）；
+        /// 名稱裡都沒出現或無法分出先後，才算衝突、不輸出品牌。
+        /// </summary>
+        public static ProductBrandInfo Resolve(IEnumerable<ProductBrandTag>? brandTags, string? siteDefaultBrandName, string? productTitle = null)
         {
             var tags = (brandTags ?? Enumerable.Empty<ProductBrandTag>())
                 .Where(tag => !string.IsNullOrWhiteSpace(tag.Name))
@@ -80,6 +88,21 @@ namespace EtheriT.Coker.Application.Shared.Common
 
             if (names.Count > 1)
             {
+                var winner = PickByTitle(names, productTitle);
+                if (winner != null)
+                {
+                    var winnerTag = tags.First(tag => string.Equals(tag.Name, winner, StringComparison.OrdinalIgnoreCase));
+                    return new ProductBrandInfo
+                    {
+                        Name = winnerTag.Name,
+                        Source = ProductBrandSourceEnum.Tag,
+                        TagId = winnerTag.TagId,
+                        TagTitle = winnerTag.Title.Trim(),
+                        ConflictNames = names,
+                        ResolvedByTitle = true
+                    };
+                }
+
                 return new ProductBrandInfo
                 {
                     Source = ProductBrandSourceEnum.Conflict,
@@ -104,6 +127,85 @@ namespace EtheriT.Coker.Application.Shared.Common
                 ? new ProductBrandInfo { Source = ProductBrandSourceEnum.None }
                 : new ProductBrandInfo { Name = siteDefault, Source = ProductBrandSourceEnum.SiteDefault };
         }
+
+        /// <summary>多個品牌時，回傳商品名稱中最早出現的品牌名稱；沒有或分不出先後時回傳 null。</summary>
+        private static string? PickByTitle(List<string> names, string? productTitle)
+        {
+            var title = PrepareForMatch(productTitle);
+            if (title.Length == 0) return null;
+
+            var positions = names.Select(name =>
+            {
+                // 比對用字詞：品牌名稱本身與拆出的字詞（例如 Mercedes-Benz → mercedes benz、mercedes、benz）。
+                // 拆出的字詞至少 4 個字母或 2 個中日韓文字，避免 Red Line 的 red 這類常見字誤判。
+                // 不用標籤名稱的字詞：標籤常含「快樂跑」「原廠共用區」這類系列或分類字，會誤判。
+                var full = PrepareForMatch(name);
+                var keys = new List<string>();
+                if (IsUsableKey(full)) keys.Add(full);
+                keys.AddRange(full.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .Where(key => key.Length >= 4 || (key.Length >= 2 && key.Any(IsCjk))));
+                var best = keys.Distinct()
+                    .Select(key => FindWord(title, key))
+                    .Where(index => index >= 0)
+                    .DefaultIfEmpty(int.MaxValue)
+                    .Min();
+                return (Name: name, Position: best);
+            }).OrderBy(x => x.Position).ToList();
+
+            if (positions[0].Position == int.MaxValue) return null;
+            if (positions.Count > 1 && positions[1].Position == positions[0].Position) return null;
+            return positions[0].Name;
+        }
+
+        /// <summary>
+        /// 轉小寫、去掉撇號（Dr. Beasley's／Dr. Beasley‘s 視為相同），其餘標點換成空白。
+        /// </summary>
+        private static string PrepareForMatch(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+            var builder = new StringBuilder(value.Length);
+            var space = false;
+            foreach (var ch in value)
+            {
+                if (ch is '\'' or '’' or '‘' or '`' or '´') continue;
+                if (char.IsLetterOrDigit(ch))
+                {
+                    builder.Append(char.ToLowerInvariant(ch));
+                    space = false;
+                }
+                else if (!space && builder.Length > 0)
+                {
+                    builder.Append(' ');
+                    space = true;
+                }
+            }
+            return builder.ToString().TrimEnd();
+        }
+
+        /// <summary>
+        /// 找字詞位置。英數字詞前後不能緊接英數字（ATE 不會比對到 Water、303 不會比對到料號裡的數字）；
+        /// 中日韓文字詞不限前後。
+        /// </summary>
+        private static int FindWord(string title, string key)
+        {
+            var cjk = key.Any(IsCjk);
+            for (var index = title.IndexOf(key, StringComparison.Ordinal); index >= 0;
+                 index = title.IndexOf(key, index + 1, StringComparison.Ordinal))
+            {
+                if (cjk) return index;
+                var before = index == 0 || !char.IsAsciiLetterOrDigit(title[index - 1]);
+                var afterIndex = index + key.Length;
+                var after = afterIndex >= title.Length || !char.IsAsciiLetterOrDigit(title[afterIndex]);
+                if (before && after) return index;
+            }
+            return -1;
+        }
+
+        private static bool IsCjk(char ch) => ch >= 0x2E80;
+
+        /// <summary>太短的字詞容易誤判：中日韓文至少 2 字，其他至少 3 字。</summary>
+        private static bool IsUsableKey(string key) =>
+            key.Length >= 3 || (key.Length == 2 && key.Any(IsCjk));
 
         /// <summary>與前台 co.Directory.encodeSearchKeyword 相同：~b64~ + UTF-8 base64url。</summary>
         public static string EncodeSearchKeyword(string? value)

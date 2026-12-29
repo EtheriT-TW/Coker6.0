@@ -271,6 +271,7 @@ internal sealed class FilePathChange
         await Read("TechnicalCertificate", db.TechnicalCertificates.Where(item => item.FK_WebsiteId == websiteId),
             nameof(TechnicalCertificate.SaveHtml), nameof(TechnicalCertificate.SaveCss), nameof(TechnicalCertificate.Html),
             nameof(TechnicalCertificate.Css), nameof(TechnicalCertificate.Img), nameof(TechnicalCertificate.Description));
+        await Read("SharedTable", db.SharedTables.Where(item => item.FK_WebsiteId == websiteId), nameof(SharedTable.SaveHtml), nameof(SharedTable.Html));
         await Read("Contact", from contact in db.Contacts join menu in db.WebMenus on contact.FK_WebMenuId equals menu.Id
                               where menu.FK_WebsiteId == websiteId select contact, nameof(Contact.Html));
         await Read("JsonObject", db.JsonObjects.Where(item => item.FK_WebsiteId == websiteId), nameof(JsonObject.Json));

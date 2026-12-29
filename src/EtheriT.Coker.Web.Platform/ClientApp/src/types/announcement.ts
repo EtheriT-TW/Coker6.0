@@ -30,6 +30,4 @@ export interface AnnouncementForm {
     Content: string;
     PublishDate: string;
     Status: AnnouncementStatus;
-    /** true＝HTML 原始碼模式；false＝可視化編輯器 */
-    UseHtmlSource: boolean;
 }

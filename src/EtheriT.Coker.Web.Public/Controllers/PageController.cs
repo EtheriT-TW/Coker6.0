@@ -231,8 +231,21 @@ namespace EtheriT.Coker.Web.Public.Controllers
                         Request.PathBase.ToUriComponent() + target + Request.QueryString.ToUriComponent());
                 if (Middlewares.OldUrlHandler.Eligible(Request)) return await MissingAsync();
             }
+            // 網址明確寫了本站代號（/{org} 或 /{org}/home），才 301 到唯一的首頁網址；不認得的代號維持原本處理。
+            var requestedHomeAlias = string.IsNullOrEmpty(option) &&
+                string.Equals(website, defaultData.OrgName, StringComparison.OrdinalIgnoreCase);
             if (website != defaultData.OrgName) website = defaultData.OrgName;
             var siteId = defaultData.Id;
+            if (requestedHomeAlias && string.Equals(key, "home", StringComparison.OrdinalIgnoreCase) &&
+                (HttpMethods.IsGet(Request.Method) || HttpMethods.IsHead(Request.Method)))
+            {
+                // 首頁只保留一個網址：根站台為 /，其他站台為 /{org}。
+                var homePath = siteId == rootSiteId ? "/" : "/" + Uri.EscapeDataString(website ?? string.Empty);
+                var currentPath = Request.Path.ToUriComponent();
+                if (!string.Equals(currentPath.TrimEnd('/'), homePath.TrimEnd('/'), StringComparison.OrdinalIgnoreCase))
+                    return LocalRedirectPermanent(
+                        Request.PathBase.ToUriComponent() + homePath + Request.QueryString.ToUriComponent());
+            }
             using var setupTiming = PageRequestTiming.Begin(HttpContext, "page-setup");
             // 服務已回傳當次查詢建立的 DTO 清單，直接重用，避免 JSON 字串與第二份物件配置。
             var freight = (List<FreightDisplayDto>)(await freightAppService.GetDisplay()).Value!;
@@ -241,7 +254,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
             // 原本 JSON 轉換會略過 EditorHtml；前台顯示不需要保留編輯器來源內容。
             foreach (var ad in enterAds) ad.EditorHtml = null;
             var settings = await storeSetAppService.GetValuesByGroupsAsync(siteId,
-                new long[] { 1, 2, 5, 7, SearchIndexRules.SiteSettingGroupId }, new long[] { 7 });
+                new long[] { 1, 2, 5, 7, SearchIndexRules.SiteSettingGroupId, CookieNoticeRules.SettingGroupId }, new long[] { 7 });
             var SEO = settings[1];
             var siteNoIndex = SearchIndexRules.SiteNoIndex(settings[SearchIndexRules.SiteSettingGroupId].storeSetDetails?
                 .Find(e => e.key == SearchIndexRules.SiteSettingKey)?.value);
@@ -263,6 +276,12 @@ namespace EtheriT.Coker.Web.Public.Controllers
             var prodCatalog = StoreSet.storeSetDetails?.Find(e => e.key == "prodCatalog");
             var productPageLayout = StoreSet.storeSetDetails?.Find(e => e.key == "ProductPageLayout");
             var priceOrder = StoreSet.storeSetDetails?.Find(e => e.key == "priceOrder");
+            string? StoreSetText(string settingKey)
+            {
+                var values = StoreSet.storeSetDetails?.Find(e => e.key == settingKey)?.value;
+                var text = values == null ? null : string.Join(",", values).Trim();
+                return string.IsNullOrEmpty(text) ? null : text;
+            }
             var priceCurrencySetting = StoreSet.storeSetDetails?.Find(e => e.key == "priceCurrency");
             var priceCurrency = CurrencyCatalog.Resolve(priceCurrencySetting?.value?.FirstOrDefault());
             var invoiceMode = StoreSet.storeSetDetails?
@@ -887,22 +906,45 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     rootUri,
                     model.PageData.ImageUrl);
 
+                // 運費與退貨政策：運費從一般運費方案帶出；退貨天數、說明頁、不可退貨標籤來自商店設定。
+                var shippingPlans = ProductOfferPolicyRules.GeneralPlans(freight);
+                var noReturn = ProductOfferPolicyRules.IsNoReturn(
+                    productSeoData.TagIds,
+                    ProductOfferPolicyRules.ParseTagIds(StoreSetText(ProductOfferPolicyRules.NoReturnTagKey)));
+                var returnPolicyUrl = ResolveSiteAbsoluteUrl(rootUri, StoreSetText(ProductOfferPolicyRules.ReturnPolicyUrlKey));
+                var returnPolicy = ProductOfferPolicyRules.BuildReturnPolicy(
+                    noReturn,
+                    ProductOfferPolicyRules.ParseReturnDays(StoreSetText(ProductOfferPolicyRules.ReturnDaysKey)),
+                    returnPolicyUrl,
+                    shippingPlans);
+                if (noReturn)
+                {
+                    // 不可退貨須在購買前清楚告知，商品頁固定顯示提示文字（不依賴 JS）。
+                    ViewBag.ProductNoReturnNotice = StoreSetText(ProductOfferPolicyRules.NoReturnNoticeKey) ??
+                        ProductOfferPolicyRules.DefaultNoReturnNotice;
+                    ViewBag.ProductReturnPolicyUrl = returnPolicyUrl;
+                }
+
                 var productStructuredData = BuildProductStructuredData(
                     productSeoData,
                     canonicalPageUrl,
                     rootUri,
                     productImageUrl,
                     seoDescription,
-                    priceCurrency.Code);
+                    priceCurrency.Code,
+                    shippingPlans,
+                    returnPolicy);
                 RemoveNullStructuredDataValues(productStructuredData);
 
                 ViewBag.ProductStructuredDataProductId = productSeoData.Id;
                 // 商品頁版型用同一份公開資料預先輸出簡介、料號、售價與庫存，JS 載入後再覆蓋為完整互動內容。
                 ViewBag.ProductSeoData = productSeoData;
-                // 只有品牌標籤（不含網站預設品牌）才在商品標題加品牌連結，連到該標籤的搜尋頁。
+                // 只有品牌標籤（不含網站預設品牌）才在商品標題加品牌連結。
+                // 連結用「品牌正式名稱」搜尋，而非標籤名稱：同一品牌常分成多個標籤（如「Bigboi 吹風設備」「Bigboi 洗車設備」），
+                // 用標籤名稱只會找到其中一個標籤的商品；商品搜尋本身會比對標籤名稱，所以品牌名稱能涵蓋該品牌所有標籤。
                 ViewBag.ProductBrandHref = productSeoData.Brand.Source == ProductBrandSourceEnum.Tag &&
-                                           !string.IsNullOrWhiteSpace(productSeoData.Brand.TagTitle)
-                    ? "/" + ProductBrandRules.TagSearchPath(defaultData.OrgName, productSeoData.Brand.TagTitle!)
+                                           !string.IsNullOrWhiteSpace(productSeoData.Brand.Name)
+                    ? "/" + ProductBrandRules.TagSearchPath(defaultData.OrgName, productSeoData.Brand.Name!.Trim())
                     : null;
                 // 頁面上的主圖用站內相對路徑（與 JS 載入後相同），避免本機或子站使用正式網域的絕對網址而載入失敗。
                 ViewBag.ProductImageUrl = model.PageData.ImageUrl;
@@ -956,6 +998,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     canonicalPageUrl,
                     breadcrumbRootUri,
                     BuildHomePageUrl(breadcrumbRootUri, model.orgName, isRootWebsite),
+                    model.orgName,
                     model.PageData.PageView is "Article" or "Techcert");
                 if (breadcrumbStructuredData != null)
                 {
@@ -1042,6 +1085,15 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     ViewBag.ShoppingEnable = false;
                     break;
             }
+            // 需在網站等級調整完會員與購物狀態後判斷
+            ViewBag.ShowCookieNotice = CookieNoticeRules.ShouldShow(
+                settings[CookieNoticeRules.SettingGroupId].storeSetDetails?
+                    .Find(e => e.key == CookieNoticeRules.SettingKey)?.value,
+                hasMember: (bool)(ViewBag.LoginEnable == true),
+                hasShopping: (bool)(ViewBag.ShoppingEnable == true) && (bool)(ViewBag.HasShoppingCar == true),
+                hasTracking: !string.IsNullOrWhiteSpace(model.storeSet.GA4)
+                    || !string.IsNullOrWhiteSpace(model.storeSet.GTM)
+                    || !string.IsNullOrWhiteSpace(model.storeSet.GoogleAds));
             switch (Response.StatusCode)
             {
                 case 401:
@@ -1063,7 +1115,9 @@ namespace EtheriT.Coker.Web.Public.Controllers
             Uri rootUri,
             string? productImageUrl,
             string? description,
-            string priceCurrency)
+            string priceCurrency,
+            IReadOnlyCollection<FreightDisplayDto> shippingPlans,
+            Dictionary<string, object?>? returnPolicy)
         {
             var hasCompleteVariants = product.Variants.Count > 1 &&
                 product.Variants.All(e => e.Options.Count > 0);
@@ -1093,7 +1147,9 @@ namespace EtheriT.Coker.Web.Public.Controllers
                             canonicalUrl,
                             product.PublicPrice.Value,
                             product.IsAvailable,
-                            priceCurrency)
+                            priceCurrency,
+                            shippingPlans,
+                            returnPolicy)
                         : null
                 };
             }
@@ -1137,7 +1193,9 @@ namespace EtheriT.Coker.Web.Public.Controllers
                         variantUrl,
                         variant.PublicPrice,
                         variant.IsAvailable,
-                        priceCurrency)
+                        priceCurrency,
+                        shippingPlans,
+                        returnPolicy)
                 };
 
                 foreach (var option in variant.Options)
@@ -1534,6 +1592,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
             string canonicalUrl,
             Uri rootUri,
             string homeUrl,
+            string? orgName,
             bool appendCurrentItem)
         {
             if (string.IsNullOrWhiteSpace(currentTitle))
@@ -1551,8 +1610,17 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     currentTitle.Trim(),
                     StringComparison.OrdinalIgnoreCase);
             var listItems = new List<Dictionary<string, object?>>();
+            // 選單裡的首頁連結可能是 /{org} 或 /{org}/home，都視為首頁，避免麵包屑出現兩個首頁。
+            var orgSegment = orgName?.Trim().Trim('/');
+            var homeAliases = new List<string> { homeUrl };
+            if (!string.IsNullOrWhiteSpace(orgSegment))
+            {
+                homeAliases.Add(new Uri(rootUri, orgSegment).AbsoluteUri);
+                homeAliases.Add(new Uri(rootUri, orgSegment + "/home").AbsoluteUri);
+            }
+            bool IsHomeUrl(string? url) => homeAliases.Any(alias => AreSameBreadcrumbUrls(url, alias));
             var homeSourceItem = sourceItems.FirstOrDefault(e =>
-                AreSameBreadcrumbUrls(ResolveBreadcrumbUrl(rootUri, e.Link), homeUrl));
+                IsHomeUrl(ResolveBreadcrumbUrl(rootUri, e.Link)));
             listItems.Add(new Dictionary<string, object?>
             {
                 ["@type"] = "ListItem",
@@ -1570,7 +1638,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     ? canonicalUrl
                     : ResolveBreadcrumbUrl(rootUri, sourceItem.Link);
 
-                if (AreSameBreadcrumbUrls(itemUrl, homeUrl))
+                if (IsHomeUrl(itemUrl))
                 {
                     continue;
                 }
@@ -1751,7 +1819,9 @@ namespace EtheriT.Coker.Web.Public.Controllers
             string url,
             decimal price,
             bool isAvailable,
-            string priceCurrency)
+            string priceCurrency,
+            IReadOnlyCollection<FreightDisplayDto> shippingPlans,
+            Dictionary<string, object?>? returnPolicy)
             => new()
             {
                 ["@type"] = "Offer",
@@ -1760,8 +1830,24 @@ namespace EtheriT.Coker.Web.Public.Controllers
                 ["price"] = price.ToString("0.################", CultureInfo.InvariantCulture),
                 ["availability"] = isAvailable
                     ? "https://schema.org/InStock"
-                    : "https://schema.org/OutOfStock"
+                    : "https://schema.org/OutOfStock",
+                ["shippingDetails"] = ProductOfferPolicyRules.BuildShippingDetails(shippingPlans, price, priceCurrency),
+                ["hasMerchantReturnPolicy"] = returnPolicy
             };
+
+        /// <summary>商店設定填的站內路徑或本站網址轉成絕對網址；其他網域或無效值不輸出。</summary>
+        private static string? ResolveSiteAbsoluteUrl(Uri rootUri, string? link)
+        {
+            if (string.IsNullOrWhiteSpace(link)) return null;
+            var value = link.Trim();
+            if (value.StartsWith("/", StringComparison.Ordinal) && !value.StartsWith("//", StringComparison.Ordinal))
+                return new Uri(rootUri, value).AbsoluteUri;
+            return Uri.TryCreate(value, UriKind.Absolute, out var absolute) &&
+                   absolute.Scheme is "http" or "https" &&
+                   string.Equals(absolute.Host, rootUri.Host, StringComparison.OrdinalIgnoreCase)
+                ? absolute.AbsoluteUri
+                : null;
+        }
 
         private static (string PropertyUrl, string Value)? ApplyVariantSemanticProperty(
             Dictionary<string, object?> variant,

@@ -168,6 +168,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 try
                 {
                     var pageText = htmlProcessor.text(stringHandler.HtmlDecode(row.Html ?? string.Empty)) ?? string.Empty;
+                    pageText = await SharedTables.SharedTableContent.WithTableTextAsync(db, htmlProcessor, state.FK_WebsiteId, row.Html, pageText);
                     await UpdatePageTextAsync(state.ContentType, row, pageText);
                 }
                 catch (Exception ex)

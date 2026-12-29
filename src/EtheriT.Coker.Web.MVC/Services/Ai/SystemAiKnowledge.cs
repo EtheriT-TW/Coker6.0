@@ -186,13 +186,14 @@ public static class SystemAiKnowledge
             PublicEffect = "前台所有商品頁的版型、價格顯示、了解更多按鈕與推薦商品，購物車是否出現與「我要再選購」按鈕，以及結帳頁的備註與發票欄位。"
         },
         new SystemAiFeature("SEO", "SEO 設定",
-            "設定本站與搜尋引擎、追蹤工具相關的全站選項，分為三區：搜尋引擎收錄（禁止全站搜尋收錄）、Google 設定（Google Analytics 4、Google Tag Manager、Google Ads 轉換 ID、Google 自動翻譯語系）、CDN 服務商。",
+            "設定本站與搜尋引擎、追蹤工具相關的全站選項，分為四區：搜尋引擎收錄（禁止全站搜尋收錄）、Google 設定（Google Analytics 4、Google Tag Manager、Google Ads 轉換 ID、Google 自動翻譯語系）、Cookie 提醒（自動、一律顯示、不顯示）、CDN 服務商。",
             "「禁止全站搜尋收錄」開啟後，本站公開頁面都會要求搜尋引擎不要收錄，robots.txt 改為禁止，但 sitemap 內容不變；訪客仍可用網址瀏覽，既有搜尋結果不會立即消失，各語系子站要分別設定。單一頁面的禁止收錄在自訂頁面設定。GA4 要填 G- 開頭的代碼，GTM 填 GTM- 開頭，Google Ads 要先埋 GA 再填 AW- 開頭的轉換 ID。自動翻譯需要另外加購。CDN 服務商只供系統辨識，不會變更 DNS 或啟用外部服務。網站名稱與 META 描述在網站資料，不在這裡。",
             "Controllers/SystemManagementController.cs") {
-            Settings = ["禁止全站搜尋收錄", "Google Analytics 4", "Google Tag Manager", "Google Ads 轉換 ID", "Google 自動翻譯", "CDN 服務商"],
+            Settings = ["禁止全站搜尋收錄", "Google Analytics 4", "Google Tag Manager", "Google Ads 轉換 ID", "Google 自動翻譯", "Cookie 提醒", "CDN 服務商"],
             Operations = [
                 "開關禁止全站搜尋收錄。",
                 "填寫或修改 GA4、GTM、Google Ads 代碼，選擇自動翻譯語系。",
+                "選擇 Cookie 提醒的顯示方式；自動會在網站有會員、購物或 Google 追蹤碼時顯示，可購物的網站一律顯示。",
                 "選擇 CDN 服務商。"
             ],
             PublicEffect = "前台每一頁的搜尋引擎收錄指示與 robots.txt、追蹤與廣告轉換程式碼，以及自動翻譯選單。"
@@ -219,14 +220,14 @@ public static class SystemAiKnowledge
             PublicEffect = "前台頁面中以目錄元件呈現的廣告區塊，例如橫幅輪播或推薦區。"
         },
         new SystemAiFeature("EnterAd", "進入廣告",
-            "管理訪客第一次進入網站時跳出的廣告。每則有名稱、圖片（含圖片說明）、連結與是否開新視窗、自訂排序、顯示期間、是否顯示，以及用畫布編輯的內容。",
-            "只在首次進入網站時出現，前台同時最多只顯示 1 則。",
+            "管理訪客進入網站首頁時跳出的廣告。每則有名稱、圖片（含圖片說明）、連結與是否開新視窗、自訂排序、顯示期間、是否顯示，以及用畫布編輯的內容。",
+            "只在首頁出現，同一則廣告對同一位訪客（同瀏覽器）每天顯示一次，前台同時最多只顯示 1 則。",
             "Controllers/AdvertisementManagementController.cs") {
             Settings = ["名稱", "圖片", "連結", "開新視窗", "顯示期間", "排序", "廣告畫布"],
             Operations = [
                 "新增、修改、刪除進入廣告，設定期間與排序，用畫布編輯內容後發布。"
             ],
-            PublicEffect = "前台首次進站時的彈出廣告。"
+            PublicEffect = "前台首頁的彈出廣告，每天顯示一次。"
         },
         new SystemAiFeature("RightSideAd", "右側浮動廣告",
             "管理固定在前台畫面右側的浮動廣告。每則有名稱、圖示圖片（含圖片說明）、前台互動方式、連結與是否開新視窗、自訂排序、顯示期間、是否顯示。",

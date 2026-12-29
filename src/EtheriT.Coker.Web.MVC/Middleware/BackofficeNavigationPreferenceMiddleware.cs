@@ -18,7 +18,14 @@ public sealed class BackofficeNavigationPreferenceMiddleware(RequestDelegate nex
             "Account",
             StringComparison.OrdinalIgnoreCase);
 
+        // 只記錄瀏覽器實際開啟的頁面，不記錄圖片、AJAX 等背景請求。
+        // 未送出 Sec-Fetch-Dest 的舊瀏覽器維持原本判斷。
+        var fetchDestination = context.Request.Headers["Sec-Fetch-Dest"].ToString();
+        var isPageNavigation = string.IsNullOrEmpty(fetchDestination) ||
+            string.Equals(fetchDestination, "document", StringComparison.OrdinalIgnoreCase);
+
         if (HttpMethods.IsGet(context.Request.Method) &&
+            isPageNavigation &&
             context.User.Identity?.IsAuthenticated == true &&
             controllerAction != null &&
             !isAccountRoute &&

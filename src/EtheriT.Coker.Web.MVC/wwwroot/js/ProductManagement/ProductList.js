@@ -1885,25 +1885,57 @@ function RenderCompactProductDetails(container, options) {
     add("排序", data.Ser_No);
     add("產品型號", data.ItemNo);
     add("商品標籤", data.TagNames);
+    if (data.BrandText) add("品牌", data.BrandText);
     add("是否上架", data.Available ? "是" : "否");
     add("上架日期", data.Permanent ? "永久顯示" : dateText(data.StartTime) + " ～ " + dateText(data.EndTime));
     add("最後編輯日期", dateText(data.LastModificationTime));
     $(container).append($details);
 }
 
+// 筆電等中等寬度時收窄次要欄位，把空間留給商品名稱。
+const PRODUCT_LIST_MEDIUM_MAX_WIDTH = 1500;
+const PRODUCT_LIST_MEDIUM_COLUMN_WIDTHS = {
+    MinsizeImage: 80,
+    TagNames: 175,
+    BrandText: 115,
+    ItemNo: 130,
+    EndTime: 105,
+    Visible: 80,
+    Available: 80,
+    "type:buttons": 100
+};
+
 function ConfigureProductListResponsiveLayout(e) {
     var grid = e.component;
     if (grid._productLayoutObserver) return;
     var desktopColumns = grid.option("columns").map(function (column) { return Object.assign({}, column); });
-    var compactMode = null;
+    var layoutMode = null;
     var element = e.element[0] || e.element;
     function updateLayout() {
         var width = element.getBoundingClientRect().width;
         if (!width) return; // 編輯頁會暫時隱藏列表，重新顯示時再計算。
         var compact = width <= 768;
         SyncProductCanvasAvailability();
-        if (compact === compactMode) return;
-        compactMode = compact;
+        var mode = compact ? "compact" : (width <= PRODUCT_LIST_MEDIUM_MAX_WIDTH ? "medium" : "wide");
+        if (mode === layoutMode) return;
+        var columnsReady = layoutMode !== null && !compact && layoutMode !== "compact";
+        layoutMode = mode;
+        function columnWidth(original) {
+            var key = original.dataField || "type:" + original.type;
+            return mode === "medium" && PRODUCT_LIST_MEDIUM_COLUMN_WIDTHS[key] || original.width;
+        }
+        if (columnsReady) {
+            // 寬螢幕與筆電寬度之間只改欄寬，保留使用者已輸入的篩選與排序。
+            grid.beginUpdate();
+            try {
+                desktopColumns.forEach(function (original) {
+                    var key = original.dataField || "type:" + original.type;
+                    if (PRODUCT_LIST_MEDIUM_COLUMN_WIDTHS[key]) grid.columnOption(key, "width", columnWidth(original));
+                });
+                grid.option("searchPanel.width", mode === "medium" ? 300 : 480);
+            } finally { grid.endUpdate(); }
+            return;
+        }
         var columns = desktopColumns.map(function (original) {
             var column = Object.assign({}, original);
             if (compact) {
@@ -1918,6 +1950,8 @@ function ConfigureProductListResponsiveLayout(e) {
                     column.width = 72;
                     column.buttons = (column.buttons || []).filter(function (button) { return button.icon !== "palette"; });
                 }
+            } else if (original.width) {
+                column.width = columnWidth(original);
             }
             return column;
         });
@@ -1929,6 +1963,7 @@ function ConfigureProductListResponsiveLayout(e) {
                 columnHidingEnabled: !compact,
                 columnAutoWidth: !compact,
                 masterDetail: { enabled: compact, template: RenderCompactProductDetails },
+                "searchPanel.width": mode === "medium" ? 300 : 480,
                 "filterRow.visible": !compact,
                 "headerFilter.visible": !compact
             });

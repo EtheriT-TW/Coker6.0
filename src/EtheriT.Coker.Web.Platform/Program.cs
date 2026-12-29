@@ -1,3 +1,4 @@
+using EtheriT.Coker.Application.Shared.Announcement;
 using EtheriT.Coker.Authentication.Backoffice;
 using EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore;
 using EtheriT.Coker.Web.Platform.Middleware;
@@ -115,6 +116,7 @@ builder.Services.AddScoped<PlatformAuthorizationService>();
 builder.Services.AddScoped<IAuthorizationHandler, PlatformAccessHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, PlatformRoleHandler>();
 builder.Services.AddScoped<PlatformAuditor>();
+builder.Services.AddSingleton<AnnouncementImageStore>();
 builder.Services.AddSingleton<PlatformDomainPasswordProtector>();
 builder.Services.AddSingleton<ViteManifestService>();
 builder.Services.AddSingleton<ProvisioningAgentAuthenticator>();
@@ -172,6 +174,7 @@ app.Use(async (context, next) =>
 
     await next();
 });
+app.UseAnnouncementFiles(app.Configuration, app.Logger);
 app.UseRouting();
 app.UseRateLimiter();
 app.UseMiddleware<PlatformApiControlMiddleware>();

@@ -28,6 +28,12 @@
             Title = "結帳與發票",
             Description = "管理結帳提醒、發票開立及可使用的發票載具。",
             Keys = new[] { "storeMemo", "HasInvoice", "ExtraInviiceCarrier" }
+        },
+        new
+        {
+            Title = "退換貨",
+            Description = "設定退貨期限、退貨說明頁與不可退貨的商品；運費會從運費設定自動帶出，提供給搜尋引擎顯示。",
+            Keys = new[] { "ReturnDays", "ReturnPolicyUrl", "NoReturnTag", "NoReturnNotice" }
         }
     };
 
@@ -78,7 +84,24 @@
                             @foreach (var setting in sectionSettings)
                             {
                                 <div class="@(setting!.type == EtheriT.Coker.Application.Shared.Dto.enumType.SeoSetDataTypeEnum.textarea ? "col-12" : "col-12 col-xl-6")">
-                                    <partial name="_SettingField" model="setting" />
+                                    @if (string.Equals(setting.key, "NoReturnTag", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        @* 不可退貨標籤用標籤選擇模組；實際儲存的是隱藏欄位裡逗號分隔的標籤 Id。 *@
+                                        <div class="store-setting-field h-100">
+                                            <label class="form-label store-setting-label fw-semibold" for="NoReturnTagPicker">@setting.name</label>
+                                            <input id="NoReturnTag" name="NoReturnTag" type="hidden" />
+                                            <input id="NoReturnTagPicker" type="button" class="form-control text-start text-truncate"
+                                                   value="選擇標籤…" aria-label="選擇不可退貨標籤" data-bs-toggle="modal" data-bs-target="#TagModal" />
+                                            @if (!string.IsNullOrWhiteSpace(setting.memo))
+                                            {
+                                                <div class="form-text">@setting.memo</div>
+                                            }
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <partial name="_SettingField" model="setting" />
+                                    }
                                 </div>
                             }
                         </div>
@@ -113,6 +136,57 @@
         </form>
     }
 </div>
+
+@if (settings.Any(setting => string.Equals(setting.key, "NoReturnTag", StringComparison.OrdinalIgnoreCase)))
+{
+    @await Component.InvokeAsync("Modal", new { dispaly = "TagSelectModal" })
+    <script>
+        // 不可退貨標籤：開啟共用標籤選擇模組，關閉時把選取的標籤 Id 寫回隱藏欄位，由「儲存設定」一起送出。
+        $(function () {
+            var $hidden = $("#NoReturnTag");
+            var $picker = $("#NoReturnTagPicker");
+            if (!$hidden.length || !$picker.length) return;
+            function idsOf(value) {
+                return String(value || "").split(",").map(function (x) { return parseInt(x, 10); })
+                    .filter(function (x) { return x > 0; })
+                    .filter(function (x, i, all) { return all.indexOf(x) === i; });
+            }
+            function show(ids, names) {
+                $picker.data({
+                    tagList: ids.map(function (id) { return { Id: 0, FK_TId: id, IsDeleted: false }; }),
+                    tagCheckList: ids.slice(),
+                    tagText: names.join("、")
+                }).val(names.length ? names.join("、") : "選擇標籤…");
+            }
+            $picker.data({ tagList: [], tagCheckList: [], tagText: "" }).TagListModalInit();
+            $("#TagModal").on("hidden.bs.modal", function () {
+                if ($(this).data("target") && $(this).data("target")[0] !== $picker[0]) return;
+                var ids = ($picker.data("tagList") || []).filter(function (x) { return !x.IsDeleted; })
+                    .map(function (x) { return x.FK_TId; });
+                $hidden.val(ids.join(","));
+                if (!ids.length) $picker.val("選擇標籤…");
+            });
+            // 載入已儲存的標籤 Id，再查標籤名稱顯示；查不到的標籤標示為已失效。
+            co.StoreSet.GetValues({ keys: ["NoReturnTag"] }).done(function (result) {
+                var saved = result && result.success && result.storeSetDetails && result.storeSetDetails[0];
+                var ids = idsOf(saved && saved.value && saved.value.join(","));
+                $hidden.val(ids.join(","));
+                if (!ids.length) return show([], []);
+                var filter = [];
+                ids.forEach(function (id, i) { if (i) filter.push("or"); filter.push(["Id", "=", id]); });
+                $.getJSON("/api/Tag/GetAllList", { filter: JSON.stringify(filter), take: ids.length })
+                    .done(function (data) {
+                        var rows = (data && (data.data || data.Data)) || [];
+                        show(ids, ids.map(function (id) {
+                            var row = rows.find(function (r) { return (r.Id || r.id) === id; });
+                            return row ? (row.Title || row.title) : "已失效（" + id + "）";
+                        }));
+                    })
+                    .fail(function () { show(ids, ids.map(function (id) { return "標籤 " + id; })); });
+            });
+        });
+    </script>
+}
 
 <script>
     // 小助手確認卡已寫入商店設定時，重新載入頁面顯示新值，避免使用者再按「儲存設定」用舊值覆蓋回去。

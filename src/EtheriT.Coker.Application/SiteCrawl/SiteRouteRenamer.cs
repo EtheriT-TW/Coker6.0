@@ -173,6 +173,16 @@ public sealed class SiteRouteRenamer(CokerDbContext db, LoginUserData user, IWeb
             (row.Html, row.SaveHtml) = (html, save);
             changed.Add(row);
         }
+
+        var sharedTables = await links.IdsAsync(name => db.SharedTables.Where(x => x.FK_WebsiteId == websiteId
+            && !x.IsDeleted && (x.Html!.Contains(name) || x.SaveHtml!.Contains(name))).Select(x => x.Id), token);
+        foreach (var row in await db.SharedTables.Where(x => sharedTables.Contains(x.Id)).ToListAsync(token))
+        {
+            var (html, save) = (links.Apply(row.Html), links.Apply(row.SaveHtml));
+            if (html == row.Html && save == row.SaveHtml) continue;
+            (row.Html, row.SaveHtml) = (html, save);
+            changed.Add(row);
+        }
         return await SaveAsync(changed);
     }
 

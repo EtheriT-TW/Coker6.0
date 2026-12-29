@@ -294,12 +294,15 @@ function ready() {
 
     if ($('#EnterAdModal').length > 0) {
         var adid = $("#EnterAdModal .modal-content").data("aid");
-        if ((localStorage.getItem("EnterAd_Show") == null || localStorage.getItem(`AgreePrivacy`) == null) || localStorage.getItem("EnterAd_Show") != adid) {
+        // 同一則廣告每位訪客（同瀏覽器）每天只顯示一次，與是否接受 Cookie 無關；以顯示當下記錄，不需等關閉
+        const today = new Date();
+        const enterAdKey = `${adid}|${today.getFullYear()}-${today.getMonth() + 1}-${today.getDate()}`;
+        let lastEnterAd = null;
+        try { lastEnterAd = localStorage.getItem("EnterAd_ShowDate"); } catch (_) { /* 儲存空間不可用時照常顯示 */ }
+        if (lastEnterAd !== enterAdKey) {
             var enterAdModal = new bootstrap.Modal($("#EnterAdModal"))
             enterAdModal.show();
-            enterAdModalEl.on('hidden.bs.modal', event => {
-                localStorage.setItem("EnterAd_Show", adid);
-            })
+            try { localStorage.setItem("EnterAd_ShowDate", enterAdKey); } catch (_) { /* 儲存空間不可用時忽略 */ }
             if (adid != "undefined") {
                 co.Activity.Exposure(adid).done(function (result) {
                     //console.log(result)

@@ -74,6 +74,11 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 job => job.PurgeExpiredRecycleBinAsync(),
                 Cron.Daily(4, 15),
                 new RecurringJobOptions { TimeZone = TimeZoneInfo.Local });
+            _recurringJobManager.AddOrUpdate<AnnouncementImageCleanupWorking>(
+                "AnnouncementImageCleanup",
+                job => job.CleanupAsync(),
+                Cron.Daily(3, 45),
+                new RecurringJobOptions { TimeZone = TimeZoneInfo.Local });
             _recurringJobManager.AddOrUpdate<RemoteDailyStatisticsWorking>(
                 "RemoteDailyStatistics",
                 job => job.AggregateNextDay(),

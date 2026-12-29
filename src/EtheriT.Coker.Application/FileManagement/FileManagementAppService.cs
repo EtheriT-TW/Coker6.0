@@ -160,6 +160,7 @@ namespace EtheriT.Coker.Application.FileManagement
                     "Product" => $"商品「{item.SourceName}」",
                     "Advertise" => $"廣告「{item.SourceName}」",
                     "TechnicalCertificate" => $"技術證照「{item.SourceName}」",
+                    "SharedTable" => $"我的表格「{item.SourceName}」",
                     "HtmlContent" => $"元件「{item.SourceName}」",
                     "Website" => "網站基本設定",
                     "Header" => "頁首",
@@ -1318,6 +1319,9 @@ namespace EtheriT.Coker.Application.FileManagement
             await ApplyNamesAsync("TechnicalCertificate", ids => _dbContext.TechnicalCertificates.AsNoTracking()
                 .Where(item => item.FK_WebsiteId == websiteId && ids.Contains(item.Id))
                 .ToDictionaryAsync(item => item.Id, item => item.Title ?? $"技術證照 #{item.Id}"));
+            await ApplyNamesAsync("SharedTable", ids => _dbContext.SharedTables.AsNoTracking()
+                .Where(item => item.FK_WebsiteId == websiteId && ids.Contains(item.Id))
+                .ToDictionaryAsync(item => item.Id, item => item.Title));
             await ApplyNamesAsync("HtmlContent", ids => _dbContext.Html_Contents.AsNoTracking()
                 .Where(item => item.FK_WebsiteId == websiteId && ids.Contains(item.Id))
                 .ToDictionaryAsync(item => item.Id, item => item.Title ?? $"元件 #{item.Id}"));

@@ -151,6 +151,32 @@ public static partial class BackofficeSandboxChecks
         try { await service.GetReleInfo(Request("unsupported")); }
         catch (ArgumentException) { invalidRejected = true; }
         Require(invalidRejected, "Unknown content sources must not broaden the query.");
+
+        // 規格搜尋：顯示中的規格名稱／規格料號／規格描述可搜到商品；隱藏規格與已刪除規格名稱不可。
+        var specType = new Prod_Spec_Type { FK_WebsiteId = site, Type = "檢測容量" };
+        box.Db.Prod_Spec_Types.Add(specType); await box.Db.SaveChangesAsync();
+        var shownSpec = new Prod_Spec { FK_Tid = specType.Id, Title = "SpecShown4L" };
+        var hiddenSpec = new Prod_Spec { FK_Tid = specType.Id, Title = "SpecHidden9L" };
+        var deletedSpec = new Prod_Spec { FK_Tid = specType.Id, Title = "SpecDeleted7L", IsDeleted = true };
+        box.Db.Prod_Specs.AddRange(shownSpec, hiddenSpec, deletedSpec); await box.Db.SaveChangesAsync();
+        var secondStock = await box.Db.Prod_Stocks.SingleAsync(s => s.FK_Pid == second.Id && !s.IsDeleted);
+        secondStock.FK_S1id = shownSpec.Id; secondStock.SubItemNo = "SPEC-SUBNO-01"; secondStock.SpecDescription = "SpecDescOnly";
+        box.Db.Prod_Stocks.AddRange(
+            new Prod_Stock { FK_Pid = first.Id, FK_S1id = hiddenSpec.Id, Visible = false, Price = 1, Stock = 1, PackingPoint = 1 },
+            new Prod_Stock { FK_Pid = first.Id, FK_S1id = deletedSpec.Id, Visible = true, Price = 1, Stock = 1, PackingPoint = 1 });
+        await box.Db.SaveChangesAsync(); box.Db.ChangeTracker.Clear();
+        async Task<List<long>> SpecSearch(string text)
+        {
+            var request = Request("all-products"); request.ShowNum = 10; request.SearchText = text;
+            return (await service.GetReleInfo(request)).ReleInfos.Select(r => r.Id).ToList();
+        }
+        foreach (var text in new[] { "SpecShown4L", "SPEC-SUBNO-01", "SpecDescOnly" })
+        {
+            var hits = await SpecSearch(text);
+            Require(hits.Count == 1 && hits[0] == second.Id, $"Product search must match visible spec text '{text}'.");
+        }
+        Require((await SpecSearch("SpecHidden9L")).Count == 0, "Hidden spec rows must not make a product searchable.");
+        Require((await SpecSearch("SpecDeleted7L")).Count == 0, "Deleted spec names must not make a product searchable.");
     }
 
     private static async Task MenuPublishedContentCache(BackofficeSandbox box)

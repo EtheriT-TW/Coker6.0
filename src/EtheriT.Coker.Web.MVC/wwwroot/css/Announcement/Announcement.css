@@ -205,19 +205,12 @@
     font-size: 0.875rem;
 }
 
-.announcement-detail__content {
-    overflow-wrap: anywhere;
-}
-
-/* 公告 HTML 可能有很寬的表格，改成可以左右捲動，不撐破版面 */
-.announcement-detail__content table {
+/* 高度由 Announcement/Index.js 依內容調整；這裡是還沒量到時的預設值 */
+.announcement-detail__frame {
     display: block;
-    max-width: 100%;
-    overflow-x: auto;
-}
-
-.announcement-detail__content > :last-child {
-    margin-bottom: 0;
+    width: 100%;
+    height: 70vh;
+    border: 0;
 }
 
 @media (max-width: 575.98px) {

@@ -12,6 +12,11 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations.Seed
             modelBuilder.Entity<StoreSetGroup>().HasData(
                 new StoreSetGroup
                 {
+                    Id = 11, Title = "Cookie 提醒", Image = "", Description = "設定前台是否顯示 Cookie 同意提醒",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSetGroup
+                {
                     Id = 10, Title = "搜尋引擎收錄", Image = "", Description = "管理本站頁面的搜尋引擎收錄設定",
                     CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Local)
                 },
@@ -95,6 +100,41 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations.Seed
                 }
             );
             modelBuilder.Entity<StoreSet>().HasData(
+                new StoreSet
+                {
+                    Id = 47, key = "NoReturnNotice", name = "不可退貨提示文字", FK_StoreSetGroupId = 2,
+                    type = SeoSetDataTypeEnum.text, DefaultValue = "", maxlength = 100, pattern = "", jobID = "R004",
+                    memo = "掛了不可退貨標籤的商品，商品頁會顯示這段提示。未填時顯示「此商品非瑕疵恕不接受退換貨。」",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 46, key = "NoReturnTag", name = "不可退貨標籤", FK_StoreSetGroupId = 2,
+                    type = SeoSetDataTypeEnum.text, DefaultValue = "", maxlength = 200, pattern = "", jobID = "R003",
+                    memo = "選擇標籤（例如：非瑕疵不退換），掛了這些標籤的商品會標示為不接受退貨，並在商品頁顯示提示。依法拆封後不適用鑑賞期的商品（如個人衛生用品）須在購買前告知。",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 45, key = "ReturnDays", name = "退貨期限（天）", FK_StoreSetGroupId = 2,
+                    type = SeoSetDataTypeEnum.number, DefaultValue = "", maxlength = 3, pattern = "", jobID = "R002",
+                    memo = "收到商品後幾天內可退貨，台灣網路購物法定至少 7 天。填寫後，搜尋引擎可在商品結果顯示退貨資訊；未填則不提供。",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 44, key = "ReturnPolicyUrl", name = "退貨說明頁連結", FK_StoreSetGroupId = 2,
+                    type = SeoSetDataTypeEnum.text, DefaultValue = "", maxlength = 255, pattern = "", jobID = "R001",
+                    memo = "退換貨說明頁的網址或站內路徑（例如 /網站代號/shopping_note），提供給搜尋引擎與不可退貨提示連結使用。",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 43, key = "CookieNotice", name = "顯示方式", FK_StoreSetGroupId = 11,
+                    type = SeoSetDataTypeEnum.radio, DefaultValue = "Auto", maxlength = 10, pattern = "", jobID = "S004",
+                    memo = "自動：網站有會員、購物或 Google 追蹤碼時顯示。可購物的網站一律顯示，因為訪客需同意後才能加入購物車。",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Local)
+                },
                 new StoreSet
                 {
                     Id = 42, key = "OrderAutoComplete", name = "出貨後自動完成訂單", FK_StoreSetGroupId = 2,
@@ -666,6 +706,21 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations.Seed
                 }
             );
             modelBuilder.Entity<storeSetItem>().HasData(
+                new storeSetItem
+                {
+                    Id = 39, Key = "Auto", Value = "自動", FK_StoreSetId = 43, IsDefault = true,
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Local)
+                },
+                new storeSetItem
+                {
+                    Id = 40, Key = "Always", Value = "一律顯示", FK_StoreSetId = 43,
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Local)
+                },
+                new storeSetItem
+                {
+                    Id = 41, Key = "Never", Value = "不顯示", FK_StoreSetId = 43,
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Local)
+                },
                 new storeSetItem
                 {
                     Id = 38, Key = "true", Value = "已出貨滿 14 天自動完成", FK_StoreSetId = 42,

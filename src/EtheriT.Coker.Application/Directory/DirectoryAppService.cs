@@ -1042,7 +1042,15 @@ namespace EtheriT.Coker.Application.Directory
                     .Where(t => !t.IsDeleted)
                     .Where(t => t.TechnicalCertificate != null && !t.TechnicalCertificate.IsDeleted && t.TechnicalCertificate.FK_WebsiteId == websiteId)
                     .Where(t => !string.IsNullOrEmpty(t.TechnicalCertificate!.Title) && t.TechnicalCertificate!.Title.Contains(kw))
-                    .Select(t => t.FK_PId).Contains(e.Id)
+                    .Select(t => t.FK_PId).Contains(e.Id) ||
+                // 規格：顯示中的規格名稱（如 4L）、規格料號、規格描述
+                db.Prod_Stocks.AsNoTracking()
+                    .Where(s => s.FK_Pid == e.Id && !s.IsDeleted && s.Visible)
+                    .Any(s =>
+                        (s.SubItemNo != null && s.SubItemNo.Contains(kw)) ||
+                        (s.SpecDescription != null && s.SpecDescription.Contains(kw)) ||
+                        db.Prod_Specs.AsNoTracking().Any(sp => !sp.IsDeleted &&
+                            (sp.Id == s.FK_S1id || sp.Id == s.FK_S2id) && sp.Title.Contains(kw)))
             );
 
             return q;

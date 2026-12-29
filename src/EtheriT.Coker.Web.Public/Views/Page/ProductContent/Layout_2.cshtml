@@ -311,6 +311,8 @@
                         </div>
                     </div>
                 </template>
+                @* 不可退貨提示：放在數量下方、購買按鈕之前，獨立一列與規格、數量左側對齊。 *@
+                <partial name="ProductContent/_ProductReturnNotice" />
                 @if (!string.IsNullOrWhiteSpace(ViewBag.linkMore))
                 {
                     <a href="@ViewData["linkMore"]" class="btn_learnMore d-flex align-items-center justify-content-center text-white" type="button" target="_blank" rel="noopener noreferrer">

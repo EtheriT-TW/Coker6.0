@@ -289,7 +289,7 @@
                     {
                         c.AddFor(e => e.Id).Caption("id").Width(80).HidingPriority(0);
                         c.AddFor(e => e.MinsizeImage).Caption("圖片").Width(80).Alignment(HorizontalAlignment.Center)
-                            .HidingPriority(5)
+                            .HidingPriority(6)
                             .AllowSearch(false).AllowFiltering(false).AllowSorting(false)
                             .CellTemplate(
                                 @<text>
@@ -299,7 +299,8 @@
                                          alt="<%- data.Title || '' %>" />
                                 </text>);
                         c.AddFor(e => e.Ser_No).Caption("排序").Width(75).HidingPriority(1);
-                        c.AddFor(e => e.Title).Caption("商品名稱").HidingPriority(9)
+                        // 商品名稱保留最小寬度；放不下時先收起優先順序較低的欄位（數字小的先收），不擠壓名稱。
+                        c.AddFor(e => e.Title).Caption("商品名稱").MinWidth(240).HidingPriority(10)
                             .CellTemplate(@<text>
                                 <div class="product-list-title-cell">
                                     <div class="product-list-title"><%- data.Title || '-' %></div>
@@ -313,7 +314,7 @@
                             .DataField("TagNames")
                             .Caption("商品標籤")
                             .Width(220)
-                            .HidingPriority(3)
+                            .HidingPriority(4)
                             .AllowSearch(false)
                             .AllowFiltering(false)
                             .AllowSorting(false)
@@ -344,6 +345,7 @@
                             .DataField("BrandText")
                             .Caption("品牌")
                             .Width(140)
+                            .HidingPriority(3)
                             .AllowSearch(false)
                             .AllowFiltering(false)
                             .AllowSorting(false)
@@ -356,13 +358,13 @@
                         </text>);
                         }
                         if(Model.HasAnyItemNo){
-                            c.AddFor(e => e.ItemNo).Caption("產品型號").Width(150).HidingPriority(2);
+                            c.AddFor(e => e.ItemNo).Caption("產品型號").Width(150).HidingPriority(5);
                         }
-                        c.AddFor(e => e.Price).Caption("價格").MinWidth(90).HidingPriority(6).AllowSearch(false).AllowFiltering(false).AllowSorting(false);
+                        c.AddFor(e => e.Price).Caption("價格").MinWidth(90).HidingPriority(7).AllowSearch(false).AllowFiltering(false).AllowSorting(false);
                         c.AddFor(e => e.EndTime) // 用 EndTime 當基底即可
                             .Caption("結束日期")
                             .AllowSearch(false)
-                            .HidingPriority(4)
+                            .HidingPriority(2)
                             .Width(150)
                             .CellTemplate(@<text>
                                 <% 
@@ -378,8 +380,8 @@
                                 );
 
                                         c.AddFor(e => e.LastModificationTime).Caption("最後編輯日期").Visible(false).SortOrder(SortOrder.Desc);
-                                        c.AddFor(e => e.Visible).Caption("顯示").AllowSearch(false).Width(80).HidingPriority(7) ;
-                                        c.AddFor(e => e.Available).Caption("上架").AllowSearch(false).Width(80).HidingPriority(8);
+                                        c.AddFor(e => e.Visible).Caption("顯示").AllowSearch(false).Width(80).HidingPriority(8) ;
+                                        c.AddFor(e => e.Available).Caption("上架").AllowSearch(false).Width(80).HidingPriority(9);
                         c.Add().Type(GridCommandColumnType.Buttons).Width(120)
                         .Buttons(b =>
                         {

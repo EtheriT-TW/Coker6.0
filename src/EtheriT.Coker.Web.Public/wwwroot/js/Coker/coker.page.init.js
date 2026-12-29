@@ -181,6 +181,16 @@
                 }
             },
             {
+                name: "table",
+                key: "coker_inited_table",
+                test: function ($root) {
+                    return has($root, ".coker-table");
+                },
+                run: function ($root) {
+                    if (isFn(w.CokerTableInit)) w.CokerTableInit($root);
+                }
+            },
+            {
                 name: "anchorPoint",
                 key: "coker_inited_anchorPoint",
                 test: function ($root) {

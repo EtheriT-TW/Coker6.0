@@ -264,7 +264,8 @@ namespace EtheriT.Coker.Application
                     menu.PageType,
                     HasPageText = menu.PageText != null && menu.PageText != "",
                     HasMediaHtml = menu.Html != null
-                        && (menu.Html.Contains("<img") || menu.Html.Contains("<iframe") || menu.Html.Contains("<video"))
+                        && (menu.Html.Contains("<img") || menu.Html.Contains("<iframe") || menu.Html.Contains("<video")
+                            || menu.Html.Contains("data-coker-table"))
                 })
                 .ToListAsync();
 
@@ -1008,7 +1009,7 @@ namespace EtheriT.Coker.Application
                         true
                     );
 
-                    var publishedText = GetMenuPublishedText(sanitized.Html);
+                    var publishedText = await SharedTables.SharedTableContent.WithTableTextAsync(db, htmlProcessor, menu.FK_WebsiteId, sanitized.Html, GetMenuPublishedText(sanitized.Html));
                     var isEmpty = IsEmptyMenuCanvas(sanitized.Html, publishedText);
                     importDto.Html = stringHandler.HtmlEncode(sanitized.Html);
                     importDto.Css = sanitized.Css;
@@ -1098,7 +1099,7 @@ namespace EtheriT.Coker.Application
             if (sanitized.WasSanitized)
             {
                 var previouslyHadContent = CustomDtoMapper.HasContent(menu);
-                var pageText = GetMenuPublishedText(sanitized.Html);
+                var pageText = await SharedTables.SharedTableContent.WithTableTextAsync(db, htmlProcessor, menu.FK_WebsiteId, sanitized.Html, GetMenuPublishedText(sanitized.Html));
                 var isEmpty = IsEmptyMenuCanvas(sanitized.Html, pageText);
                 menu.Html = isEmpty ? null : stringHandler.HtmlEncode(sanitized.Html);
                 menu.Css = isEmpty ? null : sanitized.Css;

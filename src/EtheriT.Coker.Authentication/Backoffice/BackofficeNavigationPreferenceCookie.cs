@@ -137,6 +137,8 @@ public sealed class BackofficeNavigationPreferenceCookie
             (string.Equals(value, "/", StringComparison.Ordinal) ||
              value.StartsWith("/?", StringComparison.Ordinal) ||
              value.StartsWith("/Account", StringComparison.OrdinalIgnoreCase) ||
+             // DevExpress 報表元件的背景請求（/DXXRDV、/DXXRD、/DXXQB），不是可返回的頁面。
+             value.StartsWith("/DXX", StringComparison.OrdinalIgnoreCase) ||
              MvcNonPagePathPrefixes.Any(prefix =>
                  string.Equals(value, prefix, StringComparison.OrdinalIgnoreCase) ||
                  value.StartsWith($"{prefix}/", StringComparison.OrdinalIgnoreCase) ||

@@ -9,9 +9,11 @@ import { linkComponentPlugin } from '../plugins/link/linkComponentPlugin.js';
 import { fileComponentPlugin } from '../plugins/file/fileComponentPlugin.js';
 import { imageListPlugin } from '../plugins/imageList/imageListPlugin.js';
 import { splitDoorsPlugin } from '../plugins/splitDoors/splitDoorsPlugin.js';
+import { tablePlugin } from '../plugins/table/tablePlugin.js';
+import { frontUploadPathPlugin } from '../plugins/frontPaths/frontUploadPathPlugin.js';
 import { externalAssetImportPlugin } from '../plugins/externalAssets/externalAssetImportPlugin.js';
 import { richTextProviderPlugin } from '../plugins/richText/Index.js';
-import { createOfficialPlugins } from '../plugins/officialPlugins.js';
+import { createOfficialPlugins, officialPluginIds } from '../plugins/officialPlugins.js';
 import { grapesZhTw } from '../locales/zhTw.js';
 import { aiAssistantPlugin } from '../plugins/aiAssistant/aiAssistantPlugin.js';
 
@@ -26,8 +28,11 @@ export function createCokerGrapesEditor(options = {}) {
         options.externalPluginsOpts ||
         {};
     const container = options.container || '#gjs';
+    // 電子報不會載入前台的表格樣式，維持原本的表格元件；其他畫布改用表格編輯視窗
+    const useTableEditor = options.enableTableEditor !== false;
     const officialPlugins = createOfficialPlugins(grapesjs, {
         container,
+        exclude: useTableEditor ? [officialPluginIds.blocksTable] : [],
         pluginOptions: officialPluginsOptions
     });
 
@@ -90,6 +95,10 @@ export function createCokerGrapesEditor(options = {}) {
             grapesjs.usePlugin(fileComponentPlugin),
             grapesjs.usePlugin(imageListPlugin),
             grapesjs.usePlugin(splitDoorsPlugin),
+            ...(useTableEditor ? [grapesjs.usePlugin(tablePlugin, {
+                // 前台不會填入「我的表格」的內容（元件庫、技術證照）只能複製
+                canLinkSharedTables: options.canLinkSharedTables !== false
+            })] : []),
             grapesjs.usePlugin(swiperPlugin, {
                 adapter
             }),
@@ -100,6 +109,9 @@ export function createCokerGrapesEditor(options = {}) {
                 ...(options.aiAssistant || {}),
                 adapter
             }),
+            ...(options.convertFrontUploadPaths === false
+                ? []
+                : [grapesjs.usePlugin(frontUploadPathPlugin)]),
             grapesjs.usePlugin(externalAssetImportPlugin, {
                 adapter,
                 ...(options.externalAssetOptions || {})

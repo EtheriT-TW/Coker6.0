@@ -74,7 +74,7 @@ public static class BackofficeObjectChecks
         {
             var groups = executor switch
             {
-                "object/seo" => new List<long> { SearchIndexRules.SiteSettingGroupId, 1, 8 }, "object/shop-settings" => new List<long> { 2 },
+                "object/seo" => new List<long> { SearchIndexRules.SiteSettingGroupId, 1, CookieNoticeRules.SettingGroupId, 8 }, "object/shop-settings" => new List<long> { 2 },
                 "object/smtp-settings" => new List<long> { 3 }, _ => new List<long> { 7 }
             };
             var value = await services.GetRequiredService<IStoreSetAppService>().getAll(groups);

@@ -144,6 +144,16 @@ namespace EtheriT.Coker.Application.FileManagement
                 sources.Add(Source("TechnicalCertificate", x.Id, "Published", Fields(("Html", x.Html), ("Css", x.Css), ("Img", x.Img), ("Description", x.Description))));
             }
 
+            var sharedTables = await db.SharedTables.AsNoTracking()
+                .Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted)
+                .Select(x => new { x.Id, x.SaveHtml, x.Html })
+                .ToListAsync(cancellationToken);
+            foreach (var x in sharedTables)
+            {
+                sources.Add(Source("SharedTable", x.Id, "Draft", Fields(("SaveHtml", x.SaveHtml))));
+                sources.Add(Source("SharedTable", x.Id, "Published", Fields(("Html", x.Html))));
+            }
+
             var contacts = await (from contact in db.Contacts.AsNoTracking()
                                   join menu in db.WebMenus.AsNoTracking() on contact.FK_WebMenuId equals menu.Id
                                   where menu.FK_WebsiteId == websiteId && !contact.IsDeleted && !menu.IsDeleted

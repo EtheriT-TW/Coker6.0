@@ -1,12 +1,17 @@
 using EtheriT.Coker.Application.Shared.Processor;
+using EtheriT.Coker.Application.SharedTables;
 using EtheriT.Coker.Web.Public.Services;
 using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
 
 namespace EtheriT.Coker.Web.Public.Helpers;
 
-public sealed class PreparedHtmlContent(PageArtifactStore store, IHtmlProcessor processor)
+public sealed class PreparedHtmlContent(PageArtifactStore store, IHtmlProcessor processor,
+    SharedTableReader sharedTables, IHttpContextAccessor contextAccessor)
 {
+    private static readonly IReadOnlyDictionary<Guid, string> NoTables = new Dictionary<Guid, string>();
+    // 同一頁會分別讀取標題與內容，相同的表格只查一次。
+    private readonly Dictionary<(long SiteId, string Keys), IReadOnlyDictionary<Guid, string>> loadedTables = [];
     // 只存佔位標記，當次頁面的麵包屑 markup 不存入產物。
     private const string BreadcrumbSlot = "<!--coker-prepared-breadcrumb-v1-->";
     public sealed class Result
@@ -19,6 +24,9 @@ public sealed class PreparedHtmlContent(PageArtifactStore store, IHtmlProcessor 
         string wrapper = "", bool lazy = false, string? breadcrumb = null,
         bool rewriteUploads = false, string parentOrgNames = "", string generatedSuffix = "")
     {
+        // 沒有引用「我的表格」的頁面不查詢，產物位置與內容都不變。
+        var tables = await LoadTablesAsync(siteId, html, parent);
+        var tableVersion = tables == null ? [] : tables.OrderBy(table => table.Key).Select(table => $"{table.Key:D}{table.Value}");
         Result Create()
         {
             var content = html ?? "";
@@ -29,6 +37,7 @@ public sealed class PreparedHtmlContent(PageArtifactStore store, IHtmlProcessor 
             var combined = MainHeadingHtml.PrepareDocument(processor, content, parent);
             var root = combined.BodyOnly
                 ? combined.Document.DocumentNode.SelectSingleNode("//body")! : combined.Document.DocumentNode;
+            if (tables != null) SharedTableContent.Inject(combined.Document, tables);
             var headings = root.Descendants("h1").Count(MainHeadingHtml.HasText);
             BreadcrumbBlockHtml.Inject(processor, combined.Document,
                 string.IsNullOrWhiteSpace(breadcrumb) ? null : BreadcrumbSlot);
@@ -57,13 +66,43 @@ public sealed class PreparedHtmlContent(PageArtifactStore store, IHtmlProcessor 
         var result = !string.IsNullOrWhiteSpace(generatedSuffix)
             ? Create()
             : await store.GetAsync(orgName, siteId,
-                $"render/captcha-init-v2/{slot}/{wrapper}/{lazy}/{!string.IsNullOrWhiteSpace(breadcrumb)}/{rewriteUploads}",
-                [html, parent, orgName, parentOrgNames], () => Task.FromResult(Create()),
+                $"render/captcha-init-v2/{slot}/{wrapper}/{lazy}/{!string.IsNullOrWhiteSpace(breadcrumb)}/{rewriteUploads}{(tables == null ? "" : "/tables")}",
+                [html, parent, orgName, parentOrgNames, .. tableVersion], () => Task.FromResult(Create()),
                 cached => cached.Html != null && cached.MainHeadingCount >= 0);
         return new Result
         {
-            Html = result.Html.Replace(BreadcrumbSlot, breadcrumb ?? "", StringComparison.Ordinal),
+            Html = UseNonce(result.Html.Replace(BreadcrumbSlot, breadcrumb ?? "", StringComparison.Ordinal)),
             MainHeadingCount = result.MainHeadingCount
         };
+    }
+
+    /// <summary>不經過頁面產物的內容（商品頁沿用的父選單）也要填入表格。</summary>
+    public async Task<string> FillTablesAsync(long siteId, string html)
+    {
+        var tables = await LoadTablesAsync(siteId, html);
+        if (tables == null) return html;
+        var document = processor.LoadHtml(html);
+        SharedTableContent.Inject(document, tables);
+        return UseNonce(document.DocumentNode.OuterHtml);
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, string>?> LoadTablesAsync(long siteId, params string?[] contents)
+    {
+        if (!contents.Any(content => content?.Contains(SharedTableContent.KeyAttribute, StringComparison.OrdinalIgnoreCase) == true))
+            return null;
+        var keys = SharedTableContent.Keys(contents);
+        if (keys.Count == 0) return NoTables;
+        var cacheKey = (siteId, string.Join(',', keys));
+        if (!loadedTables.TryGetValue(cacheKey, out var tables))
+            loadedTables[cacheKey] = tables = await sharedTables.GetPublishedAsync(siteId, keys);
+        return tables;
+    }
+
+    private string UseNonce(string html)
+    {
+        if (!html.Contains(SharedTableReader.StyleSlot, StringComparison.Ordinal)) return html;
+        var nonce = contextAccessor.HttpContext?.Items["CSPNonce"] as string;
+        return html.Replace(SharedTableReader.StyleSlot,
+            string.IsNullOrEmpty(nonce) ? "<style>" : $"<style nonce=\"{nonce}\">", StringComparison.Ordinal);
     }
 }

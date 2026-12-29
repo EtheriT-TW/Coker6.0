@@ -1,3 +1,72 @@
+## 2026-12-29 我的表格（多頁共用）
+
+新增資料表 SharedTables，同一個表格可以放在多個頁面。頁面只存 `<div data-coker-block="table" data-coker-table="Key">`，前台輸出時由 PreparedHtmlContent 填入已發布的內容，商品頁沿用的父選單由 CokerSafeInheritedContentTagHelper 填入。表格內容列入頁面產物的版本，發布後不必重新發布頁面。沒有引用的頁面不查詢資料庫，產物也不變。表格的樣式變數只接受 --ct- 開頭的顏色、數字與單字，輸出成帶 nonce 的 style。
+
+後台：Application/SharedTables 的 SharedTableAppService（清單、草稿、發布、改名、刪除、使用位置）與 api/SharedTable。第一次存入只填名稱，直接是發布過的狀態；存好後原頁面的表格馬上共用這一份，頁面還沒儲存時由畫布補上使用位置；套用、放入、存草稿後在畫面下方提醒還要儲存頁面或發布，編輯視窗的「換成我的表格」可以改選已有的表格；之後修改才分草稿與發布，預設存草稿。只有發布過的表格能共用，使用中的表格不能刪除。權限和各畫布的儲存 API 相同，只能存取目前的網站，並比對 X-Coker-Website-Id。文章、選單、商品發布與表格發布時，PageText 都會補上表格文字。檔案使用位置、搬移改名、網站清除與還原、匯入後改網址都已納入這張表。
+
+畫布：sharedTablePlugin.js、sharedTablePicker.js、sharedTableApi.js。元件庫與技術證照的內容不會經過前台填入，所以只能複製（canLinkSharedTables: false）；電子報不啟用。
+
+新增 sandbox/shared-tables（Page.Index.shared-tables）與人工規格 Page.Index.shared-tables-browser。後端類別以實際的清洗、產物程式與替代的資料庫在專案外編譯、試跑；編輯畫面以實際模組在隔離瀏覽器搭配假 API 試跑。專案本身未編譯，未產生 bundle、未在真實頁面與 SQL Server 測試。
+
+需要新的 Migration（建議名稱 AddSharedTables），只新增一張表與索引，不改既有資料。先更新資料庫再執行新版程式，否則檔案管理等功能會因為找不到資料表而出錯：
+
+```powershell
+Add-Migration AddSharedTables -Project EtheriT.Coker.Migrations -StartupProject EtheriT.Coker.Migrations -Context CokerDbContext
+Update-Database -Project EtheriT.Coker.Migrations -StartupProject EtheriT.Coker.Migrations -Context CokerDbContext
+```
+
+## 2026-12-29 畫布表格編輯視窗
+
+原本的表格元件不好增減列欄，AI 排版的表格客戶也不會改。畫布的「表格」改為開啟編輯視窗（packages/EtheriT.Coker.GrapesJS/src/plugins/table），一次編輯一個表格：貼上 Excel、合併、移動、隱藏列欄、常用選項、外觀與文字顏色，以及寬度不夠時改成卡片、左右捲動或上下排列。舊表格開啟時預設「自訂」，沿用原本的樣式；沒有編輯過的表格不會改變。
+
+前台樣式與判斷寬度的程式在 Shared/css/Table.css、Shared/js/Table.js，只對 .coker-table 生效。看的是表格所在的寬度，不是螢幕寬度。隱藏的列欄與常用選項存在 .backstageType 裡，沿用既有的發布與前台清洗流程移除，不需要改伺服器程式。電子報畫布不啟用，因為信件不會載入前台樣式。
+
+從 Excel 貼上會保留合併儲存格；空的表格直接換成貼上的內容，已有內容時詢問要取代整個表格，還是從選到的儲存格開始；工具列的「清空表格」只清內容，保留列欄與樣式；「匯入 Excel」讀取 .xlsx（plugins/table/tableImport.js），檔案只在瀏覽器裡讀取，不上傳，也沒有新增套件。只帶入顯示的文字、連結與合併，不帶入顏色、圖片，以及 Excel 裡隱藏的列欄。舊版 .xls、有密碼的檔案與超過 3000 格的工作表會提示原因。
+
+後台的 GrapesOutsiteCss.less 會隱藏畫布頁面上所有的 header 與 footer，編輯視窗因此改用 div。除電子報外，畫布不再載入 grapesjs-blocks-table；資料表格（含舊表格）整個選取、點兩下編輯，用表格排版且裡面有其他元件的仍可個別編輯。表格描述寫在 caption 的 .ct-desc。欄寬以 % 存成 #id 的 --ct-w1 到 --ct-w24，由 Table.css 套到 col；加上 .is-narrow 後不套用，「自訂」外觀沿用原本的欄寬。整個表格可選滿版、依內容或自訂 %、px（--ct-tw、--ct-tn、--ct-tm），改變顯示方式後回到滿版。寬度、欄寬、位置、文字與顏色可分裝置設定，平板用 --ct-t-*（991.98px 以下）、手機用 --ct-p-*（767.98px 以下），沒有設定時沿用較大的裝置；寬度例外，手機預設滿版、欄寬自動。文字內容、合併、隱藏、標題位置與外觀樣式各裝置共用。標題與第一欄的短文字不折行（.ct-nw）；沒有標示標題的舊表格，第一列有空格且第一欄都有字時，預設為標題在左。表格在手機寬度也放得下、又選「放不下時」改變時，顯示方式不能選；「第一欄的欄名」只在指定卡片，或上下排列，而且標題不是在左邊時出現。標題在左的卡片，標題維持在左邊：多欄內容一欄一張（--flip）；只有一欄內容時和原本的表格一樣，所以不能選卡片，原本選了卡片的改用上下排列。手機放得下的表格不能選左右捲動。畫布顯示框線時（.gjs-dashed）會把 div 撐高，GrapesCss.less 排除了表格，編輯視窗的預覽也不帶這個狀態。滑鼠移到儲存格時變色並標示所在的列與欄，移到列、欄名稱時標示整列、整欄。開啟後先選好一格並顯示游標（觸控裝置除外），空格提示「輸入文字」，沒有直線的外觀或淺色線條在編輯格畫虛線，都只在編輯視窗出現。視窗配色取自 --gjs-* 變數，編輯格與預覽維持白底。
+
+新增人工規格 Page.Index.table-editor-browser。以實際模組、Frame.css 與相同版本的 less、clean-css 在專案外的隔離瀏覽器試跑；專案本身未重建模組、未產生 bundle、未在真實頁面測試。無 schema 或 Migration 變更。
+
+## 2026-12-29 商品列表小螢幕欄位排列
+
+商品名稱欄沒有最小寬度，品牌欄又不會自動收起，1600 以下的視窗會把名稱擠到只剩幾個字。名稱改為至少 240px，中等寬度收窄其他欄位，放不下時依優先順序收起；同時修正收起的欄位把列撐高、搜尋框與按鈕重疊。新增 ProductManagement.ProductList.responsive-columns（人工檢視）。
+
+## 2026-12-29 畫布自動轉換前台檔案網址
+
+從前台複製的圖片與檔案網址是 /upload/檔案，後台要多一層站台代號才讀得到。畫布現在會自動補上（packages/EtheriT.Coker.GrapesJS/src/plugins/frontPaths/frontUploadPathPlugin.js），包含相對路徑、srcset、背景圖、影片封面與檔案連結，開啟舊內容時也會處理。只轉換後台確實存在的檔案；一般頁面連結是給前台用的，維持原樣。發布時沿用既有流程換回前台網址。外部圖片視窗與本頁圖片清單會等轉換完成再列出。元件管理的畫布不轉換，因為元件會給不同網站使用，存檔時也不會換回前台網址。
+
+新增人工規格 Page.Index.front-upload-path-browser。以實際模組與替身檔案在專案外的隔離瀏覽器試跑；專案本身未重建模組、未產生 bundle、未在真實頁面測試。無 schema 或 Migration 變更。
+
+## 2026-12-29 登入後跳到報表錯誤畫面
+
+最後停留頁面的 Cookie 會記到 DevExpress 報表的背景請求（/DXXRDV），重新登入後便開啟這個網址並顯示「找不到文件」。改為只記錄瀏覽器實際開啟的頁面，並排除 /DXX 開頭的網址；已記錄錯誤網址的 Cookie 會被略過，登入後進入歡迎頁。
+
+新增人工規格 Account.Index.last-location-report。僅做靜態檢查；未編譯、未執行後台檢測。無 bundle、schema 或 Migration 變更。
+
+## 2026-12-29 公告編輯器的裝置檢視
+
+公告編輯器新增電腦、平板、手機檢視，直接改變編輯區寬度，內容的 @media 會跟著套用，不影響內容。登入後的未讀公告提醒只列標題與日期，沒有顯示公告內容，不需要 iframe。
+
+後台公告頁改用 announcement-content（Helpers/AnnouncementContentTagHelper.cs）輸出，不再於 View 拼接 HTML；比照 Public 的 coker-safe-html，輸出前在伺服器端再清理一次，資料庫內容被竄改時 script 與事件也會移除。AnnouncementHtml 與 HtmlSanitizer 套件由 Web.Platform 移到 Application.Shared，兩站共用同一份規則。
+
+更新人工規格 Announcement.Detail.custom-style-browser。以替身資料在專案外的隔離環境試跑；專案本身未編譯、未執行後台檢測。無 schema 或 Migration 變更。
+
+## 2026-12-29 公告圖片上傳與文字大小改用 rem
+
+公告編輯器可用按鈕、貼上或拖曳上傳圖片，Platform 與 MVC 以 VirtualDirectory:Announcements 指向同一個資料夾，內容只存 /announcement-files/ 相對網址。只接受 JPG、PNG、GIF、WebP、AVIF，依檔案內容判斷格式，檔名為內容雜湊。存檔時內嵌圖片轉成檔案；內嵌 SVG 與其他網站的圖片不能儲存，並說明是第幾張與改法。文字大小選單改用 rem，存檔時 font-size 的 px、pt 也換算成 rem。後台公告頁的 iframe 以 CSP 限制圖片只能來自本站。
+
+MVC 新增每日排程 AnnouncementImageCleanup（03:45），刪除沒有任何公告使用且超過 7 天的圖片；相同圖片可能由多則公告共用，所以編輯時不刪檔。重複上傳或存檔會重新起算 7 天。新增 Announcement.Detail.sandbox-image-cleanup，綁定 sandbox/announcement-image-cleanup。
+
+修改 VirtualDirectory:Announcements 後，讀取圖片會直接改用新資料夾，不必重新啟動；既有圖片要自行複製過去。圖片屬性的上傳小窗加寬。
+
+新增人工規格 Announcement.Detail.images-browser，並更新 custom-style-browser。以替身資料在專案外的隔離環境試跑；專案本身未編譯、未執行後台檢測、未產生 bundle。無 schema 或 Migration 變更。
+
+## 2026-12-29 公告改用 Jodit 編輯並以 iframe 顯示
+
+Platform 的公告編輯器由 DevExtreme HtmlEditor 換成 Jodit 4.22.5（ClientApp/src/components/HtmlEditor.vue），可視化與 HTML 原始碼改由工具列按鈕切換，標籤、class 與 style 不再流失。AnnouncementHtml 允許 style、id、@media、@supports、@keyframes 與 CSS 變數，script、事件、危險連結、圖片與外部樣式仍移除。後台公告內容改放在不能執行 script 的 iframe，公告的 CSS 不影響後台畫面，高度依內容調整。
+
+新增人工規格 Announcement.Detail.custom-style-browser。編輯器、清理規則與公告頁以替身資料在專案外的隔離環境試跑；專案本身未編譯、未執行後台檢測、未產生 bundle。無 schema 或 Migration 變更。
+
 ## 2026-12-24 圖片編輯放大檢視
 
 套件的放大只在縮圖大小的範圍內放大，長圖幾乎看不到內容。改為放大整張圖片的顯示尺寸，並以捲軸或「拖曳畫布」查看其餘部分（imageEditorZoom.js）；圖片本身的尺寸不變。開啟工具時，工具列不再蓋住圖片下方。新增人工規格 Page.Index.image-editor-zoom-browser。以實際套件在隔離瀏覽器試跑，未重建模組、未在真實頁面測試。

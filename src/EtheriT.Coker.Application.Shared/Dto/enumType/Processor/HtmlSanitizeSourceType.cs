@@ -14,6 +14,7 @@ namespace EtheriT.Coker.Application.Shared.Dto.enumType.Processor
         廣告 = 4,
         頁面 = 5,
         頁尾 = 6,
-        技術證照 = 7
+        技術證照 = 7,
+        我的表格 = 8
     }
 }

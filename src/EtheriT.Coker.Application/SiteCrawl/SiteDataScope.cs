@@ -46,6 +46,7 @@ internal static class SiteDataScope
         Soft<M.Tag_Associate>(Content, null, (db, s) => x => db.Tags.IgnoreQueryFilters().Any(t => t.Id == x.FK_TId && !t.IsDeleted && t.FK_WebsiteId == s)),
         Soft<M.Tag_TagGroup>(Content, null, (db, s) => x => db.Tags.IgnoreQueryFilters().Any(t => t.Id == x.FK_TId && !t.IsDeleted && t.FK_WebsiteId == s)),
         Soft<M.TechnicalCertificate>(Content, "證照", (db, s) => x => x.FK_WebsiteId == s),
+        Soft<M.SharedTable>(Content, "我的表格", (db, s) => x => x.FK_WebsiteId == s),
         Soft<M.Template>(Content, "版型", (db, s) => x => x.FK_WebsiteID == s),
         Soft<M.TemplateSections>(Content, null, (db, s) => x => db.Templates.Any(t => t.Id == x.FK_TemplateID && !t.IsDeleted && t.FK_WebsiteID == s)),
         Soft<M.FooterTemplate>(Content, null, (db, s) => x => db.TemplateSections.Any(section => section.Id == x.FK_TemplateSectionsId

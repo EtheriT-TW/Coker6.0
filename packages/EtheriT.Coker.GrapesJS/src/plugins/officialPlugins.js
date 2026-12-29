@@ -75,8 +75,9 @@ const officialPlugins = [
 export function createOfficialPlugins(grapesjs, options = {}) {
     const container = options.container || '#gjs';
     const pluginOptions = options.pluginOptions || {};
+    const excluded = options.exclude || [];
 
-    return officialPlugins.map(({ id, plugin, defaults }) => {
+    return officialPlugins.filter(({ id }) => !excluded.includes(id)).map(({ id, plugin, defaults }) => {
         const contextualDefaults = id === officialPluginIds.blocksTable
             ? { containerId: container, componentCell: '.test' }
             : {};

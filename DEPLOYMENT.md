@@ -47,6 +47,25 @@ CookieDomain 與 DataProtectionKeysPath 的空字串是本機開發預設值，�
 - 登入帳號需有系統維護角色（Role.Type = 0），且使用者、角色及對應關係均未刪除。
 - 重新登入後，確認 platform 請求攜帶 .Coker6.Back.Auth Cookie，並測試登入、跨站切換與登出。不要分享 Cookie 值或連線密碼。
 
+## 公告圖片資料夾
+
+Platform 上傳的公告圖片存在 `VirtualDirectory:Announcements`，MVC 後台從同一個資料夾讀取。兩站的 appsettings.Production.json 都要填同一個完整路徑：
+
+```json
+{
+  "VirtualDirectory": {
+    "Announcements": "D:\\CokerShared\\Announcements"
+  }
+}
+```
+
+- 合併到既有的 VirtualDirectory 區段，不要覆蓋 UploadRoots 等設定；不可放在發布時會清除的目錄。
+- Platform 的 App Pool 身分需要讀寫權限，MVC 的需要讀取與刪除權限（資料夾要先建立）。
+- 兩站不在同一台主機時，改填兩邊都能存取的共用路徑（例如 `\\主機\共用\Announcements`，JSON 內反斜線要寫兩次）。
+- MVC 每天 03:45 清除沒有任何公告使用、且超過 7 天的圖片（Hangfire 工作 AnnouncementImageCleanup）。資料夾只能給使用同一個資料庫的 Platform 與 MVC 共用；測試與正式環境共用會誤刪對方的圖片。
+- 內容只存相對網址 `/announcement-files/檔名`；只提供 JPG、PNG、GIF、WebP、AVIF。
+- 沒有設定時網站仍可啟動，但不能上傳或顯示公告圖片，Log 會有警告。修改 appsettings 的路徑後會自動套用，不必重新啟動；既有圖片不會跟著搬，要自行複製到新資料夾。用環境變數設定時仍要重新啟動。
+
 ## Platform 網站主機與 Worker 設定
 
 主機以 `Provisioning:Servers` 為主：每台有 Worker 的主機在 Servers 填 `HostLocation`，網站編輯頁的主機下拉選單、IIS 繫結查詢、主機監控頁都讀同一份清單。沒有 Worker 的位置（NAS封存）放 `WebsiteHosting:ArchiveLocations`。`WebsiteHosting` 另外決定各版本預設主機與預設網址尾碼；啟動時會驗證，設定錯誤 Platform 會無法啟動，錯誤訊息會寫在啟動 Log。

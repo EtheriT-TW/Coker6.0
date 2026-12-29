@@ -5,6 +5,44 @@
 (function () {
     "use strict";
 
+    /** 公告內容在 iframe 裡，高度要跟著內容走，才不會出現兩條捲軸 */
+    function fitFrame(frame) {
+        const content = frame.contentDocument;
+        if (!content || !content.body) return;
+
+        // 先縮成 0 再量：內容若用 100vh，直接量會一直沿用目前的高度。外層暫時撐住，頁面才不會跳動
+        const holder = frame.parentElement;
+        holder.style.minHeight = holder.offsetHeight + "px";
+        frame.style.height = "0px";
+        frame.style.height = content.documentElement.scrollHeight + "px";
+        holder.style.minHeight = "";
+    }
+
+    function watchFrame(frame) {
+        let width = 0;
+
+        function start() {
+            fitFrame(frame);
+            // 展開 details 會改變內容高度
+            frame.contentDocument.addEventListener("toggle", function () { fitFrame(frame); }, true);
+        }
+
+        frame.addEventListener("load", start);
+        // 內容可能在這支程式執行前就已載入完成
+        if (frame.contentDocument && frame.contentDocument.readyState === "complete"
+            && frame.contentDocument.body && frame.contentDocument.body.childNodes.length > 0) start();
+
+        // 只在寬度改變時重新量測；高度是這裡自己改的，不能再觸發一次
+        new ResizeObserver(function () {
+            if (frame.clientWidth === width) return;
+            width = frame.clientWidth;
+            fitFrame(frame);
+        }).observe(frame);
+    }
+
+    const contentFrame = document.querySelector("[data-announcement-frame]");
+    if (contentFrame) watchFrame(contentFrame);
+
     if (!window.Coker || !Coker.Announcement) return;
 
     const announcement = Coker.Announcement;

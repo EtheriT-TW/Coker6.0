@@ -104,6 +104,9 @@ var grapesInit = function (options) {
         },
 
         externalPluginFunctions,
+        convertFrontUploadPaths: options.convertFrontUploadPaths,
+        enableTableEditor: !options.enableNewsletter,
+        canLinkSharedTables: options.canLinkSharedTables,
         initOptions: {
             showOffsets: 1,
             noticeOnUnload: 0,

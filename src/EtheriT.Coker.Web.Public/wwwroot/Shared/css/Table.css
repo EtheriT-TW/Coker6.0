@@ -1,0 +1,446 @@
+/* 表格（畫布元件 .coker-table）
+ * 只對 .coker-table 生效；其他表格仍由 Frame.css 的 table:not(.table) 處理，外觀不變
+ * 結構：.coker-table > table.table，儲存格內容包在 .ct-v
+ * 寬度不夠時由 Table.js 加上 .is-narrow（依表格所在的寬度，不是螢幕寬度），再依
+ *   --card（卡片）／--stack（上下排列）／--scroll（左右捲動）改變排法；沒有 JS 時可以左右捲動
+ * 卡片與上下排列用的欄名在 data-label，跨列合併的內容在 data-carry／data-also，HTML 只有一份表格
+ * --custom 沿用舊表格原本的樣式，這裡不設定外觀
+ * 斷點不能用 @container：clean-css 會弄壞
+ */
+.coker-table {
+    --ct-bc: #b9c1c8;
+    --ct-hb: #e9edf0;
+    --ct-hc: inherit;
+    --ct-hs: 1rem;
+    --ct-hw: 700;
+    --ct-ha: left;
+    --ct-cb: transparent;
+    --ct-cc: inherit;
+    --ct-cs: 1rem;
+    --ct-cw: 400;
+    --ct-ca: left;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.coker-table--stripe { --ct-hb: #2f4858; --ct-hc: #fff; }
+.coker-table--plain { --ct-hb: transparent; }
+
+.coker-table > .table {
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    border-color: var(--cu-bc);
+}
+
+.coker-table > .table > caption {
+    caption-side: top;
+    padding: 0 0 .5rem;
+    color: inherit;
+    font-weight: 700;
+}
+/* 文字與顏色：平板（t）、手機（p）沒有另外設定時，沿用較大的裝置 */
+.coker-table > .table {
+    --cu-bc: var(--ct-bc);
+    --cu-hs: var(--ct-hs);
+    --cu-hc: var(--ct-hc);
+    --cu-hb: var(--ct-hb);
+    --cu-hw: var(--ct-hw);
+    --cu-ha: var(--ct-ha);
+    --cu-cs: var(--ct-cs);
+    --cu-cc: var(--ct-cc);
+    --cu-cb: var(--ct-cb);
+    --cu-cw: var(--ct-cw);
+    --cu-ca: var(--ct-ca);
+}
+
+/*
+ * 表格寬度（tw、tn、tm）與欄寬（w1～w24），由後台表格編輯視窗寫入。
+ * 平板沒有另外設定時和電腦相同；手機沒有另外設定時滿版、欄寬自動。
+ * 寬度不夠、改變顯示方式時都不套用。
+ */
+.coker-table:not(.is-narrow) > .table {
+    width: var(--ct-tw, 100%);
+    max-width: 100%;
+    min-width: min(100%, var(--ct-tn, 0px));
+    margin: var(--ct-tm, 0);
+}
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(1) { width: var(--ct-w1, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(2) { width: var(--ct-w2, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(3) { width: var(--ct-w3, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(4) { width: var(--ct-w4, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(5) { width: var(--ct-w5, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(6) { width: var(--ct-w6, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(7) { width: var(--ct-w7, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(8) { width: var(--ct-w8, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(9) { width: var(--ct-w9, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(10) { width: var(--ct-w10, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(11) { width: var(--ct-w11, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(12) { width: var(--ct-w12, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(13) { width: var(--ct-w13, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(14) { width: var(--ct-w14, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(15) { width: var(--ct-w15, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(16) { width: var(--ct-w16, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(17) { width: var(--ct-w17, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(18) { width: var(--ct-w18, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(19) { width: var(--ct-w19, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(20) { width: var(--ct-w20, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(21) { width: var(--ct-w21, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(22) { width: var(--ct-w22, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(23) { width: var(--ct-w23, auto); }
+.coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(24) { width: var(--ct-w24, auto); }
+
+@media (max-width: 991.98px) {
+    .coker-table > .table {
+        --cu-bc: var(--ct-t-bc, var(--ct-bc));
+        --cu-hs: var(--ct-t-hs, var(--ct-hs));
+        --cu-hc: var(--ct-t-hc, var(--ct-hc));
+        --cu-hb: var(--ct-t-hb, var(--ct-hb));
+        --cu-hw: var(--ct-t-hw, var(--ct-hw));
+        --cu-ha: var(--ct-t-ha, var(--ct-ha));
+        --cu-cs: var(--ct-t-cs, var(--ct-cs));
+        --cu-cc: var(--ct-t-cc, var(--ct-cc));
+        --cu-cb: var(--ct-t-cb, var(--ct-cb));
+        --cu-cw: var(--ct-t-cw, var(--ct-cw));
+        --cu-ca: var(--ct-t-ca, var(--ct-ca));
+    }
+
+    .coker-table:not(.is-narrow) > .table {
+        width: var(--ct-t-tw, var(--ct-tw, 100%));
+        max-width: 100%;
+        min-width: min(100%, var(--ct-t-tn, var(--ct-tn, 0px)));
+        margin: var(--ct-t-tm, var(--ct-tm, 0));
+    }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(1) { width: var(--ct-t-w1, var(--ct-w1, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(2) { width: var(--ct-t-w2, var(--ct-w2, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(3) { width: var(--ct-t-w3, var(--ct-w3, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(4) { width: var(--ct-t-w4, var(--ct-w4, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(5) { width: var(--ct-t-w5, var(--ct-w5, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(6) { width: var(--ct-t-w6, var(--ct-w6, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(7) { width: var(--ct-t-w7, var(--ct-w7, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(8) { width: var(--ct-t-w8, var(--ct-w8, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(9) { width: var(--ct-t-w9, var(--ct-w9, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(10) { width: var(--ct-t-w10, var(--ct-w10, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(11) { width: var(--ct-t-w11, var(--ct-w11, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(12) { width: var(--ct-t-w12, var(--ct-w12, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(13) { width: var(--ct-t-w13, var(--ct-w13, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(14) { width: var(--ct-t-w14, var(--ct-w14, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(15) { width: var(--ct-t-w15, var(--ct-w15, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(16) { width: var(--ct-t-w16, var(--ct-w16, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(17) { width: var(--ct-t-w17, var(--ct-w17, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(18) { width: var(--ct-t-w18, var(--ct-w18, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(19) { width: var(--ct-t-w19, var(--ct-w19, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(20) { width: var(--ct-t-w20, var(--ct-w20, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(21) { width: var(--ct-t-w21, var(--ct-w21, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(22) { width: var(--ct-t-w22, var(--ct-w22, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(23) { width: var(--ct-t-w23, var(--ct-w23, auto)); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(24) { width: var(--ct-t-w24, var(--ct-w24, auto)); }
+}
+
+@media (max-width: 767.98px) {
+    .coker-table > .table {
+        --cu-bc: var(--ct-p-bc, var(--ct-t-bc, var(--ct-bc)));
+        --cu-hs: var(--ct-p-hs, var(--ct-t-hs, var(--ct-hs)));
+        --cu-hc: var(--ct-p-hc, var(--ct-t-hc, var(--ct-hc)));
+        --cu-hb: var(--ct-p-hb, var(--ct-t-hb, var(--ct-hb)));
+        --cu-hw: var(--ct-p-hw, var(--ct-t-hw, var(--ct-hw)));
+        --cu-ha: var(--ct-p-ha, var(--ct-t-ha, var(--ct-ha)));
+        --cu-cs: var(--ct-p-cs, var(--ct-t-cs, var(--ct-cs)));
+        --cu-cc: var(--ct-p-cc, var(--ct-t-cc, var(--ct-cc)));
+        --cu-cb: var(--ct-p-cb, var(--ct-t-cb, var(--ct-cb)));
+        --cu-cw: var(--ct-p-cw, var(--ct-t-cw, var(--ct-cw)));
+        --cu-ca: var(--ct-p-ca, var(--ct-t-ca, var(--ct-ca)));
+    }
+
+    .coker-table:not(.is-narrow) > .table {
+        width: var(--ct-p-tw, 100%);
+        max-width: 100%;
+        min-width: min(100%, var(--ct-p-tn, 0px));
+        margin: var(--ct-p-tm, 0);
+    }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(1) { width: var(--ct-p-w1, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(2) { width: var(--ct-p-w2, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(3) { width: var(--ct-p-w3, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(4) { width: var(--ct-p-w4, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(5) { width: var(--ct-p-w5, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(6) { width: var(--ct-p-w6, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(7) { width: var(--ct-p-w7, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(8) { width: var(--ct-p-w8, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(9) { width: var(--ct-p-w9, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(10) { width: var(--ct-p-w10, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(11) { width: var(--ct-p-w11, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(12) { width: var(--ct-p-w12, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(13) { width: var(--ct-p-w13, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(14) { width: var(--ct-p-w14, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(15) { width: var(--ct-p-w15, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(16) { width: var(--ct-p-w16, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(17) { width: var(--ct-p-w17, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(18) { width: var(--ct-p-w18, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(19) { width: var(--ct-p-w19, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(20) { width: var(--ct-p-w20, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(21) { width: var(--ct-p-w21, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(22) { width: var(--ct-p-w22, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(23) { width: var(--ct-p-w23, auto); }
+    .coker-table:not(.is-narrow) > .table > colgroup > col:nth-child(24) { width: var(--ct-p-w24, auto); }
+}
+
+caption > .ct-desc { display: block; font-size: .875em; font-weight: 400; }
+
+.coker-table > .table > * > tr > td,
+.coker-table > .table > * > tr > th {
+    padding: .5625rem .75rem;
+    border: 0 solid var(--cu-bc);
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+    box-shadow: none;
+}
+
+.coker-table > .table > * > tr > td {
+    background-color: var(--cu-cb);
+    color: var(--cu-cc);
+    font-size: var(--cu-cs);
+    font-weight: var(--cu-cw);
+    text-align: var(--cu-ca);
+}
+
+.coker-table > .table > * > tr > th {
+    background-color: var(--cu-hb);
+    color: var(--cu-hc);
+    font-size: var(--cu-hs);
+    font-weight: var(--cu-hw);
+    text-align: var(--cu-ha);
+}
+
+.coker-table--line > .table > * > tr > td,
+.coker-table--line > .table > * > tr > th { border-width: 1px; }
+
+.coker-table--stripe > .table > * > tr > td,
+.coker-table--stripe > .table > * > tr > th,
+.coker-table--plain > .table > * > tr > td,
+.coker-table--plain > .table > * > tr > th { border-bottom-width: 1px; }
+
+.coker-table--stripe > .table > * > tr.ct-alt > td { background-image: linear-gradient(rgba(0, 0, 0, .06), rgba(0, 0, 0, .06)); }
+
+.coker-table > .table > * > tr > .ct-nw { white-space: nowrap; }
+
+.coker-table .ct-v > :last-child { margin-bottom: 0; }
+.coker-table .ct-v img { max-width: 100%; height: auto; }
+
+/* 左右捲動 */
+.coker-table--scroll.is-narrow > table {
+    width: max-content !important;
+    min-width: 100%;
+}
+
+.coker-table--scroll.is-narrow > table > * > tr > td,
+.coker-table--scroll.is-narrow > table > * > tr > th { max-width: 11rem; }
+
+/* 卡片、上下排列共用 */
+.coker-table--card.is-narrow,
+.coker-table--stack.is-narrow { overflow: visible; }
+
+.coker-table--card.is-narrow > table,
+.coker-table--card.is-narrow > table > tbody,
+.coker-table--card.is-narrow > table > caption,
+.coker-table--stack.is-narrow > table,
+.coker-table--stack.is-narrow > table > tbody,
+.coker-table--stack.is-narrow > table > caption { display: block; }
+
+.coker-table--card.is-narrow > table > thead,
+.coker-table--stack.is-narrow > table > thead,
+.coker-table--card.is-narrow > table > tbody > tr.ct-skip,
+.coker-table--stack.is-narrow > table > tbody > tr.ct-skip { display: none; }
+
+.coker-table--card.is-narrow > table > tbody > tr > *,
+.coker-table--stack.is-narrow > table > tbody > tr > * {
+    min-width: 0;
+    height: auto;
+    border-width: 0;
+}
+
+.coker-table--card.is-narrow > table > tbody > tr > .ct-title,
+.coker-table--stack.is-narrow > table > tbody > tr > .ct-title {
+    background-color: var(--cu-hb);
+    background-image: none;
+    color: var(--cu-hc);
+    font-size: var(--cu-hs);
+    font-weight: var(--cu-hw);
+    text-align: var(--cu-ha);
+}
+
+.coker-table.is-narrow > table > tbody > tr > .ct-title[data-label]::before {
+    content: attr(data-label);
+    margin-right: .75em;
+    opacity: .75;
+    font-size: .8125em;
+    font-weight: 400;
+}
+
+.coker-table.is-narrow > table > tbody > tr > .ct-title > .ct-v { display: inline; }
+
+.coker-table--card.is-narrow > table > tbody > tr.ct-sec,
+.coker-table--stack.is-narrow > table > tbody > tr.ct-sec {
+    display: block;
+    border-width: 0;
+}
+
+.coker-table--card.is-narrow > table > tbody > tr.ct-sec > *,
+.coker-table--stack.is-narrow > table > tbody > tr.ct-sec > * {
+    display: block;
+    padding: 1rem 0 .5rem;
+    border-width: 0;
+    background: none;
+    font-weight: 700;
+}
+
+.coker-table.is-narrow .ct-v[data-also]::after { content: attr(data-also); }
+
+/* 卡片：一筆（或第一欄合併的一組）一張 */
+.coker-table--card.is-narrow > table > tbody > tr {
+    display: grid;
+    grid-template-columns: minmax(5em, 35%) minmax(0, 1fr);
+    border: 0 solid var(--cu-bc);
+}
+
+.coker-table--card.is-narrow > table > tbody > tr:not(.ct-sec) {
+    border-right-width: 1px;
+    border-left-width: 1px;
+}
+
+.coker-table--card.is-narrow > table > tbody > tr.ct-start {
+    margin-top: .75rem;
+    border-top-width: 1px;
+    border-top-left-radius: .375rem;
+    border-top-right-radius: .375rem;
+    overflow: hidden;
+}
+
+.coker-table--card.is-narrow > table > tbody > tr.ct-end {
+    border-bottom-width: 1px;
+    border-bottom-left-radius: .375rem;
+    border-bottom-right-radius: .375rem;
+    overflow: hidden;
+}
+
+.coker-table--card.is-narrow > table > tbody > tr:first-child { margin-top: 0; }
+
+.coker-table--card.is-narrow > table > tbody > tr > * {
+    grid-column: 1 / -1;
+    order: 3;
+    display: grid;
+    grid-template-columns: minmax(5em, 35%) minmax(0, 1fr);
+    column-gap: .5rem;
+    border-top-width: 1px;
+}
+
+.coker-table--card.is-narrow > table > tbody > tr > *::before {
+    content: attr(data-label);
+    opacity: .75;
+    font-weight: 400;
+    text-align: left;
+}
+
+.coker-table--card.is-narrow > table > tbody > tr > * > .ct-v {
+    grid-column: 2;
+    min-width: 0;
+}
+
+.coker-table--card.is-narrow > table > tbody > tr > .ct-common { order: 1; }
+
+.coker-table--card.is-narrow > table > tbody > tr > .ct-title {
+    order: 0;
+    display: block;
+    border-top-width: 0;
+}
+
+.coker-table--card.is-narrow > table > tbody > tr[data-carry]::before,
+.coker-table--stack.is-narrow > table > tbody > tr[data-carry]::before {
+    content: attr(data-carry);
+    display: block;
+    grid-column: 1 / -1;
+    order: 2;
+    padding: .5625rem .75rem;
+    border-top: 1px solid var(--cu-bc);
+    white-space: pre-line;
+}
+
+/* 分組卡片只剩兩欄時，左邊是項目、右邊是內容，欄名只在第一行出現 */
+.coker-table--card.is-narrow > table > tbody > tr > .ct-key,
+.coker-table--card.is-narrow > table > tbody > tr > .ct-val { display: block; }
+
+.coker-table--card.is-narrow > table > tbody > tr > .ct-key { grid-column: 1; }
+.coker-table--card.is-narrow > table > tbody > tr > .ct-val { grid-column: 2; }
+
+.coker-table--card.is-narrow > table > tbody > tr > .ct-key[data-label]::before,
+.coker-table--card.is-narrow > table > tbody > tr > .ct-val[data-label]::before {
+    display: block;
+    font-size: .8125em;
+    font-weight: 700;
+    text-align: inherit;
+}
+
+/* 標題在左、有多欄：一欄一張卡片，標題維持在左邊，依欄位順序重排 */
+.coker-table--flip.is-narrow > table > tbody {
+    display: flex;
+    flex-direction: column;
+}
+
+.coker-table--flip.is-narrow > table > tbody > tr { display: contents; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:first-child { display: none; }
+
+.coker-table--flip.is-narrow > table > tbody > tr > * {
+    column-gap: 0;
+    padding: 0;
+    border-width: 1px 1px 0;
+}
+
+.coker-table--flip.is-narrow > table > tbody > tr > *::before,
+.coker-table--flip.is-narrow > table > tbody > tr > * > .ct-v { padding: .5625rem .75rem; }
+
+.coker-table--flip.is-narrow > table > tbody > tr > *::before {
+    background-color: var(--cu-hb);
+    color: var(--cu-hc);
+    opacity: 1;
+    font-size: var(--cu-hs);
+    font-weight: var(--cu-hw);
+    text-align: var(--cu-ha);
+}
+
+.coker-table--flip.is-narrow > table > tbody > tr > .ct-start {
+    margin-top: .75rem;
+    border-top-left-radius: .5rem;
+    border-top-right-radius: .5rem;
+    overflow: hidden;
+}
+
+.coker-table--flip.is-narrow > table > tbody > tr > .ct-start:nth-child(2) { margin-top: 0; }
+
+.coker-table--flip.is-narrow > table > tbody > tr > .ct-end {
+    border-bottom-width: 1px;
+    border-bottom-left-radius: .5rem;
+    border-bottom-right-radius: .5rem;
+    overflow: hidden;
+}
+
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(2) { order: 2; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(3) { order: 3; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(4) { order: 4; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(5) { order: 5; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(6) { order: 6; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(7) { order: 7; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(8) { order: 8; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(9) { order: 9; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(10) { order: 10; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(11) { order: 11; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(12) { order: 12; }
+.coker-table--flip.is-narrow > table > tbody > tr > *:nth-child(13) { order: 13; }
+
+/* 上下排列 */
+.coker-table--stack.is-narrow > table > tbody > tr { display: flex; flex-direction: column; }
+.coker-table--stack.is-narrow > table > tbody > tr > * { display: block; width: 100%; order: 3; }
+.coker-table--stack.is-narrow > table > tbody > tr > .ct-title { order: 0; }
+.coker-table--stack.is-narrow > table > tbody > tr > .ct-common { order: 1; }
+.coker-table--stack.is-narrow > table > tbody > tr[data-carry]::before { border-top: 0; }
+
+.coker-table--stack.is-narrow > table > tbody > tr > *:not(.ct-title)[data-label]::before { content: attr(data-label) "："; }
+.coker-table--stack.is-narrow > table > tbody > tr > *[data-label] > .ct-v { display: inline; }

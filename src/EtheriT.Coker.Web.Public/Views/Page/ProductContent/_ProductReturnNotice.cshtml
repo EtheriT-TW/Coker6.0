@@ -1,0 +1,21 @@
+@*
+    不可退貨商品的提示（商店設定「不可退貨標籤」）。法規要求購買前清楚告知，因此由伺服器直接輸出，不依賴 JS。
+*@
+@{
+    string? notice = ViewBag.ProductNoReturnNotice as string;
+    string? policyUrl = ViewBag.ProductReturnPolicyUrl as string;
+}
+@if (!string.IsNullOrWhiteSpace(notice))
+{
+    <p class="product-return-notice w-100 px-3 my-2 small text-danger">
+        <i class="fa-solid fa-circle-exclamation me-1" aria-hidden="true"></i>
+        @if (string.IsNullOrWhiteSpace(policyUrl))
+        {
+            @notice
+        }
+        else
+        {
+            <a href="@policyUrl" class="text-danger text-decoration-underline" target="_blank" rel="noopener">@notice</a>
+        }
+    </p>
+}

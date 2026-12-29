@@ -249,6 +249,10 @@
 
     var editor = grapesInit({
         restoreHistory: { source: "ObjectType" },
+        // 元件會給不同網站使用，存檔時也不會換回前台網址，所以保留原樣。
+        convertFrontUploadPaths: false,
+        // 我的表格屬於單一網站，元件裡只能複製。
+        canLinkSharedTables: false,
         save: null,
         import: function (html, css) {
             var _dfr = $.Deferred();

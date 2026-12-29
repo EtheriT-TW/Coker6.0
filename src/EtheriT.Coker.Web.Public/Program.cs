@@ -220,6 +220,7 @@ builder.Services.AddScoped<IPermissionsAppService, PermissionsAppService>();
 builder.Services.AddScoped<IBonusManagementAppService, BonusManagementAppService>();
 builder.Services.AddScoped<IJsonObjectAppService, JsonObjectAppService>();
 builder.Services.AddScoped<ISitemap, Sitemap>();
+builder.Services.AddScoped<ILlmsTxt, LlmsTxt>();
 builder.Services.AddScoped<IHtmlProcessor, HtmlProcessor>();
 builder.Services.AddScoped<ITemplatesApplicationService, TemplatesApplicationService> ();
 builder.Services.AddScoped<ICookieManagerAppService, CookieManagerAppService>();
@@ -231,6 +232,7 @@ builder.Services.AddScoped<IHtmlSanitizeService, HtmlSanitizeService>();
 builder.Services.AddScoped<IHtmlSanitizer, HtmlSanitizer>();
 builder.Services.AddScoped<PageArtifactStore>();
 builder.Services.AddScoped<PageTimingFilter>();
+builder.Services.AddScoped<EtheriT.Coker.Application.SharedTables.SharedTableReader>();
 builder.Services.AddScoped<EtheriT.Coker.Web.Public.Helpers.PreparedHtmlContent>();
 builder.Services.AddAutoMapper(cfg => { cfg.AddProfile<CustomDtoMapper>();});
 builder.Services.AddScoped<IMarketingAppService, MarketingAppService>();
@@ -583,6 +585,12 @@ app.MapControllerRoute(
     name: "Robots",
     pattern: "robots.txt",
     defaults: new { controller = "Robots", action = "Index" }
+);
+
+app.MapControllerRoute(
+    name: "LlmsTxt",
+    pattern: "llms.txt",
+    defaults: new { controller = "LlmsTxt", action = "Index" }
 );
 
 app.MapControllerRoute(

@@ -8429,6 +8429,76 @@ namespace EtheriT.Coker.Migrations
                     b.ToTable("SecuritySourceDocuments");
                 });
 
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.SharedTable", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreationTime")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("GETDATE()");
+
+                    b.Property<long>("CreatorUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Css")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<long?>("DeleterUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletionTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("FK_WebsiteId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("HasDraft")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Html")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<Guid>("Key")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("LastModificationTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("LastModifierUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("PublishedTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("SaveCss")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("SaveHtml")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FK_WebsiteId", "Key")
+                        .IsUnique();
+
+                    b.ToTable("SharedTables", (string)null);
+                });
+
             modelBuilder.Entity("EtheriT.Coker.Core.Models.ShoppingCart", b =>
                 {
                     b.Property<long>("Id")
@@ -8827,6 +8897,86 @@ namespace EtheriT.Coker.Migrations
                     b.ToTable("StoreSet");
 
                     b.HasData(
+                        new
+                        {
+                            Id = 47L,
+                            CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 2L,
+                            IsDeleted = false,
+                            jobID = "R004",
+                            key = "NoReturnNotice",
+                            maxlength = 100,
+                            memo = "掛了不可退貨標籤的商品，商品頁會顯示這段提示。未填時顯示「此商品非瑕疵恕不接受退換貨。」",
+                            name = "不可退貨提示文字",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 46L,
+                            CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 2L,
+                            IsDeleted = false,
+                            jobID = "R003",
+                            key = "NoReturnTag",
+                            maxlength = 200,
+                            memo = "選擇標籤（例如：非瑕疵不退換），掛了這些標籤的商品會標示為不接受退貨，並在商品頁顯示提示。依法拆封後不適用鑑賞期的商品（如個人衛生用品）須在購買前告知。",
+                            name = "不可退貨標籤",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 45L,
+                            CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 2L,
+                            IsDeleted = false,
+                            jobID = "R002",
+                            key = "ReturnDays",
+                            maxlength = 3,
+                            memo = "收到商品後幾天內可退貨，台灣網路購物法定至少 7 天。填寫後，搜尋引擎可在商品結果顯示退貨資訊；未填則不提供。",
+                            name = "退貨期限（天）",
+                            pattern = "",
+                            type = 8
+                        },
+                        new
+                        {
+                            Id = 44L,
+                            CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 2L,
+                            IsDeleted = false,
+                            jobID = "R001",
+                            key = "ReturnPolicyUrl",
+                            maxlength = 255,
+                            memo = "退換貨說明頁的網址或站內路徑（例如 /網站代號/shopping_note），提供給搜尋引擎與不可退貨提示連結使用。",
+                            name = "退貨說明頁連結",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 43L,
+                            CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "Auto",
+                            FK_StoreSetGroupId = 11L,
+                            IsDeleted = false,
+                            jobID = "S004",
+                            key = "CookieNotice",
+                            maxlength = 10,
+                            memo = "自動：網站有會員、購物或 Google 追蹤碼時顯示。可購物的網站一律顯示，因為訪客需同意後才能加入購物車。",
+                            name = "顯示方式",
+                            pattern = "",
+                            type = 3
+                        },
                         new
                         {
                             Id = 42L,
@@ -9576,6 +9726,16 @@ namespace EtheriT.Coker.Migrations
                     b.ToTable("StoreSetGroup");
 
                     b.HasData(
+                        new
+                        {
+                            Id = 11L,
+                            CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            Description = "設定前台是否顯示 Cookie 同意提醒",
+                            Image = "",
+                            IsDeleted = false,
+                            Title = "Cookie 提醒"
+                        },
                         new
                         {
                             Id = 10L,
@@ -11698,6 +11858,39 @@ namespace EtheriT.Coker.Migrations
                     b.ToTable("StoreSetItems");
 
                     b.HasData(
+                        new
+                        {
+                            Id = 39L,
+                            CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            FK_StoreSetId = 43L,
+                            IsDefault = true,
+                            IsDeleted = false,
+                            Key = "Auto",
+                            Value = "自動"
+                        },
+                        new
+                        {
+                            Id = 40L,
+                            CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            FK_StoreSetId = 43L,
+                            IsDefault = false,
+                            IsDeleted = false,
+                            Key = "Always",
+                            Value = "一律顯示"
+                        },
+                        new
+                        {
+                            Id = 41L,
+                            CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            FK_StoreSetId = 43L,
+                            IsDefault = false,
+                            IsDeleted = false,
+                            Key = "Never",
+                            Value = "不顯示"
+                        },
                         new
                         {
                             Id = 38L,

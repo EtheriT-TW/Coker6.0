@@ -104,6 +104,8 @@ export function externalAssetImportPlugin(editor, options = {}) {
     };
 
     const scanAndHandle = async ({ forceAsk = false } = {}) => {
+        // 本站的前台網址會自動換成後台網址，換好後才判斷哪些是外部圖片。
+        await editor.cokerFrontUploadPaths?.settled();
         const paths = collectForeignPaths();
         refreshPendingCount();
         if (!paths.length) {

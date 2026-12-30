@@ -2874,6 +2874,11 @@ namespace EtheriT.Coker.Application.Product
                    && !ta.IsDeleted && !t.IsDeleted && t.FK_WebsiteId == websiteId
                 select t.Id
             ).Distinct().ToListAsync();
+            var logisticsSettingIds = await db.MappingLogisticsSettingAndProd.AsNoTracking()
+                .Where(m => m.FK_ProdId == product.Id)
+                .Select(m => m.FK_LogisticsSettingId)
+                .Distinct()
+                .ToListAsync();
 
             return new ProductSeoDataDto
             {
@@ -2889,7 +2894,8 @@ namespace EtheriT.Coker.Application.Product
                     brandTags.TryGetValue(product.Id, out var tags) ? tags : null,
                     siteDefaultBrandName,
                     product.Title),
-                TagIds = tagIds
+                TagIds = tagIds,
+                LogisticsSettingIds = logisticsSettingIds
             };
         }
 

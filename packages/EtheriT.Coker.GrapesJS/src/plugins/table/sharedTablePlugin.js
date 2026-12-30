@@ -7,18 +7,18 @@
 import { createTable, parseTable, render } from './tableModel.js';
 import { notify, openTableEditor } from './tableEditor.js';
 import { createSharedTableApi } from './sharedTableApi.js';
-import { openTablePicker } from './sharedTablePicker.js';
+import { openTablePicker, togetherHtml } from './sharedTablePicker.js';
 
 export const sharedTableType = '我的表格';
 export const keyAttribute = 'data-coker-table';
+const pendingName = 'shared-table-pending';
 const editCommandId = 'coker:shared-table:edit';
-const detachCommandId = 'coker:shared-table:detach';
 const newAttribute = 'data-ct-new';
 const canvasStyleId = 'etherit-coker-shared-table-canvas-styles';
 const canvasCss = `
 [${keyAttribute}] { min-height: 1rem !important; padding: 0 !important; }
 [${keyAttribute}] > * { pointer-events: none; }
-.coker-shared-note { padding: .25rem .5rem; background: #e9f1fb; color: #0a4f96; font-size: .8125rem; }
+.coker-shared-note { min-height: 0 !important; padding: .25rem .5rem; background: #e9f1fb; color: #0a4f96; font-size: .8125rem; }
 .coker-shared-note.is-draft { background: #fff3d6; color: #8a4b00; }
 `;
 
@@ -40,21 +40,31 @@ export function writeSharedTable(t) {
 
 export function setupSharedTables(editor, { canLink, insertTable, refresh }) {
     const tableApi = createSharedTableApi();
-    /* 剛放入、頁面還沒儲存時，伺服器查不到，由畫布補上 */
-    const api = {
-        ...tableApi,
-        async usage(key) {
-            const usage = await tableApi.usage(key);
-            const here = editor.getWrapper()?.findType(sharedTableType).some(component => keyOf(component) === key);
-            return !usage.length && here ? [{ isUnsaved: true }] : usage;
-        }
-    };
     const isShared = component => component?.is?.(sharedTableType);
     const keyOf = component => component.getAttributes()[keyAttribute] || '';
     const alert = message => editor.AlertManager?.alert(message);
+    const allShared = () => editor.getWrapper()?.findType(sharedTableType) || [];
+    const sameKey = key => allShared().filter(component => keyOf(component) === key);
+    const redraw = key => sameKey(key).forEach(component => component.view?.fill());
 
-    const redraw = key => editor.getWrapper()?.findType(sharedTableType)
-        .filter(component => keyOf(component) === key).forEach(component => component.view?.fill());
+    const api = {
+        ...tableApi,
+        /* 標出目前這一頁；剛放入、還沒儲存時伺服器查不到，由畫布補上 */
+        async usage(key) {
+            const page = editor.cokerCanvasPage?.() || {};
+            const usage = (await tableApi.usage(key)).map(item => ({ ...item, isHere: !!page.id && item.source === page.source && item.id === page.id }));
+            return sameKey(key).length && !usage.some(item => item.isHere) ? [{ isHere: true }, ...usage] : usage;
+        }
+    };
+
+    /* 在頁面上改過、還沒儲存的內容放在元件上，畫布的復原也能退回；儲存或發布頁面時才寫入 */
+    const pendingOf = key => sameKey(key).map(component => component.get(pendingName)).find(Boolean) || null;
+    const setPending = (key, value) => sameKey(key).forEach(component => component.set(pendingName, value));
+    const contentOf = async (key, options) => {
+        const detail = await api.get(key, options);
+        const pending = detail && pendingOf(key);
+        return pending ? { ...detail, ...pending } : detail;
+    };
 
     const setKey = (component, key) => {
         // 一般表格換成我的表格
@@ -63,6 +73,7 @@ export function setupSharedTables(editor, { canLink, insertTable, refresh }) {
             editor.select(next);
             return;
         }
+        component.set(pendingName, null);
         component.addAttributes({ 'data-coker-block': 'table', [keyAttribute]: key });
         component.view?.fill();
         editor.select(component);
@@ -73,33 +84,136 @@ export function setupSharedTables(editor, { canLink, insertTable, refresh }) {
         insertTable(component, model);
     };
 
-    /* 編輯共用的表格。存檔成功才關閉視窗，失敗時內容還在 */
-    async function edit(key, { onSaved, onCancel } = {}) {
+    let opening = false;
+    /* component：頁面上的表格，完成後等畫布儲存；其他從清單新增、編輯的直接儲存 */
+    async function edit(key, { onSaved, onCancel, component } = {}) {
         let detail = null;
-        let usage = [];
         if (key) {
-            try {
-                [detail, usage] = await Promise.all([api.get(key, { fresh: true }), api.usage(key)]);
-            } catch (error) { alert(error.message); return onCancel?.(); }
+            if (opening) return;
+            opening = true;
+            // 畫布已經讀過這個表格，通常馬上就能開啟
+            const slow = setTimeout(() => notify('表格開啟中…'), 150);
+            try { detail = await api.get(key); } catch (error) { alert(error.message); return onCancel?.(); } finally {
+                clearTimeout(slow);
+                opening = false;
+            }
             if (!detail) { alert('這個表格已被刪除。'); redraw(key); return onCancel?.(); }
         }
-        const model = detail ? readSharedTable(detail) : createTable();
+        const pending = key && pendingOf(key);
+        const model = detail ? readSharedTable({ ...detail, ...pending }) : createTable();
         if (!model) { alert('這個表格沒有內容，無法編輯。'); return onCancel?.(); }
         openTableEditor(editor, model, {
             shared: {
                 title: detail?.title || '',
-                usage,
-                async save(result, { title, publish }) {
+                isPending: !!pending,
+                loadUsage: () => api.usage(key),
+                latest: detail && api.get(key, { fresh: true }).then(now => {
+                    if (now && now.html === detail.html && now.css === detail.css && now.title === detail.title) return null;
+                    redraw(key);
+                    return now ? { title: now.title, model: readSharedTable(now) } : { isGone: true };
+                }),
+                // 只有這一頁在用時不需要，由編輯視窗依使用位置決定是否顯示
+                detach: component && (result => {
+                    insertTable(component, result);
+                    notify('已改成獨立表格，記得儲存這一頁');
+                }),
+                isRepeated: sameKey(key).length > 1,
+                save: component ? null : async (result, { title, publish }) => {
                     // 發布失敗時草稿可能已經存好，再試一次要存到同一筆
                     key = await api.save({ key: key || null, title, ...writeSharedTable(result), publish });
-                    redraw(key);
-                    notify(!detail ? '已存到我的表格' : publish ? '已發布，共用的頁面都更新了' : '已存草稿，發布後前台才會更新');
+                    markSeen(key);
+                    settle(key);
+                    notify(detail ? '已儲存，共用的頁面都更新了' : '已存到我的表格');
                     onSaved?.(key, publish);
                 }
+            },
+            onDone(result, changed) {
+                if (!changed) return;
+                setPending(key, writeSharedTable(result));
+                notify('已套用，記得儲存這一頁');
             },
             onCancel
         });
     }
+
+    /* 寫入後清掉暫存的內容，改顯示伺服器上的 */
+    const settle = key => {
+        editor.UndoManager.skip(() => setPending(key, null));
+        redraw(key);
+    };
+    const askTogether = tables => new Promise(resolve => {
+        const previousFocus = document.activeElement;
+        const overlay = document.createElement('div');
+        overlay.className = 'cte-overlay';
+        overlay.innerHTML = `<div class="cte-window cte-confirm" role="alertdialog" aria-modal="true" tabindex="-1">${togetherHtml(tables, { isOnPage: true })}</div>`;
+        const finish = answer => { overlay.remove(); previousFocus?.focus?.(); resolve(answer); };
+        overlay.addEventListener('click', event => {
+            const answer = event.target.closest('[data-pick]')?.dataset.pick;
+            if (answer) finish(answer);
+        });
+        overlay.addEventListener('keydown', event => {
+            event.stopPropagation();
+            if (event.key === 'Escape') finish('no');
+            if (event.key !== 'Tab') return;
+            const list = [...overlay.querySelectorAll('button')];
+            event.preventDefault();
+            list[(list.indexOf(document.activeElement) + (event.shiftKey ? -1 : 1) + list.length) % list.length].focus();
+        });
+        document.body.append(overlay);
+        overlay.querySelector('.cte-primary').focus();
+    });
+    let saving = false;
+    /*
+     * 畫布儲存、發布前呼叫，回傳 false 表示使用者取消。
+     * 儲存草稿：改過的表格也存草稿。發布：改過或還有草稿的表格一起發布，其他頁面也在用時先告知，會一起更新。
+     * onProgress：目前進行的步驟；傳 null 表示要詢問使用者，先收起等待提示。
+     */
+    async function savePageTables({ publish = false, onProgress = () => {} } = {}) {
+        if (saving) return false;
+        const keys = [...new Set(allShared().map(keyOf).filter(Boolean))];
+        if (!keys.length) return true;
+        saving = true;
+        try {
+            onProgress('確認表格內容');
+            const tables = (await Promise.all(keys.map(async key => {
+                const pending = pendingOf(key);
+                if (!publish && !pending) return null;
+                const detail = await api.get(key, { fresh: true });
+                if (!detail || (!pending && detail.isPublished && !detail.hasDraft)) return null;
+                const usage = publish ? (await api.usage(key)).filter(item => !item.isHere && item.isPublished) : [];
+                return { key, usage, title: detail.title, html: detail.html, css: detail.css, ...pending };
+            }))).filter(Boolean);
+            const others = tables.filter(table => table.usage.length);
+            if (others.length) onProgress(null);
+            if (others.length && await askTogether(others) !== 'yes') return false;
+            for (const [index, { key, title, html, css }] of tables.entries()) {
+                onProgress(`儲存表格「${title}」${tables.length > 1 ? `（${index + 1}／${tables.length}）` : ''}`);
+                try {
+                    await api.save({ key, title, html, css, publish });
+                } catch (error) {
+                    throw new Error(`「${title}」${error.message}`);
+                }
+                markSeen(key);
+                settle(key);
+            }
+            return true;
+        } finally {
+            saving = false;
+        }
+    }
+    editor.cokerSharedTables = { hasAny: () => allShared().some(keyOf), save: savePageTables };
+    // 換到另一頁時重新提示
+    const seen = new Set();
+    let seenPage = null;
+    /* 第一次看到才回傳 true；自己存的草稿也算看過 */
+    const markSeen = key => {
+        const page = editor.cokerCanvasPage?.().id;
+        if (page !== seenPage) { seen.clear(); seenPage = page; }
+        return !seen.has(key) && !!seen.add(key);
+    };
+    const tellDraft = (key, title) => {
+        if (markSeen(key)) notify(`「${title}」改過但還沒發布，已載入新的內容`);
+    };
 
     const place = (component, detail, way) => {
         if (way === 'link') setKey(component, detail.key);
@@ -123,33 +237,21 @@ export function setupSharedTables(editor, { canLink, insertTable, refresh }) {
         run(_, sender, options = {}) {
             const component = options.component || editor.getSelected();
             if (!isShared(component)) return;
-            if (keyOf(component)) edit(keyOf(component)); else pick(component);
+            if (keyOf(component)) edit(keyOf(component), { component }); else pick(component);
         }
     });
-    editor.Commands.add(detachCommandId, {
-        async run(_, sender, options = {}) {
-            const component = options.component || editor.getSelected();
-            if (!isShared(component) || !keyOf(component)) return;
-            try {
-                const detail = await api.get(keyOf(component), { fresh: true });
-                if (!detail) return alert('這個表格已被刪除。');
-                replaceWithTable(component, detail);
-                notify('已改成獨立表格，記得儲存這一頁');
-            } catch (error) { alert(error.message); }
-        }
-    });
-
     editor.DomComponents.addType(sharedTableType, {
         isComponent: element => element?.hasAttribute?.(keyAttribute) ? { type: sharedTableType } : undefined,
         model: {
             defaults: {
                 name: sharedTableType,
+                // 要有預設值，畫布的復原才會清掉
+                [pendingName]: null,
                 droppable: false,
                 editable: false,
                 dblclickAction: 'none',
                 traits: [
-                    { name: 'edit-shared-table', type: 'button', text: '編輯表格', command: editCommandId },
-                    { name: 'detach-shared-table', type: 'button', text: '改成獨立表格', command: detachCommandId }
+                    { name: 'edit-shared-table', type: 'button', text: '編輯表格', command: editCommandId }
                 ]
             },
             init() {
@@ -159,15 +261,16 @@ export function setupSharedTables(editor, { canLink, insertTable, refresh }) {
         view: {
             events: { dblclick: 'openTable' },
             init() {
-                this.listenTo(this.model, `change:attributes:${keyAttribute}`, () => this.fill());
+                this.listenTo(this.model, `change:attributes:${keyAttribute} change:${pendingName}`, () => this.fill());
             },
             openTable(event) {
                 event?.preventDefault?.();
                 event?.stopPropagation?.();
                 editor.runCommand(editCommandId, { component: this.model });
             },
-            onRender() { this.fill(); },
-            async fill() {
+            // 換頁再回來時，別人可能已經改過
+            onRender() { this.fill({ maxAge: 5000 }); },
+            async fill(options) {
                 const key = keyOf(this.model);
                 const turn = this.turn = (this.turn || 0) + 1;
                 const note = (text, isDraft) => {
@@ -178,21 +281,24 @@ export function setupSharedTables(editor, { canLink, insertTable, refresh }) {
                 };
                 if (!key) return this.el.replaceChildren(note('點兩下選擇表格'));
                 let detail;
-                try { detail = await api.get(key); } catch (error) {
+                try { detail = await contentOf(key, options); } catch (error) {
                     if (turn === this.turn) this.el.replaceChildren(note(`我的表格：${error.message}`, true));
                     return;
                 }
                 if (turn !== this.turn) return;
                 if (!detail) return this.el.replaceChildren(note('這個表格已被刪除，前台不會顯示。', true));
-                editor.UndoManager.skip(() => this.model.set('custom-name', `我的表格：${detail.title}`));
+                // 名稱和狀態顯示在選取框的標籤，不佔畫布的位置，排版才會和前台一樣
+                const isPending = !!pendingOf(key);
+                if (detail.hasDraft && !isPending) tellDraft(key, detail.title);
+                const status = isPending ? '（還沒儲存）' : !detail.isPublished ? '（還沒發布，前台不會顯示）' : detail.hasDraft ? '（有未發布的修改）' : '';
+                editor.UndoManager.skip(() => this.model.set('custom-name', `我的表格：${detail.title}${status}`));
                 const table = new DOMParser().parseFromString(detail.html, 'text/html').body.firstElementChild;
                 table?.querySelectorAll('.backstageType, script').forEach(item => item.remove());
                 const style = this.el.ownerDocument.createElement('style');
                 style.textContent = `[${keyAttribute}="${key}"] > .coker-table { ${detail.css} }`;
-                this.el.replaceChildren(style, ...(table ? [this.el.ownerDocument.importNode(table, true)] : []),
-                    detail.isPublished && !detail.hasDraft ? note(`我的表格：${detail.title}`)
-                        : note(detail.isPublished ? `我的表格：${detail.title}（有未發布的修改）` : `我的表格：${detail.title}（還沒發布，前台不會顯示）`, true));
+                this.el.replaceChildren(style, ...(table ? [this.el.ownerDocument.importNode(table, true)] : []));
                 refresh(this.el);
+                if (editor.getSelected() === this.model) editor.refresh();
             }
         }
     });
@@ -217,8 +323,7 @@ export function setupSharedTables(editor, { canLink, insertTable, refresh }) {
         const toolbar = component.get('toolbar') || [];
         if (toolbar.some(item => item.command === editCommandId)) return;
         component.set('toolbar', [...toolbar,
-            { attributes: { class: 'fa fa-table', title: '編輯表格' }, command: editCommandId },
-            { attributes: { class: 'fa fa-link-slash', title: '改成獨立表格' }, command: detachCommandId }]);
+            { attributes: { class: 'fa fa-table', title: '編輯表格' }, command: editCommandId }]);
     });
 
     const injectStyles = event => {

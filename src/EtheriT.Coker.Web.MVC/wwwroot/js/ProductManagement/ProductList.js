@@ -1279,6 +1279,8 @@ async function PageReady() {
             }).done(function (resutlt) {
                 if (resutlt.success) _dfr.resolve();
                 else co.sweet.error(resutlt.error);
+            }).fail(function (error) {
+                _dfr.reject(error);
             });
             return _dfr.promise();
         },
@@ -1291,6 +1293,8 @@ async function PageReady() {
             }).done(function (resutlt) {
                 if (resutlt.success) _dfr.resolve();
                 else co.sweet.error(resutlt.error);
+            }).fail(function (error) {
+                _dfr.reject(error);
             });
             return _dfr.promise();
         },

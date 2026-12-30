@@ -34,9 +34,11 @@ export function createSharedTableApi() {
     return {
         list: () => request('List'),
         usage: key => request('Usage', byKey(key)),
-        get(key, { fresh = false } = {}) {
-            if (fresh || !loaded.has(key)) {
+        /* maxAge：讀過超過這個時間（毫秒）就重新讀取 */
+        get(key, { fresh = false, maxAge = Infinity } = {}) {
+            if (fresh || !loaded.has(key) || Date.now() - loaded.get(key).time > maxAge) {
                 const task = request('Get', byKey(key));
+                task.time = Date.now();
                 loaded.set(key, task);
                 task.catch(() => loaded.delete(key));
             }

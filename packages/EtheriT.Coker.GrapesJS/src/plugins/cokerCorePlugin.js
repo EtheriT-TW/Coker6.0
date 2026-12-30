@@ -44,7 +44,7 @@ const typedEditableTextComponents = Object.freeze([
     'th'
 ]);
 
-const basicDesignTraitNames = new Set(['id', 'title']);
+const basicDesignTraitNames = new Set(['id', 'title', 'coker-block-link']);
 
 const canvasEditorStyleId = 'etherit-coker-canvas-editor-styles';
 const compactBackstageClass = 'coker-backstage-compact';

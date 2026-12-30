@@ -19,6 +19,10 @@
             <input type="hidden" class="item-menu" id="ShowToMenu" name="showToMenu" value="true">
             <div class="form-group">
                 <label for="title" class="menu-editor-form__label">選單名稱</label>
+                <button type="button" class="btn btn-link btn-sm text-secondary p-0 ms-2 align-baseline" tabindex="0"
+                        data-bs-toggle="popover" data-bs-trigger="focus" data-bs-placement="top" data-bs-content="選單名稱也是頁面標題，搜尋結果約顯示 30 字，重要的字請放前面。" aria-label="選單名稱怎麼寫">
+                    <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                </button>
                 <input type="text" class="form-control item-menu" id="title" name="title" placeholder="例如：關於我們" required>
                 <div class="invalid-feedback">選單名稱為必填</div>
             </div>

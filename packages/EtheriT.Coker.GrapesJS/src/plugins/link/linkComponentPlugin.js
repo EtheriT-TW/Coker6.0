@@ -3,6 +3,7 @@ import {
     openFileAssetManager
 } from '../file/fileComponentPlugin.js';
 import { getLinkTitleTexts } from './linkTitleLocales.js';
+import { normalizeLinkHref } from './linkHrefRules.js';
 
 export const linkComponentType = '連結';
 
@@ -53,7 +54,7 @@ function restoreElement(element, parent, nextSibling) {
  * The trait views are moved temporarily, then returned to the right sidebar.
  */
 export function openLinkComponentEditor(editor, component, options = {}) {
-    if (!component || component.get?.('type') !== linkComponentType) {
+    if (!component?.isInstanceOf?.(linkComponentType)) {
         return;
     }
 
@@ -112,6 +113,15 @@ export function openLinkComponentEditor(editor, component, options = {}) {
             input.placeholder = presentation.placeholder;
             input.readOnly = type === 'address';
             input.setAttribute('aria-readonly', String(type === 'address'));
+            updateHrefNote(destinationTrait, input, isRegularLink);
+            if (!input.__cokerHrefNoteBound) {
+                input.__cokerHrefNoteBound = true;
+                input.addEventListener('input', () => updateHrefNote(
+                    destinationTrait,
+                    input,
+                    inferLinkType(component.getAttributes()) === 'link'
+                ));
+            }
         }
 
         const displayTextInput = traitHost.querySelector(
@@ -284,6 +294,10 @@ export function openLinkComponentEditor(editor, component, options = {}) {
         const innerHtml = component.getInnerHTML();
         const parent = component.parent();
         modal.close();
+        if (options.onRemove) {
+            options.onRemove();
+            return;
+        }
         queueMicrotask(() => {
             const replacements = component.replaceWith(innerHtml);
             editor.select(replacements[0] || parent);
@@ -300,7 +314,11 @@ function updateDisplayText(component) {
         return;
     }
 
-    if (hasMultipleDisplayTextComponents(component)) {
+    // 整塊連結的名稱只用在提示文字，不能寫進內容。
+    if (
+        component.get('cokerLinkNameOnly')
+        || hasMultipleDisplayTextComponents(component)
+    ) {
         return;
     }
 
@@ -396,6 +414,10 @@ export function hasMultipleDisplayTextComponents(component) {
 }
 
 function updateDisplayTextTraitState(component) {
+    if (component.get('cokerLinkNameOnly')) {
+        return false;
+    }
+
     const locked = hasMultipleDisplayTextComponents(component);
     const trait = component.getTrait?.('data-text');
 
@@ -425,7 +447,7 @@ function updateDisplayTextTraitState(component) {
     return locked;
 }
 
-function getComponentTextContent(component) {
+export function getComponentTextContent(component) {
     return getEditableTextComponents(component)
         .map(textComponent => String(textComponent.get?.('content') || ''))
         .join('');
@@ -557,6 +579,25 @@ function getInitialDestinationValue(type, attributes) {
         : '');
 }
 
+// 輸入的網址會被自動補全時（例如補 https://），在欄位下方提示實際連到哪裡。
+function updateHrefNote(traitElement, input, isRegularLink) {
+    if (!traitElement) return;
+    const typed = String(input.value || '').trim();
+    const href = isRegularLink ? normalizeLinkHref(typed) : typed;
+    let note = traitElement.querySelector('.coker-link-href-note');
+    if (!isRegularLink || !typed || href === typed) {
+        note?.remove();
+        return;
+    }
+    if (!note) {
+        note = traitElement.ownerDocument.createElement('div');
+        note.className = 'coker-link-href-note';
+        note.setAttribute('role', 'note');
+        traitElement.append(note);
+    }
+    note.textContent = `將連到 ${href}`;
+}
+
 function getLinkDestinationValues(component) {
     if (!component.__cokerLinkDestinationValues) {
         component.__cokerLinkDestinationValues = {};
@@ -607,7 +648,7 @@ function createGeneratedHref(type, destinationValue) {
         case 'address':
             return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(value)}`;
         default:
-            return value;
+            return normalizeLinkHref(value);
     }
 }
 

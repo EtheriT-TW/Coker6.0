@@ -275,6 +275,14 @@
     line-height: 1.55;
 }
 
+.coker-link-href-note {
+    margin-top: 4px;
+    color: #9fd3ff;
+    font-size: 12px;
+    line-height: 1.5;
+    word-break: break-all;
+}
+
 .coker-link-traits__fields .gjs-field-button {
     min-height: 40px;
     border: 1px solid #71b7f1;

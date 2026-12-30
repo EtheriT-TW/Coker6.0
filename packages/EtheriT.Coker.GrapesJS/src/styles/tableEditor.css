@@ -231,6 +231,22 @@
 .cte-window .cte-menu .cte-menu-set { margin-top: 4px; border-top: 1px solid var(--ce-line); border-radius: 0; font-size: 14px; }
 .cte-ask { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; background: rgba(0, 0, 0, .45); }
 .cte-ask > div { width: min(560px, 92%); padding: 22px; border-radius: 10px; background: var(--ce-bg); box-shadow: 0 12px 50px rgba(0, 0, 0, .4); }
+.cte-window.cte-confirm { width: min(560px, 92vw); height: auto; max-height: 90vh; padding: 22px; overflow: auto; }
+.cte-window.cte-confirm h3 { margin: 0 0 14px; font-size: 20px; font-weight: 700; }
+.cte-head [data-count]::before {
+    content: attr(data-count);
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 18px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: var(--ce-on);
+    color: var(--ce-on-text);
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
+}
 .cte-help { margin: 0; }
 .cte-help dt { font-weight: 700; }
 .cte-help dd { margin: 0 0 14px; }

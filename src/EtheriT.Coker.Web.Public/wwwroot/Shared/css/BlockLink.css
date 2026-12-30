@@ -1,0 +1,22 @@
+/* 整塊連結（畫布右側設定的「整塊轉成連結」）
+ * .coker-block-link 蓋住整個 .coker-linked-block，裡面原有的連結與按鈕疊在上層，仍可個別點選
+ * :where() 不增加權重，區塊原本的 position 優先；:where() 裡不能寫空格，clean-css 會弄壞
+ */
+:where(.coker-linked-block) {
+    position: relative;
+}
+
+.coker-block-link {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1;
+    border-radius: inherit;
+}
+
+:where(.coker-linked-block) :where(a:not(.coker-block-link),button,input,select,textarea,label,summary,audio,video,iframe) {
+    position: relative;
+    z-index: 2;
+}

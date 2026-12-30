@@ -289,6 +289,14 @@ namespace EtheriT.Coker.Application.StoreSet
             ResponseMessageDto output = new ResponseMessageDto();
             if (datas.Any(d => AiStoreSettingNames.IsManaged(d.key)))
                 return new ResponseMessageDto { Message = "AI 設定請使用專用設定頁面。" };
+            // 官方社群連結：補 https://、去重複；不是網址就不存。
+            var socialInput = datas.Find(e => e.key == SocialProfileRules.SettingKey);
+            if (socialInput != null)
+            {
+                var (links, error) = SocialProfileRules.Normalize(string.Join("\n", socialInput.value ?? new List<string>()));
+                if (error != null) return new ResponseMessageDto { Message = error };
+                socialInput.value = links.Count == 0 ? new List<string>() : new List<string> { SocialProfileRules.Join(links) };
+            }
             long websiteId = await loginUserData.GetWebsiteId();
             long userId = await loginUserData.GetUserId();
             var keys = datas.Select(e => e.key);

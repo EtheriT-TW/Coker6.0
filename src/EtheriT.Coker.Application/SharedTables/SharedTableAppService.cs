@@ -148,28 +148,28 @@ public sealed class SharedTableAppService(
     {
         var text = key.ToString("D");
         var result = new List<SharedTableUsageDto>();
-        void Add(string type, IEnumerable<(string? Title, bool Published)> rows) => result.AddRange(rows
-            .Select(row => new SharedTableUsageDto { Type = type, Title = row.Title ?? "", IsPublished = row.Published }));
+        void Add(string type, string source, IEnumerable<(long Id, string? Title, bool Published)> rows) => result.AddRange(rows
+            .Select(row => new SharedTableUsageDto { Type = type, Source = source, Id = row.Id, Title = row.Title ?? "", IsPublished = row.Published }));
 
-        Add("頁面", (await db.WebMenus.AsNoTracking()
+        Add("頁面", "WebMenu", (await db.WebMenus.AsNoTracking()
             .Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted && (x.Html!.Contains(text) || x.SaveHtml!.Contains(text)))
-            .Select(x => new { x.Title, Published = x.Html != null && x.Html.Contains(text) }).ToListAsync()).Select(x => (x.Title, x.Published)));
-        Add("文章", (await db.Article.AsNoTracking()
+            .Select(x => new { x.Id, x.Title, Published = x.Html != null && x.Html.Contains(text) }).ToListAsync()).Select(x => ((long)x.Id, x.Title, x.Published)));
+        Add("文章", "Article", (await db.Article.AsNoTracking()
             .Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted && (x.Html!.Contains(text) || x.SaveHtml!.Contains(text)))
-            .Select(x => new { x.Title, Published = x.Html != null && x.Html.Contains(text) }).ToListAsync()).Select(x => (x.Title, x.Published)));
-        Add("商品", (await db.Prods.AsNoTracking()
+            .Select(x => new { x.Id, x.Title, Published = x.Html != null && x.Html.Contains(text) }).ToListAsync()).Select(x => ((long)x.Id, x.Title, x.Published)));
+        Add("商品", "Product", (await db.Prods.AsNoTracking()
             .Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted && (x.Html!.Contains(text) || x.SaveHtml!.Contains(text)))
-            .Select(x => new { x.Title, Published = x.Html != null && x.Html.Contains(text) }).ToListAsync()).Select(x => ((string?)x.Title, x.Published)));
-        Add("廣告", (await db.Advertise.AsNoTracking()
+            .Select(x => new { x.Id, x.Title, Published = x.Html != null && x.Html.Contains(text) }).ToListAsync()).Select(x => ((long)x.Id, (string?)x.Title, x.Published)));
+        Add("廣告", "Advertise", (await db.Advertise.AsNoTracking()
             .Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted && (x.Html!.Contains(text) || x.SaveHtml!.Contains(text)))
-            .Select(x => new { x.Title, Published = x.Html != null && x.Html.Contains(text) }).ToListAsync()).Select(x => (x.Title, x.Published)));
+            .Select(x => new { x.Id, x.Title, Published = x.Html != null && x.Html.Contains(text) }).ToListAsync()).Select(x => ((long)x.Id, x.Title, x.Published)));
         var footers = await (from footer in db.FooterTemplates.AsNoTracking()
                              join section in db.TemplateSections.AsNoTracking() on footer.FK_TemplateSectionsId equals section.Id
                              join template in db.Templates.AsNoTracking() on section.FK_TemplateID equals template.Id
                              where template.FK_WebsiteID == websiteId && !footer.IsDeleted && !section.IsDeleted && !template.IsDeleted
                                  && (footer.html!.Contains(text) || footer.saveHtml!.Contains(text))
-                             select footer.html != null && footer.html.Contains(text)).ToListAsync();
-        Add("頁尾", footers.Select(published => ((string?)"網站頁尾", published)));
+                             select new { footer.Id, Published = footer.html != null && footer.html.Contains(text) }).ToListAsync();
+        Add("頁尾", "TemplateFooter", footers.Select(x => ((long)x.Id, (string?)"網站頁尾", x.Published)));
         return result;
     }
 

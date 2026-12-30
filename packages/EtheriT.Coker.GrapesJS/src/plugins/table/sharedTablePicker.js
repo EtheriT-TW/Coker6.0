@@ -14,10 +14,17 @@ export const statusOf = table => !table.isPublished ? '草稿' : table.hasDraft 
 /* 用到這個表格的地方，最多列 8 個 */
 export function usageHtml(usage) {
     const rows = usage.slice(0, 8).map(item =>
-        item.isUnsaved ? '<li>目前編輯的這一頁（還沒儲存）</li>'
+        item.isHere ? '<li>目前編輯的這一頁</li>'
             : `<li>${escapeHtml(item.type)}「${escapeHtml(item.title || '未命名')}」${item.isPublished ? '' : '（草稿）'}</li>`);
     return `<ul class="cte-usage">${rows.join('')}${usage.length > 8 ? `<li>還有 ${usage.length - 8} 個</li>` : ''}</ul>`;
 }
+
+/* 發布前確認。一份表格只有一個發布版本，共用的頁面一定一起更新；isOnPage：從頁面發布，可以先改成獨立表格 */
+export const togetherHtml = (tables, { isOnPage = false } = {}) => `<h3>其他頁面會一起更新</h3>${tables.map(({ title, usage }) =>
+    `<p>「${escapeHtml(title)}」也用在：</p>${usageHtml(usage)}`).join('')}
+    ${isOnPage ? '<p class="cte-hint">只想改這一頁時，請先在表格編輯視窗按「改成獨立表格」。</p>' : ''}
+    <div class="cte-row"><button type="button" data-pick="no">取消</button><span class="cte-space"></span>
+    <button type="button" class="cte-primary" data-pick="yes">一起更新</button></div>`;
 
 export function openTablePicker({ api, canLink, selected = '', onPick, onEdit, onCreate, onCancel, onChanged }) {
     closeCurrent?.();

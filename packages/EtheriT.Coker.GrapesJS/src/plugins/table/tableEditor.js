@@ -4,7 +4,7 @@ import {
     isLocked, flags, looks, maxSizedColumns, merge, minColumnWidth, minTableWidth, modeOf, move, neededWidth, remove, ownSize, render, replaceContent, setWidths, sizeOf, strip, styleAt, textOfDevice, isShort, styleKeys, styleOf,
     switchWidth, textOf, textToHtml, valueAt, whyNot
 } from './tableModel.js';
-import { usageHtml } from './sharedTablePicker.js';
+import { togetherHtml, usageHtml } from './sharedTablePicker.js';
 import { ImportError, maxCells, openWorkbook, readClipboard } from './tableImport.js';
 
 const colors = ['#1d2329', '#ffffff', '#c62828', '#e07b00', '#2e7d32', '#0b6bcb', '#2f4858', '#fff3c4'];
@@ -33,14 +33,16 @@ const tools = [
     ['link', '連結', '<path d="M10 14a4 4 0 0 0 5.7 0l3.5-3.5a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0l-3.5 3.5a4 4 0 0 0 5.7 5.7L12 17.7"/>'],
     ['image', '圖片', '<path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 5"/><circle cx="15.5" cy="9" r="1.2"/>'],
     ['import', '匯入 Excel', '<path d="M14 3H6v18h12V7zM14 3v4h4M9.5 11l5 6M14.5 11l-5 6"/>'],
-    ['clear', '清空表格', '<path d="M9 20h11M4.5 14.5L14 5l6 6-9 9H8.5zM9.5 9.5l6 6"/>'],
+    ['clear-cells', '清空儲存格', '<path d="M9 20h11M4.5 14.5L14 5l6 6-9 9H8.5zM9.5 9.5l6 6"/>'],
+    ['clear', '清空表格', '<path d="M20 11V4H3v15h8M3 9h17M9 4v15M15 15l6 6M21 15l-6 6"/>'],
     null,
     ['undo', '復原', '<path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10H9"/>'],
     ['redo', '重做', '<path d="M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h5"/>']
 ];
 const sharedTools = [
     ['save-as', '存成我的表格', '<path d="M20 10V4H3v15h8M3 9h17M9 4v15M17 13v8M14 18l3 3 3-3"/>'],
-    ['switch', '換成我的表格', '<path d="M4 8h15M15.5 4.5L19 8l-3.5 3.5M20 16H5M8.5 12.5L5 16l3.5 3.5"/>']
+    ['switch', '換成我的表格', '<path d="M4 8h15M15.5 4.5L19 8l-3.5 3.5M20 16H5M8.5 12.5L5 16l3.5 3.5"/>'],
+    ['detach', '改成獨立表格', '<path d="M9.5 14.5l-3 3a3.5 3.5 0 0 1-5-5l3-3M14.5 9.5l3-3a3.5 3.5 0 0 1 5 5l-3 3M8 4v3M4 8h3M16 20v-3M20 16h-3"/>']
 ];
 const iconButton = ([name, label, paths]) =>
     `<button type="button" class="cte-icon" data-do="${name}" data-tip="${label}" aria-label="${label}">${icon(paths)}</button>`;
@@ -50,6 +52,7 @@ const shell = `
 <div class="cte-window" role="dialog" aria-modal="true" aria-labelledby="cte-title" tabindex="-1">
     <div class="cte-head">
         <h2 id="cte-title">編輯表格</h2>
+        ${iconButton(['usage', '使用位置', '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>']).replace('data-do', 'hidden data-do')}
         ${iconButton(['help', '使用說明', '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.5v.5"/>'])}
         ${iconButton(['cancel', '關閉', '<path d="M6 6l12 12M18 6L6 18"/>'])}
     </div>
@@ -81,14 +84,13 @@ const shell = `
     <div class="cte-foot">
         <button type="button" data-do="cancel">取消</button>
         <span class="cte-space"></span>
-        <button type="button" data-do="usage" hidden></button>
-        <button type="button" data-do="publish" hidden>發布</button>
-        <button type="button" class="cte-primary" data-do="draft" hidden>存草稿</button>
+        <button type="button" class="cte-primary" data-do="save" hidden>儲存</button>
         <button type="button" class="cte-primary" data-do="done">完成</button>
     </div>
 </div>`;
 const helpHtml = `<h3>使用說明</h3><dl class="cte-help">
     <dt>從 Excel 帶入</dt><dd>在 Excel 複製，回到這裡按 Ctrl + V，或按「匯入 Excel」。</dd>
+    <dt>刪除圖片</dt><dd>點圖片，再選「移除圖片」。</dd>
     <dt>合併儲存格</dt><dd>按住滑鼠拖曳選取多格，再按「合併儲存格」。</dd>
     <dt>移動、隱藏、刪除</dt><dd>點最上面的「欄 1」或左邊的列號。拖曳可以換位置。</dd>
     <dt>調整欄寬</dt><dd>拖曳欄與欄之間的線，或點「欄 1」輸入 %。</dd>
@@ -109,7 +111,7 @@ export function notify(message) {
 }
 
 /*
- * shared：編輯「我的表格」，用存草稿、發布取代完成；新表格還沒有頁面使用，只有儲存
+ * shared：編輯「我的表格」。在頁面上時一樣按「完成」，由畫布的儲存、發布一起處理；有 save 時（從清單編輯、新增）直接儲存
  * saveAs：把一般表格存一份到「我的表格」；存好後頁面上的表格就共用這一份，也可以改選已有的表格
  */
 export function openTableEditor(editor, source, { onDone, onCancel, shared, saveAs } = {}) {
@@ -144,7 +146,7 @@ export function openTableEditor(editor, source, { onDone, onCancel, shared, save
 
     /* ---------- 共用 ---------- */
     const push = () => { past.push(clone(t)); if (past.length > 100) past.shift(); future.length = 0; };
-    const toast = message => {
+    const toast = (message, time = Math.max(2600, message.length * 130)) => {
         overlay.querySelector('.cte-toast')?.remove();
         const element = document.createElement('div');
         element.className = 'cte-toast';
@@ -152,7 +154,7 @@ export function openTableEditor(editor, source, { onDone, onCancel, shared, save
         element.textContent = message;
         panel.append(element);
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => element.remove(), Math.max(2600, message.length * 130));
+        toastTimer = setTimeout(() => element.remove(), time);
     };
     const close = () => {
         openEditor = null;
@@ -200,6 +202,8 @@ export function openTableEditor(editor, source, { onDone, onCancel, shared, save
         return { r1, r2, c1, c2 };
     };
     const inside = (q, m) => m.r >= q.r1 && m.r <= q.r2 && m.c >= q.c1 && m.c <= q.c2;
+    const filledCells = q => t.d.flatMap((row, r) => row.map((html, c) => [r, c, html]))
+        .filter(([r, c, html]) => html && inside(q, { r, c }));
     const paint = () => {
         const q = bounds();
         const many = !!q && (q.r1 !== q.r2 || q.c1 !== q.c2);
@@ -214,7 +218,8 @@ export function openTableEditor(editor, source, { onDone, onCancel, shared, save
         button('split').disabled = !merged.length;
         button('link').disabled = !q || many;
         button('image').disabled = !q || many;
-        button('clear').disabled = isBlank();
+        button('clear-cells').disabled = !q || !filledCells(q).length;
+        button('clear').disabled = isBlank() && !t.m.length && !t.cap && !t.sum && JSON.stringify(t.d) === JSON.stringify(blankCells());
         button('undo').disabled = !past.length;
         button('redo').disabled = !future.length;
     };
@@ -780,11 +785,54 @@ export function openTableEditor(editor, source, { onDone, onCancel, shared, save
         });
     };
 
+    /* 點圖片會整張選起來，可以更換、移除，或直接按 Delete */
+    const imageMenu = image => {
+        const element = image.closest('.cte-input');
+        const [r, c] = positionOf(image);
+        const node = image.closest('picture') || image;
+        const range = document.createRange();
+        range.selectNode(node);
+        element.focus();
+        getSelection().removeAllRanges();
+        getSelection().addRange(range);
+        rememberRange();
+        showMenu(image, '<button type="button" data-pick="change">更換圖片</button><button type="button" data-pick="remove">移除圖片</button>', key => {
+            closeMenu();
+            if (key === 'change') return addImage();
+            push();
+            const link = node.closest('a');
+            node.remove();
+            if (link && element.contains(link) && !link.textContent.trim() && !link.children.length) link.remove();
+            t.d[r][c] = readInput(element);
+            drawGrid();
+            focusCell(r, c);
+            closeMenu();
+        }, true);
+    };
+
     /* ---------- 從 Excel 帶入 ---------- */
     const isBlank = () => t.d.every(row => row.every(html => !html));
     const isFilled = () => t.d.slice(1).some(row => row.some(html => html));
+    const blankCells = () => createTable(t.head).d.map(row => row.map(() => ''));
     const clearCells = () => {
-        change(() => { t.d = t.d.map(row => row.map(() => '')); });
+        const q = selection && bounds();
+        const cells = q ? filledCells(q) : [];
+        if (!cells.length) return;
+        const kept = selection;
+        closeMenu();
+        change(() => cells.forEach(([r, c]) => { t.d[r][c] = ''; }));
+        if (String(kept.a) === String(kept.b)) return focusCell(...kept.a);
+        selection = kept;
+        panel.focus({ preventScroll: true });
+        paint();
+    };
+    const clearTable = () => {
+        // 回到新表格的列數和欄數，只留下樣式
+        change(() => {
+            replaceContent(t, { d: blankCells(), m: [] });
+            t.opts = t.d[0].map(() => []);
+            t.cap = t.sum = '';
+        });
         focusCell(0, 0);
         toast('已清空，可以輸入文字，或按 Ctrl + V 貼上 Excel 的內容');
     };
@@ -966,8 +1014,15 @@ export function openTableEditor(editor, source, { onDone, onCancel, shared, save
     });
     grid.addEventListener('click', event => {
         if (event.target.closest('a')) event.preventDefault();
+        if (event.target.matches('.cte-input img')) return imageMenu(event.target);
         const element = event.target.closest('.cte-handle');
         if (element) handleMenu(element);
+    });
+    // 選取多格時沒有游標，按 Delete 清空選到的格子
+    panel.addEventListener('keydown', event => {
+        if (event.target !== panel || !['Delete', 'Backspace'].includes(event.key)) return;
+        event.preventDefault();
+        clearCells();
     });
     const dropIndex = event => {
         const element = event.target.closest('.cte-handle');
@@ -1071,25 +1126,62 @@ export function openTableEditor(editor, source, { onDone, onCancel, shared, save
         if (busy) return;
         busy = true;
         panel.setAttribute('aria-busy', 'true');
-        try { await task(); } catch (error) { toast(error.message); } finally { busy = false; panel.removeAttribute('aria-busy'); }
+        const slow = setTimeout(() => toast('處理中…', 60000), 300);
+        try {
+            await task();
+            if (overlay.querySelector('.cte-toast')?.textContent === '處理中…') overlay.querySelector('.cte-toast').remove();
+            return true;
+        } catch (error) {
+            toast(error.message);
+            return false;
+        } finally {
+            clearTimeout(slow);
+            busy = false;
+            panel.removeAttribute('aria-busy');
+        }
     };
     const finishTyping = () => side.querySelectorAll('[data-caption]').forEach(readCaption);
     const nameField = value => `<label class="cte-field">表格名稱<input type="text" maxlength="100" data-role="name" value="${escapeHtml(value)}"></label>`;
-    const saveShared = publish => {
+    /* 使用位置在背景讀取，不擋住視窗開啟；儲存時才需要等它 */
+    /* 一般表格可以存成、換成我的表格；共用的表格在別的地方也有用時，才可以改成獨立的 */
+    const showSharedTools = canDetach => {
+        $('shared-tools').hidden = !saveAs && !canDetach;
+        $('shared-tools').querySelectorAll('[data-do]').forEach(button => { button.hidden = button.dataset.do === 'detach' ? !canDetach : !saveAs; });
+    };
+    let usage = [];
+    let usageTask = null;
+    const loadUsage = () => usageTask ??= shared.loadUsage().then(list => {
+        usage = list;
+        const count = list.filter(item => !item.isHere).length;
+        const bell = overlay.querySelector('.cte-head [data-do="usage"]');
+        bell.hidden = !count;
+        bell.dataset.count = count;
+        bell.dataset.tip = `還有 ${count} 個地方在用`;
+        bell.setAttribute('aria-label', bell.dataset.tip);
+        showSharedTools(!!shared.detach && (count > 0 || shared.isRepeated));
+    }).catch(error => { usageTask = null; throw error; });
+    /* 直接編輯清單裡的表格：不在頁面上，所以在這裡儲存 */
+    const saveShared = async () => {
         finishTyping();
-        const save = async title => { await shared.save(t, { title, publish }); close(); };
-        const used = shared.title && publish ? shared.usage.filter(item => item.isPublished) : [];
-        if (shared.title && !used.length) return send(() => save(shared.title));
-        // 新表格只要取名；發布會影響其他頁面時，先列出是哪些
-        ask(`<h3>${shared.title ? '發布表格' : '存到我的表格'}</h3>${shared.title
-            ? `<p>這 ${used.length} 個地方會一起更新：</p>${usageHtml(used)}` : nameField(textOf(t.cap || ''))}
-            <div class="cte-row"><button type="button" data-pick="no">取消</button>
-            <button type="button" class="cte-primary" data-pick="yes">${shared.title ? '發布' : '儲存'}</button></div>`,
-        (key, box) => {
-            if (key !== 'yes') return true;
-            const input = box.querySelector('[data-role="name"]');
-            if (input && !input.value.trim()) { input.focus(); toast('請輸入表格名稱'); return false; }
-            send(() => save(input ? input.value.trim() : shared.title));
+        const save = (title, publish) => send(async () => { await shared.save(t, { title, publish }); close(); });
+        if (!shared.title) {
+            return ask(`<h3>存到我的表格</h3>${nameField(textOf(t.cap || ''))}
+                <div class="cte-row"><button type="button" data-pick="no">取消</button>
+                <button type="button" class="cte-primary" data-pick="yes">儲存</button></div>`,
+            (key, box) => {
+                if (key !== 'yes') return true;
+                const input = box.querySelector('[data-role="name"]');
+                if (!input.value.trim()) { input.focus(); toast('請輸入表格名稱'); return false; }
+                save(input.value.trim(), true);
+                return false;
+            });
+        }
+        if (!await send(loadUsage)) return;
+        const used = usage.filter(item => item.isPublished);
+        if (!used.length) return save(shared.title, true);
+        ask(togetherHtml([{ title: shared.title, usage: used }]), (key, box) => {
+            if (key === 'no') return true;
+            save(shared.title, true).then(ok => { if (!ok) box.remove(); });
             return false;
         });
     };
@@ -1116,9 +1208,9 @@ export function openTableEditor(editor, source, { onDone, onCancel, shared, save
     const actions = {
         'save-as': saveAsShared,
         switch: () => { finishTyping(); closeMenu(); saveAs.choose(close); },
-        draft: () => saveShared(false),
-        publish: () => saveShared(true),
-        usage: () => ask(`<h3>使用位置</h3>${usageHtml(shared.usage)}
+        detach: () => { finishTyping(); const result = t; close(); shared.detach(result); },
+        save: saveShared,
+        usage: () => ask(`<h3>使用位置</h3>${usageHtml(usage)}
             <div class="cte-row"><button type="button" class="cte-primary" data-pick="ok">知道了</button></div>`, () => {}),
         help: () => { closeMenu(); ask(helpHtml, () => {}); },
         'add-row': addRow,
@@ -1134,7 +1226,8 @@ export function openTableEditor(editor, source, { onDone, onCancel, shared, save
         link: editLink,
         image: addImage,
         import: importFile,
-        clear: clearCells,
+        'clear-cells': clearCells,
+        clear: clearTable,
         undo: () => { future.push(clone(t)); t = past.pop(); selection = null; drawGrid(); },
         redo: () => { past.push(clone(t)); t = future.pop(); selection = null; drawGrid(); },
         cancel,
@@ -1147,8 +1240,10 @@ export function openTableEditor(editor, source, { onDone, onCancel, shared, save
         }
     };
     overlay.addEventListener('mousedown', event => {
-        // 按工具列時保留儲存格裡的游標
-        if (event.target.closest('.cte-edit-tools')) event.preventDefault();
+        // 按工具列時保留儲存格裡的游標；設定欄位還在輸入時要先收下內容
+        if (!event.target.closest('.cte-edit-tools')) return;
+        if (side.contains(document.activeElement)) document.activeElement.blur();
+        event.preventDefault();
     });
     overlay.addEventListener('click', event => {
         const name = event.target.closest('[data-do]')?.dataset.do;
@@ -1185,18 +1280,25 @@ export function openTableEditor(editor, source, { onDone, onCancel, shared, save
     const resize = new ResizeObserver(() => { if (tab === 'narrow') drawPreview(); else sizeGrid(); });
 
     const footButton = name => overlay.querySelector(`.cte-foot [data-do="${name}"]`);
-    $('shared-tools').hidden = !saveAs;
+    showSharedTools(false);
     if (shared) {
-        overlay.querySelector('#cte-title').textContent = shared.title ? `我的表格：${shared.title}` : '新增我的表格';
-        footButton('done').hidden = true;
-        footButton('publish').hidden = false;
-        footButton('draft').hidden = !shared.title;
-        if (!shared.title) {
-            footButton('publish').textContent = '儲存';
-            footButton('publish').classList.add('cte-primary');
-        }
-        footButton('usage').hidden = !shared.usage.length;
-        footButton('usage').textContent = `${shared.usage.length} 個地方在使用`;
+        const showTitle = () => { overlay.querySelector('#cte-title').textContent = shared.title ? `我的表格：${shared.title}` : '新增我的表格'; };
+        showTitle();
+        footButton('done').hidden = !!shared.save;
+        footButton('save').hidden = !shared.save;
+        if (shared.title) loadUsage().catch(() => {});
+        // 視窗先用畫布上的內容開啟；別人剛好改過時才換成最新的
+        shared.latest?.then(latest => {
+            if (!latest || !overlay.isConnected) return;
+            if (latest.isGone) { close(); onCancel?.(); return notify('這個表格已被刪除'); }
+            if (shared.isPending || past.length || busy || overlay.querySelector('.cte-ask')) return toast('別人剛改過這個表格，儲存會蓋掉對方的修改');
+            t = clone(latest.model);
+            shared.title = latest.title;
+            showTitle();
+            selection = null;
+            drawGrid();
+            toast('已換成最新的內容');
+        }).catch(() => {});
     }
 
     document.body.append(overlay);

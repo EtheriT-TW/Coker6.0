@@ -22,7 +22,7 @@ public sealed class PreparedHtmlContent(PageArtifactStore store, IHtmlProcessor 
 
     public async Task<Result> GetAsync(string orgName, long siteId, string slot, string? html, string? parent,
         string wrapper = "", bool lazy = false, string? breadcrumb = null,
-        bool rewriteUploads = false, string parentOrgNames = "", string generatedSuffix = "")
+        bool rewriteUploads = false, string parentOrgNames = "", string generatedSuffix = "", string linkOrgName = "")
     {
         // 沒有引用「我的表格」的頁面不查詢，產物位置與內容都不變。
         var tables = await LoadTablesAsync(siteId, html, parent);
@@ -53,6 +53,10 @@ public sealed class PreparedHtmlContent(PageArtifactStore store, IHtmlProcessor 
                         image.Attributes.Remove(attribute);
                 }
             }
+            // 隱藏樣板的假連結／圖片改成 data-tpl-*，避免被爬成 404。
+            TemplateMarkupHtml.Prepare(root);
+            // 沒有斜線／協定的手動連結補成完整網址，避免在深層頁面變成 404。
+            BareLinkHtml.Prepare(root, linkOrgName);
             if (lazy) ContentImageLoadingHtml.Prepare(processor, combined.Document);
             content = combined.BodyOnly ? root.InnerHtml : root.OuterHtml;
             if (rewriteUploads && !string.IsNullOrWhiteSpace(orgName))
@@ -66,8 +70,8 @@ public sealed class PreparedHtmlContent(PageArtifactStore store, IHtmlProcessor 
         var result = !string.IsNullOrWhiteSpace(generatedSuffix)
             ? Create()
             : await store.GetAsync(orgName, siteId,
-                $"render/captcha-init-v2/{slot}/{wrapper}/{lazy}/{!string.IsNullOrWhiteSpace(breadcrumb)}/{rewriteUploads}{(tables == null ? "" : "/tables")}",
-                [html, parent, orgName, parentOrgNames, .. tableVersion], () => Task.FromResult(Create()),
+                $"render/captcha-init-v2/tpl-v1/link-v1/{slot}/{wrapper}/{lazy}/{!string.IsNullOrWhiteSpace(breadcrumb)}/{rewriteUploads}{(tables == null ? "" : "/tables")}",
+                [html, parent, orgName, parentOrgNames, linkOrgName, .. tableVersion], () => Task.FromResult(Create()),
                 cached => cached.Html != null && cached.MainHeadingCount >= 0);
         return new Result
         {

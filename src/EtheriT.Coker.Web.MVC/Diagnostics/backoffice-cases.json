@@ -884,6 +884,13 @@
           "expected": "圖片仍可播放，尺寸版本與媒體關聯順序正確，不能因 Canvas 或伺服器單張縮放失去影格。有限循環與零延遲保留原動畫格式；既有商品權限與站台隔離維持。人工規格無 executor，不列入自動通過數，尚未執行。"
         },
         {
+          "id": "ProductManagement.ProductList.name-title-tip",
+          "title": "商品名稱標題提示",
+          "steps": "開商品編輯，點「商品名稱」標籤旁 i 圖示，再點其他地方。",
+          "expected": "以 popover 浮出「搜尋結果約顯示 30 字，品牌、品名、規格請放前面。」，點其他地方關閉；i 緊貼標籤右側、字數計數仍在最右，不送出表單。人工瀏覽器規格，未綁 executor。",
+          "mode": "review"
+        },
+        {
           "id": "ProductManagement.ProductList.browser-page",
           "title": "商品頁面與程式載入",
           "steps": "在獨立記憶體站台開啟實際商品頁面，載入已部署的 JavaScript 與樣式，收集頁面例外、Console error 與必要請求失敗。",
@@ -1405,6 +1412,19 @@
       "action": "Index",
       "title": "自訂頁面",
       "sources": [
+        "../EtheriT.Coker.Web.Public/Helpers/BareLinkHtml.cs",
+        "../EtheriT.Coker.Web.Public/Helpers/TemplateMarkupHtml.cs",
+        "../EtheriT.Coker.Web.Public/Middlewares/RedirectMiddleware.cs",
+        "../EtheriT.Coker.Application.Shared/Common/JumpRedirectRules.cs",
+        "../EtheriT.Coker.Application.Shared/Common/ItemListRules.cs",
+        "../../packages/EtheriT.Coker.GrapesJS/src/plugins/link/linkHrefRules.js",
+        "../EtheriT.Coker.Application/Sitemap.cs",
+        "Diagnostics/BackofficeSandboxMenuRouteChecks.cs",
+        "../EtheriT.Coker.Application.Shared/Common/MenuRouteHistoryRules.cs",
+        "../EtheriT.Coker.Core/Models/WebMenuRouteHistory.cs",
+        "Diagnostics/BackofficeSandboxProductCategoryChecks.cs",
+        "../EtheriT.Coker.Application.Shared/Common/ProductCategoryRules.cs",
+        "Views/Shared/MenuEditor/_MenuEditorForm.cshtml",
         "Controllers/PageController.cs",
         "Views/Page/Index.cshtml",
         "Diagnostics/BackofficeBrowserChecks.cs",
@@ -1514,6 +1534,13 @@
           "expected": "管理畫面成功渲染並完成初始載入，不出現程式例外或必要請求失敗；不宣稱已測試 AI 或保存操作。",
           "mode": "isolated",
           "executor": "browser/page"
+        },
+        {
+          "id": "Page.Index.menu-title-tip",
+          "title": "選單名稱標題提示",
+          "steps": "開網站地圖選單編輯，點「選單名稱」旁 i 圖示，再點其他地方，然後儲存選單。",
+          "expected": "以 popover 浮出「選單名稱也是頁面標題，搜尋結果約顯示 30 字，重要的字請放前面。」，點其他地方關閉；按鈕不送出表單，選單儲存的欄位不變。人工瀏覽器規格，未綁 executor。",
+          "mode": "review"
         },
         {
           "id": "Page.Index.menu-purpose",
@@ -1734,8 +1761,8 @@
         {
           "id": "Page.Index.table-editor-browser",
           "title": "表格編輯視窗：新增、合併、隱藏與寬度不夠時的顯示",
-          "steps": "環境：已重建 GrapesJS 模組、後台與前台 bundle 的隔離測試站。在頁面、文章與商品畫布拖入「表格」，貼上 Excel 內容、合併與分割、移動列欄、加入連結與圖片、設定常用選項，隱藏一欄與一列後完成並儲存、重開再編輯。再從 Excel 複製有合併儲存格與隱藏欄的範圍貼上，分別貼到新表格、已有內容的表格與按「清空表格」之後，也試只複製一列、沒有點在儲存格時貼上，再按復原；並用「匯入 Excel」匯入有多個工作表、日期、金額與公式的 .xlsx，另試 .xls 與有密碼的檔案。分別選框線、斑馬紋、簡潔與卡片、左右捲動、上下排列，發布後在手機、平板寬度與兩欄排版核對前台，並檢視網頁原始碼。表格寬度分別選滿版、依內容、自訂 %、px 與左中右位置，切換電腦、平板、手機各設不同的寬度、欄寬、文字大小與顏色，拖曳欄線與輸入 % 調整欄寬，再增加、隱藏、刪除欄。以兩欄的窄表格切到手機的「寬度不夠時」，比較「放不下時」與「手機」可選的顯示方式，再切回電腦的「版面」。另以標題在左、一欄內容與多欄內容的表格，在手機選「卡片」。滑鼠移過儲存格與列、欄名稱，再點選與拖曳多格。填寫表格標題與描述，並確認「使用說明」、關閉、取消、完成都能使用。另點選既有舊表格的任一格、點兩下開啟，以「自訂」只改文字後發布，再換成框線並復原。最後在電子報畫布確認表格操作不變。",
-          "expected": "重開後內容、合併、隱藏與常用選項都還在；新表格與清空後的表格貼上時直接換成貼上的列欄，已有內容時詢問取代整個表格或從選到的儲存格開始，只有一列或一欄時直接貼在選到的位置，清空與貼上都能復原；點任一格都選到整個表格，沒有舊的列、欄按鈕；欄寬加總維持 100%，前台寬度足夠時比例相同，改成卡片或捲動時不套用；編輯視窗、畫布與前台的表格寬度一致，修改平板或手機不影響較大的裝置，手機沒有設定時為滿版，短標題在手機寬度不折行，標題在左的舊表格，多欄內容可以選卡片，一欄內容只能選上下排列並說明原因；手機放得下的表格不能選左右捲動；手機也放得下的表格選「放不下時」不能選顯示方式並說明原因，改選「手機」後可以選，「第一欄的欄名」只在會用到時出現，切回「版面」後左側仍為設定的寬度；標題在左的卡片標題維持在左邊，多欄內容時一欄一張卡片，預覽、畫布與前台的列高一致；滑鼠移到的儲存格會變色並標示所在的列與欄，移到列、欄名稱時整列、整欄變色，選取的列、欄名稱維持醒目；開啟後已選好一格並有游標，可直接輸入，空格顯示「輸入文字」，斑馬紋、簡潔與淺色線條在編輯格有虛線，提示與虛線不會出現在畫布與前台；視窗外框、設定與選單為 GrapesJS 配色，編輯格與預覽為白底，文字都看得清楚；最後一列與最右欄的選單完整留在視窗內，每一項都點得到；取消不會改到畫布，復原可退回編輯前。貼上與匯入都保留合併儲存格，數字與日期和 Excel 顯示的一樣，Excel 裡隱藏的列、欄不會帶入，不支援的檔案會說明原因。寬度不夠時依設定改變，無法判斷屬於哪一欄的合併會說明原因並改用左右捲動。前台原始碼沒有隱藏的列、欄與常用選項，表格只有一份並有 thead、scope、表格標題與描述。舊表格選「自訂」時前台外觀不變，未編輯過的表格完全不受影響。人工規格未綁 executor，尚未執行。",
+          "steps": "環境：已重建 GrapesJS 模組、後台與前台 bundle 的隔離測試站。在頁面、文章與商品畫布拖入「表格」，貼上 Excel 內容、合併與分割、移動列欄、加入連結與圖片、設定常用選項，隱藏一欄與一列後完成並儲存、重開再編輯。再從 Excel 複製有合併儲存格與隱藏欄的範圍貼上，分別貼到新表格、已有內容的表格與按「清空表格」之後，也試只複製一列、沒有點在儲存格時貼上，再按復原；點儲存格裡的圖片更換、移除與按 Delete，選一格與多格按「清空儲存格」；並用「匯入 Excel」匯入有多個工作表、日期、金額與公式的 .xlsx，另試 .xls 與有密碼的檔案。分別選框線、斑馬紋、簡潔與卡片、左右捲動、上下排列，發布後在手機、平板寬度與兩欄排版核對前台，並檢視網頁原始碼。表格寬度分別選滿版、依內容、自訂 %、px 與左中右位置，切換電腦、平板、手機各設不同的寬度、欄寬、文字大小與顏色，拖曳欄線與輸入 % 調整欄寬，再增加、隱藏、刪除欄。以兩欄的窄表格切到手機的「寬度不夠時」，比較「放不下時」與「手機」可選的顯示方式，再切回電腦的「版面」。另以標題在左、一欄內容與多欄內容的表格，在手機選「卡片」。滑鼠移過儲存格與列、欄名稱，再點選與拖曳多格。填寫表格標題與描述，並確認「使用說明」、關閉、取消、完成都能使用。另點選既有舊表格的任一格、點兩下開啟，以「自訂」只改文字後發布，再換成框線並復原。最後在電子報畫布確認表格操作不變。",
+          "expected": "重開後內容、合併、隱藏與常用選項都還在；新表格與清空後的表格貼上時直接換成貼上的列欄，已有內容時詢問取代整個表格或從選到的儲存格開始，只有一列或一欄時直接貼在選到的位置，清空後回到新表格的列數與欄數，只留下樣式，清空與貼上都能復原；移除圖片時旁邊的文字還在，「清空儲存格」只影響選到的格子；點任一格都選到整個表格，沒有舊的列、欄按鈕；欄寬加總維持 100%，前台寬度足夠時比例相同，改成卡片或捲動時不套用；編輯視窗、畫布與前台的表格寬度一致，修改平板或手機不影響較大的裝置，手機沒有設定時為滿版，短標題在手機寬度不折行，標題在左的舊表格，多欄內容可以選卡片，一欄內容只能選上下排列並說明原因；手機放得下的表格不能選左右捲動；手機也放得下的表格選「放不下時」不能選顯示方式並說明原因，改選「手機」後可以選，「第一欄的欄名」只在會用到時出現，切回「版面」後左側仍為設定的寬度；標題在左的卡片標題維持在左邊，多欄內容時一欄一張卡片，預覽、畫布與前台的列高一致；滑鼠移到的儲存格會變色並標示所在的列與欄，移到列、欄名稱時整列、整欄變色，選取的列、欄名稱維持醒目；開啟後已選好一格並有游標，可直接輸入，空格顯示「輸入文字」，斑馬紋、簡潔與淺色線條在編輯格有虛線，提示與虛線不會出現在畫布與前台；視窗外框、設定與選單為 GrapesJS 配色，編輯格與預覽為白底，文字都看得清楚；最後一列與最右欄的選單完整留在視窗內，每一項都點得到；取消不會改到畫布，復原可退回編輯前。貼上與匯入都保留合併儲存格，數字與日期和 Excel 顯示的一樣，Excel 裡隱藏的列、欄不會帶入，不支援的檔案會說明原因。寬度不夠時依設定改變，無法判斷屬於哪一欄的合併會說明原因並改用左右捲動。前台原始碼沒有隱藏的列、欄與常用選項，表格只有一份並有 thead、scope、表格標題與描述。舊表格選「自訂」時前台外觀不變，未編輯過的表格完全不受影響。人工規格未綁 executor，尚未執行。",
           "mode": "external"
         },
         {
@@ -1749,8 +1776,15 @@
         {
           "id": "Page.Index.shared-tables-browser",
           "title": "我的表格：共用與複製",
-          "steps": "環境：已套用 SharedTables 資料表、重建 GrapesJS 模組與前後台的隔離測試站。編輯一般表格後按「存成我的表格」，填名稱儲存，儲存頁面前後各看一次使用位置，並試著刪除這個表格；存過的表格再點兩下編輯並儲存；一般表格修改後按完成、不修改按完成、修改後按取消各做一次；另在一般表格的編輯視窗按「換成我的表格」，先取消再選一個放入，關閉後按復原；從「我的表格」區塊把同一個表格以共用放入頁面、文章、商品與頁尾，另以複製放入一頁，全部發布後核對前台。再修改表格並存草稿、發布，查看使用位置、改名、刪除使用中的表格、改成獨立表格。在元件庫與技術證照畫布放入表格，並在另一個分頁切換網站後存檔。檢視前台原始碼、手機寬度、站內搜尋與檔案管理的使用位置。",
-          "expected": "「存成我的表格」與「新增表格」只需要填名稱，沒有草稿與發布可選，存好後原頁面的表格馬上共用這一份，使用位置列出目前編輯的這一頁（還沒儲存），儲存頁面後列出頁面名稱，兩種情況都不能刪除。存過的表格再次編輯時直接存草稿或發布，不再問名稱，也不會多出一筆。套用、放入後提醒要儲存頁面，存草稿後提醒發布後前台才會更新，沒有修改就不提醒，修改後按取消會先詢問是否放棄。「換成我的表格」取消時回到編輯視窗，編輯到一半的內容還在，復原一次就回到原本的表格。之後修改時才選存草稿或發布，存草稿時前台與其他頁面不變；發布前列出會一起更新的地方，發布後共用的頁面不必重新發布就顯示新內容，複製的不變。沒有發布的表格不能選共用，可以直接按「現在發布」。使用中的表格不能刪除，並列出是哪些頁面。元件庫與技術證照只能複製，電子報沒有我的表格。切換網站後存檔會被擋下。前台原始碼直接有表格內容，樣式沒有被 CSP 擋下，手機排法與一般表格相同。站內搜尋找得到表格裡的字，表格用到的圖片不會被列為未使用。人工規格未綁 executor，尚未執行。",
+          "steps": "環境：已套用 SharedTables 資料表、重建 GrapesJS 模組與前後台的隔離測試站。編輯一般表格後按「存成我的表格」，填名稱儲存，儲存頁面前後各看一次使用位置，表格寬度選依內容並分別靠左、置中，切換虛線開關後比對畫布與前台；並試著刪除這個表格；存過的表格再點兩下編輯，按完成後試復原、重做，再用畫布的儲存與發布各存一次，另在限速的網路下點兩下開啟，以及由另一個分頁先改過同一個表格再開啟；一般表格修改後按完成、不修改按完成、修改後按取消各做一次；另在一般表格的編輯視窗按「換成我的表格」，先取消再選一個放入，關閉後按復原；從「我的表格」區塊把同一個表格以共用放入頁面、文章、商品與頁尾，另以複製放入一頁，全部發布後核對前台。再修改表格，先按畫布的儲存，到另一個共用的頁面開啟畫布，回來按發布，在「其他頁面會一起更新」分別選取消與一起更新；同一頁放兩個以上改過的表格再儲存與發布一次，並在商品與頁尾畫布中斷網路後儲存；另以只有這一頁使用的表格發布一次，並從「我的表格」清單直接修改一次；點鈴鐺查看使用位置、改名、刪除使用中的表格；分別在只有這一頁使用、別頁也在用時開啟編輯視窗，後者改幾個字後按「改成獨立表格」，再按復原。在元件庫與技術證照畫布放入表格，並在另一個分頁切換網站後存檔。檢視前台原始碼、手機寬度、站內搜尋與檔案管理的使用位置。",
+          "expected": "「存成我的表格」與「新增表格」只需要填名稱，沒有草稿與發布可選，存好後原頁面的表格馬上共用這一份，使用位置列出目前編輯的這一頁（還沒儲存），儲存頁面後列出頁面名稱，兩種情況都不能刪除。畫布不顯示額外的說明區塊，高度與前台一致，選取框貼齊表格的實際寬度，名稱與未發布的狀態顯示在選取框的標籤。存過的表格再次編輯時只有取消與完成，按完成只改到畫布並可復原，跟著畫布的儲存或發布寫入，不再問名稱，也不會多出一筆；網路慢時視窗仍以畫布上的內容立即開啟，別人改過時換成最新內容，已經開始修改就提醒會蓋掉對方的修改。套用、放入後提醒要儲存頁面，沒有修改就不提醒，修改後按取消會先詢問是否放棄。「換成我的表格」取消時回到編輯視窗，編輯到一半的內容還在，復原一次就回到原本的表格。按畫布的儲存時表格存成草稿，前台不變，不會詢問；其他共用的頁面開啟畫布時提示表格改過，並載入新的內容。按發布時，還有別的已發布頁面在用才列出頁面請使用者確認，沒有只更新這一頁的選項，並說明可以先改成獨立表格：取消時頁面與表格都不發布，一起更新時共用的頁面不必重新發布就顯示新內容，複製的不變。只有這一頁使用時直接發布，鈴鐺與「改成獨立表格」都不顯示，畫布的工具列與設定也沒有這個按鈕；別頁也在用時按下，這一頁保留改到一半的內容並變成一般表格，其他頁面與我的表格不變，復原後回到共用；別的地方在用時鈴鐺顯示扣掉這一頁的數量。儲存與發布使用同一個等待視窗，依序顯示確認表格內容、儲存第幾個表格與頁面內容，接著換成完成訊息，詢問其他頁面時先收起；表格儲存失敗時頁面不儲存，並說明是哪個表格與原因，頁面儲存失敗時顯示錯誤，等待視窗不會留在畫面上。沒有發布的表格不能選共用，可以直接按「現在發布」。使用中的表格不能刪除，並列出是哪些頁面。元件庫與技術證照只能複製，電子報沒有我的表格。切換網站後存檔會被擋下。前台原始碼直接有表格內容，樣式沒有被 CSP 擋下，手機排法與一般表格相同。站內搜尋找得到表格裡的字，表格用到的圖片不會被列為未使用。人工規格未綁 executor，尚未執行。",
+          "mode": "external"
+        },
+        {
+          "id": "Page.Index.block-link-browser",
+          "title": "整塊內容轉成連結",
+          "steps": "環境：已重建 GrapesJS 模組、後台與前台 bundle 的隔離測試站。在頁面、文章與商品畫布選取一張含圖示、標題、文字與內文連結的卡片，到右側設定按「整塊轉成連結」：先不填網址直接關閉，再填 /about 後關閉；接著復原、重做、編輯、清空網址、移除連結，並複製整張卡片。另對外層區塊與卡片裡的區塊各按一次。儲存、重開並發布，在前台點卡片空白處、標題、圖示與內文連結，以鍵盤 Tab 移到卡片，並試「另開視窗」。最後在電子報畫布選取同樣的區塊。",
+          "expected": "不填網址或清空網址時沒有連結。設定後畫布與前台的排版不變，畫布仍可選取、編輯卡片裡的文字；按一次復原回到沒有連結，移除後內容與原本相同，複製的卡片保留連結。外層或裡面已有整塊連結時說明原因，不會重複加上。前台點卡片任一處都開啟設定的網址，內文連結仍開啟自己的網址，鍵盤可以操作，開啟方式符合設定。電子報沒有這個按鈕。人工規格未綁 executor，尚未執行。",
           "mode": "external"
         },
         {
@@ -1848,6 +1882,79 @@
           "executor": "sandbox/search-keyword-codec"
         },
         {
+          "id": "Page.Index.sitemap-xml",
+          "title": "sitemap.xml 內容與舊網址",
+          "steps": "於隔離測試站：只改某商品售價後開 /sitemap.xml；以前台下單扣該商品庫存後再開一次；把一篇文章與一個選單頁設為限定會員角色；開 /tw/getXML/sitemaps.ashx 與 /Sitemap。",
+          "expected": "改售價後該商品 lastmod 更新為改價時間；只扣庫存不改 lastmod；限定會員的文章與選單頁不在 sitemap 內，取消限定後恢復；/tw/getXML/sitemaps.ashx 與 /Sitemap 都 301 到 /sitemap.xml。人工 HTTP 規格，未綁 executor。",
+          "mode": "review"
+        },
+        {
+          "id": "Page.Index.jump-redirect-status",
+          "title": "跳頁轉址狀態碼",
+          "steps": "於隔離測試站建立兩個跳頁：一個目標為站內路徑，一個目標為外站網址；分別開啟並看回應，再改站內跳頁的目標後重新開啟。",
+          "expected": "站內目標回 301，外站目標回 302，兩者都有 Cache-Control: no-cache；改目標後瀏覽器立即轉到新目標。登入、會員權限的轉址不受影響。純規則由 sandbox/menu-route-history 驗證。",
+          "mode": "review"
+        },
+        {
+          "id": "Page.Index.template-markup-urls",
+          "title": "目錄／輪播樣板不輸出假連結",
+          "steps": "於隔離測試站開一個含商品目錄、文章目錄（技術知識庫型）與輪播的頁面；檢視原始碼（Ctrl+U）搜尋 templatecontent 與 template_slide；再看頁面上目錄卡片與輪播是否正常、點卡片是否進到正確商品／文章。",
+          "expected": "樣板區塊內沒有 href／src，改為 data-tpl-href／data-tpl-src；JS 產生的卡片連結與圖片正常；燈箱不會多出空白樣板圖。改了前台 JS，需重新 bundle Web.Public。",
+          "mode": "review"
+        },
+        {
+          "id": "Page.Index.demo-views-and-sitemap-menus",
+          "title": "舊展示頁停用與 sitemap 選單頁",
+          "steps": "於隔離測試站：開 /{org}/Favorites、/{org}/Catalog、/{org}/ProductDemo（沒建同名選單頁）；再建一個網址為 Catalog 的一般頁面後重開；建一個不顯示於選單但有內容的一般頁面與一個跳頁，開 /sitemap.xml。",
+          "expected": "沒建選單頁時這些網址回 404；自建同名頁面時照一般頁面顯示自己的內容；不顯示於選單的內容頁列在 sitemap，跳頁不列入；購物車頁收藏連結指向 /{org}/Member#favorites。",
+          "mode": "review"
+        },
+        {
+          "id": "Page.Index.bare-link-fix",
+          "title": "手動連結缺少斜線或 https 自動補正",
+          "steps": "於隔離測試站的頁尾與一般頁面分別加入連結：Medicalinfo、www.example.org.tw、07-3468299、test@example.com、/news、#top、https://example.com；開一篇文章詳細頁（/{org}/search/article/{id}）檢視原始碼。",
+          "expected": "輸出為 /{org}/Medicalinfo、https://www.example.org.tw、tel:073468299、mailto:test@example.com；原本就正確的 /news、#top、https:// 不變；資料庫與編輯器內容不變。",
+          "mode": "review"
+        },
+        {
+          "id": "Page.Index.editor-link-normalize",
+          "title": "編輯器連結視窗自動補全網址",
+          "steps": "build:mvc 後於隔離測試站畫布新增一般連結，依序輸入 Medicalinfo、www.example.org.tw、07-3468299、test@example.com、/news、#top、https://example.com，關閉後看原始碼；再開啟既有的錯誤連結後直接關閉。",
+          "expected": "需要補全時欄位下方顯示「將連到 …」；href 存成 /{org}/Medicalinfo、https://www.example.org.tw、tel:073468299、mailto:test@example.com，其餘不變；欄位保留原輸入文字。重開既有錯誤連結會自動改正 href。",
+          "mode": "external"
+        },
+        {
+          "id": "Page.Index.category-itemlist",
+          "title": "分類頁 ItemList 結構化資料",
+          "steps": "開啟有商品目錄與文章目錄的分類頁、首頁、商品頁、文章頁，檢視原始碼的 itemlist-structured-data，並用 Google 複合式搜尋結果測試。",
+          "expected": "分類頁輸出 ItemList，項目與伺服器先行顯示的第一頁清單相同（最多 30 筆、絕對網址、依序編號），只有 1 筆或沒有清單時不輸出；商品頁與文章頁不輸出。",
+          "mode": "review"
+        },
+        {
+          "id": "Page.Index.menu-route-name-check",
+          "title": "一般頁面網址名稱保留字與同名檢查",
+          "steps": "共用規則：驗證保留名稱（home、search、shoppingcar、member、demosearch、product、article、techvert，不分大小寫）與只在新增或改名時檢查。人工（隔離測試站）：新增一般頁面網址填 Member；把既有頁改成另一個隱藏頁的名稱；把頁面改成已下架頁的名稱；找一個既有同名或保留名稱的舊頁，只改標題後儲存；新增頁面網址填 Catalog。",
+          "expected": "保留名稱顯示「網址「Member」是系統保留名稱，請換一個。」；與隱藏頁同名顯示「網址「X」已被「頁名」使用，請換一個。」；與已下架或已刪除頁同名可存；舊頁名稱沒改只改其他欄位可存；Catalog 等功能名稱可用；購物車、會員等系統頁本身不受影響。執行器只驗證共用規則。",
+          "mode": "isolated",
+          "executor": "sandbox/menu-route-history"
+        },
+        {
+          "id": "Page.Index.menu-route-history",
+          "title": "選單改網址自動 301",
+          "steps": "共用規則：驗證只在路由名稱真的改變時記錄、舊段落替換並保留後段、中文編碼、新舊相同或找不到時不轉。人工（已套用 WebMenuRouteHistories 資料表的隔離測試站）：把一般頁面 A 的路由名稱 oil 改成 engine-oil，開 /{org}/oil 與 /{org}/oil/product/{id}；再改成 motor-oil 開 /{org}/oil 與 /{org}/engine-oil；改回 oil；另建新頁使用舊名稱 engine-oil；最後下架或刪除 A。",
+          "expected": "舊網址 301 到選單目前的網址並保留後段，連續改名都直接轉到最新名稱（無轉址鏈）；改回原名後原網址正常顯示、不會自己轉自己；舊名稱被新頁使用時顯示新頁不轉走，且該名稱的改名紀錄作廢（新頁之後刪除也不會轉回原選單）；A→B→C→D→E 連續改名後 A、B、C、D 都一次 301 到 E；選單刪除或下架後舊網址回 404。轉址回應帶 Cache-Control: no-cache；在同一個瀏覽器先開過 /{org}/A（被轉到 B），把名稱改回 A 後重新整理 /{org}/A，應正常顯示且不會在 A、B 間循環。執行器只驗證共用規則，資料表與前台轉址需人工確認。",
+          "mode": "isolated",
+          "executor": "sandbox/menu-route-history"
+        },
+        {
+          "id": "Page.Index.product-category-breadcrumb",
+          "title": "商品頁麵包屑分類層",
+          "steps": "共用規則：驗證目錄標籤／排除標籤比對、無標籤目錄不算分類、多個分類時的選擇順序與只在網址沒帶分類時補。人工：開前台 /{org}/search/product/{id}（商品有貼分類目錄標籤），再從分類頁點同一商品；另開英文站商品頁與三層選單頁。",
+          "expected": "搜尋網址的商品頁顯示並輸出「首頁 → 上層 → 分類 → 商品」，分類取目錄標籤最少、層級最深、選單排序最前的可收錄頁；從分類頁點入保留原分類；沒有分類目錄的商品維持「首頁 → 商品」。首頁名稱依語系（中文「首頁」、英文 Home），三層選單不再出現兩個首頁。頁面麵包屑的首頁連結直接是首頁網址（主站 /、子站 /{org}），不經 /{org}/home 轉址。沒有獨立頁面的層級（選單連結為 javascript:void(0)）仍是同樣式的 <a>，但沒有 href、帶 aria-disabled、沒有「連結至…」提示，滑鼠不顯示 javascript:。執行器只驗證共用規則，實際資料需人工確認。",
+          "mode": "isolated",
+          "executor": "sandbox/product-category-breadcrumb"
+        },
+        {
           "id": "Page.Index.llms-txt",
           "title": "llms.txt 網站導覽",
           "steps": "用共用組字規則驗證：站名與摘要轉成單行並去除 HTML、空白重點略過、連結文字跳脫中括號、網址空白與括號編碼、同段重複網址只列一次、過長說明截斷、空段落不輸出。人工：開啟前台 /llms.txt，另將測試站設為禁止全站搜尋收錄後再開一次。",
@@ -1887,6 +1994,13 @@
           "title": "小助手新增與修改選單頁面",
           "steps": "在 AI 助理輸入「新增一個最上層頁面叫測試頁面，路徑用 test-page」；另請它把某個測試頁改名、關閉、下架。核對確認卡後按確認。",
           "expected": "新頁面建立在指定位置且為關閉、上架；改名與開關照卡片寫入；路徑名稱重複或格式不符時提案被拒並說明；被別人改過的頁面不覆蓋；回覆提醒新頁面尚未開啟。",
+          "mode": "review"
+        },
+        {
+          "id": "Page.Index.canvas-source-search-browser",
+          "title": "畫布原始碼搜尋與跳到選取區塊",
+          "steps": "開啟內容超過一個畫面的測試頁面畫布。未選取元件時開「匯入原始碼」，按 Ctrl+F，用注音輸入只出現在頁面後段的文字，再搜尋出現多次的文字並按 Enter、Shift+Enter 與上下按鈕，搜尋不存在的文字，按 Esc。關閉後在畫布選取有相同內容的第二個區塊再開啟。修改搜尋到的文字後按「匯入」。關閉視窗後再按 Ctrl+F，並開啟圖片或連結等其他視窗。",
+          "expected": "找得到畫面以外的文字並捲到該處，顯示目前筆數與總數，前後循環；找不到時顯示「找不到」；Esc 清除搜尋並選取目前結果。選取區塊後開啟，直接捲到該區塊並標示其範圍，不會跳到內容相同的其他區塊。搜尋與標示不改變原始碼，匯入後只有手動修改的文字改變。搜尋列在標題列右側，不佔用原始碼區；視窗關閉後 Ctrl+F 恢復為瀏覽器搜尋，其他視窗的標題列不出現搜尋列。人工瀏覽器規格，未綁 executor。",
           "mode": "review"
         },
         {
@@ -2309,6 +2423,13 @@
         "Diagnostics/BackofficeWorkflowCatalog.cs"
       ],
       "cases": [
+        {
+          "id": "ContentManagement.Article.title-tip",
+          "title": "文章標題提示",
+          "steps": "開文章編輯，點「標題」標籤旁 i 圖示，再點其他地方。",
+          "expected": "以 popover 浮出「搜尋結果約顯示 30 字，讀者最想知道的主題請放前面。」，點其他地方關閉；i 緊貼標籤右側、字數計數仍在最右，不送出表單。人工瀏覽器規格，未綁 executor。",
+          "mode": "review"
+        },
         {
           "id": "ContentManagement.Article.browser-page",
           "title": "文章管理頁面與程式載入",
@@ -4540,8 +4661,8 @@
         {
           "id": "SystemManagement.Index.website",
           "title": "網站資訊與素材",
-          "steps": "修改測試站名稱、描述、寄件名稱、Logo、圖示及分享圖後重開。",
-          "expected": "各設定及圖片保存，不更新其他站台。",
+          "steps": "修改測試站名稱、描述、寄件名稱、Logo、圖示及分享圖後重開。點網站名稱右側 i 圖示，再點頁面其他地方。",
+          "expected": "各設定及圖片保存，不更新其他站台。點 i 以 popover 浮出「網站名稱會接在每頁標題後面…建議 10 字內。」，點其他地方即關閉；不佔版面，按鈕不送出表單。",
           "mode": "isolated"
         },
         {
@@ -4642,6 +4763,7 @@
         "Views/Shared/GrapesComponents/_ScriptComponents.cshtml",
         "Diagnostics/BackofficeSandboxAiChecks.cs",
         "../../packages/EtheriT.Coker.GrapesJS/src/plugins/link/linkComponentPlugin.js",
+        "../../packages/EtheriT.Coker.GrapesJS/src/plugins/link/blockLinkPlugin.js",
         "wwwroot/js/Grapes/grapesjs-Coker6.js",
         "../EtheriT.Coker.Core/Models/AiMemoryEntry.cs",
         "../EtheriT.Coker.Application.Shared/Ai/AiMemoryContracts.cs",
@@ -4838,7 +4960,9 @@
         "Diagnostics/BackofficeSandboxSearchIndexChecks.cs",
         "Controllers/SystemManagementController.cs",
         "Views/SystemManagement/SEO.cshtml",
-        "Diagnostics/BackofficeObjectChecks.cs"
+        "Diagnostics/BackofficeObjectChecks.cs",
+        "../EtheriT.Coker.Application.Shared/Common/SocialProfileRules.cs",
+        "../EtheriT.Coker.Application/StoreSet/StoreSetAppService.cs"
       ],
       "cases": [
         {
@@ -4876,6 +5000,13 @@
           "title": "Cookie 提醒顯示方式",
           "steps": "於隔離測試站的 SEO 設定，分別選自動、一律顯示、不顯示並保存重開。以無會員無追蹤碼、僅有 GA4 或 GTM、有會員、可購物四種站台，清除瀏覽資料後開啟前台；另測沒有自訂 Cookie 樣式的版型與手機寬度。",
           "expected": "自動時，有會員、可購物或有 Google 追蹤碼的站台顯示，其餘不顯示；一律顯示與不顯示依設定生效；可購物的站台選不顯示仍會顯示。接受後不再出現，隱私權政策可開啟。人工規格，尚未執行。",
+          "mode": "external"
+        },
+        {
+          "id": "SystemManagement.SEO.social-profiles",
+          "title": "官方社群連結",
+          "steps": "套用 Migration 後於隔離測試站 SEO 設定的「官方社群」，輸入 facebook.com/test、https://www.instagram.com/test/、重複一行與空行後保存重開；再輸入「粉專」保存。最後開啟前台首頁看 website-structured-data。",
+          "expected": "保存後變成一行一個 https 網址、去掉重複與結尾斜線；不是網址時不存並提示「「粉專」不是網址」，超過 20 個提示上限。有公司資料時首頁 Organization 輸出 sameAs；未填時不輸出；其他站台不受影響。",
           "mode": "external"
         },
         {

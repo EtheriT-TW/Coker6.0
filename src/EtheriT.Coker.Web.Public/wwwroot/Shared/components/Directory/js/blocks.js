@@ -8,6 +8,11 @@
     let exposureFlushTimer = null;
     let menuAccordionSequence = 0;
 
+    // 伺服器輸出時把樣板內的網址改成 data-tpl-*（避免爬蟲抓到樣板假連結）；複製樣板前還原。
+    function restoreTemplateUrls(html) {
+        return String(html || "").replace(/\bdata-tpl-(href|src|srcset|poster)=/g, "$1=");
+    }
+
     function isFn(fn) {
         return typeof fn === "function";
     }
@@ -177,7 +182,7 @@
             $swiperWrapper.children('[data-coker-ad-rendered="true"]').remove();
 
             for (let i = 0; i < result.length; i++) {
-                const temp = $($swiperWrapper.find(".templatecontent").html()).clone();
+                const temp = $(restoreTemplateUrls($swiperWrapper.find(".templatecontent").html())).clone();
                 const rendered = DirectoryBlocks.insertAdvertiseData(temp, result[i]);
                 rendered.attr("data-coker-ad-rendered", "true");
                 $swiperWrapper.append(rendered);

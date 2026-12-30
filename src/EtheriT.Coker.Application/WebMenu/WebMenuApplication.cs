@@ -658,7 +658,8 @@ namespace EtheriT.Coker.Application
                 {
                     output.Add(new GetMenuBreadDto
                     {
-                        Title = "Home",
+                        // 依前台語系顯示（中文「首頁」、英文 Home），不寫死文字。
+                        Title = Shared.i18n.L.get("BreadcrumbHome"),
                         Link = $"/{site.OrgName}/home",
                     });
                     var parentid = result.FK_RootNodeId;
@@ -675,6 +676,88 @@ namespace EtheriT.Coker.Application
             }
             return output;
         }
+        public async Task<List<GetMenuBreadDto>?> GetProductCategoryBread(long siteId, long prodId)
+        {
+            if (siteId <= 0 || prodId <= 0) return null;
+            var productTagIds = await db.Tag_Associates.AsNoTracking()
+                .Where(a => !a.IsDeleted && a.Type == TagAssociateTypeEnum.商品 && a.FK_AId == prodId &&
+                            a.Tag != null && !a.Tag.IsDeleted)
+                .Select(a => a.FK_TId)
+                .Distinct()
+                .ToListAsync();
+            if (productTagIds.Count == 0) return null;
+
+            var directoryIds = await db.Tag_Associates.AsNoTracking()
+                .Where(d => !d.IsDeleted && d.Type == TagAssociateTypeEnum.目錄 && productTagIds.Contains(d.FK_TId))
+                .Select(d => d.FK_AId)
+                .Distinct()
+                .ToListAsync();
+            directoryIds = await db.Directory.AsNoTracking()
+                .Where(e => directoryIds.Contains(e.Id) && !e.IsDeleted && e.FK_WebsiteId == siteId &&
+                            e.Type == (int)Shared.Dto.enumType.Directory.DirectoryTypeEnum.商品)
+                .Select(e => e.Id)
+                .ToListAsync();
+            if (directoryIds.Count == 0) return null;
+
+            var directoryTags = await db.Tag_Associates.AsNoTracking()
+                .Where(d => !d.IsDeleted && directoryIds.Contains(d.FK_AId) &&
+                            (d.Type == TagAssociateTypeEnum.目錄 || d.Type == TagAssociateTypeEnum.目錄拒絕))
+                .Select(d => new { d.FK_AId, d.FK_TId, d.Type })
+                .ToListAsync();
+            var matched = directoryIds
+                .Select(id => new
+                {
+                    Id = id,
+                    Tags = directoryTags.Where(t => t.FK_AId == id && t.Type == TagAssociateTypeEnum.目錄).Select(t => t.FK_TId).Distinct().ToList(),
+                    Rejects = directoryTags.Where(t => t.FK_AId == id && t.Type == TagAssociateTypeEnum.目錄拒絕).Select(t => t.FK_TId).Distinct().ToList()
+                })
+                .Where(d => Shared.Common.ProductCategoryRules.Matches(productTagIds, d.Tags, d.Rejects))
+                .OrderBy(d => d.Tags.Count)
+                .Take(20)
+                .ToList();
+            if (matched.Count == 0) return null;
+
+            var menus = await db.WebMenus.AsNoTracking()
+                .Where(e => e.FK_WebsiteId == siteId && !e.IsDeleted)
+                .Select(e => new { e.Id, e.FK_RootNodeId, e.SerNO, e.Visible, e.RemovedFromShelves, e.IsDeleted, e.NoIndex, e.RouterName })
+                .ToListAsync();
+            var menuById = menus.ToDictionary(e => e.Id);
+            int Depth(long id)
+            {
+                var depth = 0;
+                var visited = new HashSet<long>();
+                while (menuById.TryGetValue(id, out var m) && m.FK_RootNodeId.HasValue && visited.Add(id) && depth < 20)
+                {
+                    depth++;
+                    id = m.FK_RootNodeId.Value;
+                }
+                return depth;
+            }
+
+            var candidates = new List<Shared.Common.ProductCategoryRules.Candidate>();
+            foreach (var directory in matched)
+            {
+                // 頁面上的商品目錄記在發布後的 Html（data-dirid），存檔時可能是編碼過的引號。
+                var raw = $"data-dirid=\"{directory.Id}\"";
+                var encoded = $"data-dirid=&quot;{directory.Id}&quot;";
+                var menuIds = await db.WebMenus.AsNoTracking()
+                    .Where(e => e.FK_WebsiteId == siteId && !e.IsDeleted && e.Html != null &&
+                                (e.Html.Contains(raw) || e.Html.Contains(encoded)))
+                    .Select(e => e.Id)
+                    .ToListAsync();
+                foreach (var menuId in menuIds)
+                {
+                    if (!menuById.TryGetValue(menuId, out var menu) || string.IsNullOrWhiteSpace(menu.RouterName)) continue;
+                    if (!Shared.Common.SearchIndexRules.CanIndex(menu.Visible, menu.RemovedFromShelves, menu.IsDeleted, menu.NoIndex) ||
+                        Shared.Common.SearchIndexRules.UtilityDirective(menu.RouterName) != null) continue;
+                    candidates.Add(new Shared.Common.ProductCategoryRules.Candidate(menuId, directory.Tags.Count, Depth(menuId), menu.SerNO));
+                }
+            }
+            var picked = Shared.Common.ProductCategoryRules.Pick(candidates);
+            if (picked == null) return null;
+            var bread = await GetMenuBread(picked.MenuId);
+            return bread.Count > 0 ? bread : null;
+        }
         private async Task<List<GetMenuBreadDto>> GetBread(long Id)
         {
             var output = new List<GetMenuBreadDto>();
@@ -685,7 +768,8 @@ namespace EtheriT.Coker.Application
                 var orgName = await loginUserData.GetWebsiteOrgName(result.FK_WebsiteId);
                 if (parentid != null)
                 {
-                    output.AddRange(await this.GetMenuBread((long)parentid));
+                    // 上層只接上層自己的路徑；改呼叫 GetMenuBread 會在三層以上的選單多出一個首頁。
+                    output.AddRange(await this.GetBread((long)parentid));
                 }
                 output.Add(new GetMenuBreadDto
                 {
@@ -795,6 +879,11 @@ namespace EtheriT.Coker.Application
                     }
                 }
 
+                if (dto.PageType == PageTypeEnum.一般頁面)
+                {
+                    await EnsureRouterNameAvailableAsync(dto);
+                }
+
                 if (dto.Id == 0)
                 {
                     long newId = await Create(dto);
@@ -831,7 +920,25 @@ namespace EtheriT.Coker.Application
             menu.FK_WebsiteId = WebsiteID;
             db.WebMenus.Add(menu);
             await loginUserData.SaveChanges(menu);
+            await ReleaseRouteHistoryAsync(menu.FK_WebsiteId, menu.RouterName);
             return menu.Id;
+        }
+
+        /// <summary>
+        /// 新頁面正式使用某個名稱時，該名稱的改名紀錄就作廢；
+        /// 之後這個新頁面就算被刪除，舊名稱也不會再轉到原本的選單。
+        /// </summary>
+        private async Task ReleaseRouteHistoryAsync(long websiteId, string? routerName)
+        {
+            var name = Shared.Common.MenuRouteHistoryRules.Normalize(routerName);
+            if (name.Length == 0) return;
+            var upper = name.ToUpper();
+            var rows = await db.WebMenuRouteHistories
+                .Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted && x.RouterName.ToUpper() == upper)
+                .ToListAsync();
+            if (rows.Count == 0) return;
+            db.WebMenuRouteHistories.RemoveRange(rows);
+            await db.SaveChangesAsync();
         }
         private async Task Update(MenuItemDto dto)
         {
@@ -840,11 +947,89 @@ namespace EtheriT.Coker.Application
                 e.Id == dto.Id && e.FK_WebsiteId == websiteId && !e.IsDeleted);
             var user = await loginUserData.GetUser();
             if (menu == null) throw new Exception("查無資料");
+            var previousRouterName = menu.RouterName;
             mapper.Map(dto, menu);
             if (!string.IsNullOrEmpty(dto.IconUrl)) menu.icon = $"IconId:{dto.IconId}";
             menu.LastModificationTime = DateTime.Now;
             menu.LastModifierUserId = user.Id;
             await loginUserData.SaveChanges(menu);
+            await RecordRouteChangeAsync(menu.FK_WebsiteId, menu.Id, previousRouterName, menu.RouterName);
+            if (!Shared.Common.MenuRouteHistoryRules.ShouldRecord(previousRouterName, menu.RouterName))
+                await ReleaseRouteHistoryAsync(menu.FK_WebsiteId, menu.RouterName);
+        }
+
+        /// <summary>
+        /// 記下改名前的路由名稱。同一個舊名稱只留一筆（指向最後改名的選單）；
+        /// 新名稱如果曾是舊名稱紀錄就刪掉，改回原名不會自己轉走自己。
+        /// </summary>
+        private async Task RecordRouteChangeAsync(long websiteId, long menuId, string? oldRouterName, string? newRouterName)
+        {
+            if (!Shared.Common.MenuRouteHistoryRules.ShouldRecord(oldRouterName, newRouterName)) return;
+            var oldName = Shared.Common.MenuRouteHistoryRules.Normalize(oldRouterName);
+            var newName = Shared.Common.MenuRouteHistoryRules.Normalize(newRouterName);
+            var oldUpper = oldName.ToUpper();
+            var newUpper = newName.ToUpper();
+            var rows = await db.WebMenuRouteHistories
+                .Where(x => x.FK_WebsiteId == websiteId && !x.IsDeleted &&
+                            (x.RouterName.ToUpper() == oldUpper || x.RouterName.ToUpper() == newUpper))
+                .ToListAsync();
+            db.WebMenuRouteHistories.RemoveRange(rows);
+            db.WebMenuRouteHistories.Add(new WebMenuRouteHistory
+            {
+                FK_WebsiteId = websiteId,
+                FK_WebMenuId = menuId,
+                RouterName = oldName,
+                CreationTime = DateTime.Now
+            });
+            await db.SaveChangesAsync();
+        }
+
+        /// <summary>
+        /// 一般頁面新增或改網址名稱時：不能用系統保留名稱，也不能與其他未下架的頁面同名（含隱藏頁）。
+        /// 名稱沒改只改其他欄位時不檢查，既有資料照常可存。
+        /// </summary>
+        private async Task EnsureRouterNameAvailableAsync(MenuItemDto dto)
+        {
+            var websiteId = await loginUserData.GetWebsiteId();
+            string? oldRouterName = null;
+            if (dto.Id != 0)
+            {
+                oldRouterName = await db.WebMenus.AsNoTracking()
+                    .Where(e => e.Id == dto.Id && e.FK_WebsiteId == websiteId && !e.IsDeleted)
+                    .Select(e => e.RouterName)
+                    .FirstOrDefaultAsync();
+            }
+            if (!Shared.Common.MenuRouteHistoryRules.NeedsNameCheck(dto.Id == 0, oldRouterName, dto.RouterName)) return;
+            var name = Shared.Common.MenuRouteHistoryRules.Normalize(dto.RouterName);
+            if (Shared.Common.MenuRouteHistoryRules.IsReserved(name))
+                throw new Exception($"網址「{name}」是系統保留名稱，請換一個。");
+            var upper = name.ToUpper();
+            var other = await db.WebMenus.AsNoTracking()
+                .Where(e => e.FK_WebsiteId == websiteId && !e.IsDeleted && !e.RemovedFromShelves &&
+                            e.Id != dto.Id && e.RouterName.ToUpper() == upper)
+                .Select(e => e.Title)
+                .FirstOrDefaultAsync();
+            if (other != null)
+                throw new Exception($"網址「{name}」已被「{(string.IsNullOrWhiteSpace(other) ? "未命名選單" : other.Trim())}」使用，請換一個。");
+        }
+
+        public async Task<string?> ResolveRenamedRouteAsync(long siteId, string? oldRouterName)
+        {
+            var oldName = Shared.Common.MenuRouteHistoryRules.Normalize(oldRouterName);
+            if (siteId <= 0 || oldName.Length == 0) return null;
+            var oldUpper = oldName.ToUpper();
+            var menuId = await db.WebMenuRouteHistories.AsNoTracking()
+                .Where(x => x.FK_WebsiteId == siteId && !x.IsDeleted && x.RouterName.ToUpper() == oldUpper)
+                .OrderByDescending(x => x.Id)
+                .Select(x => (long?)x.FK_WebMenuId)
+                .FirstOrDefaultAsync();
+            if (menuId == null) return null;
+            var route = await db.WebMenus.AsNoTracking()
+                .Where(x => x.Id == menuId && x.FK_WebsiteId == siteId && !x.IsDeleted && !x.RemovedFromShelves)
+                .Select(x => x.RouterName)
+                .FirstOrDefaultAsync();
+            route = Shared.Common.MenuRouteHistoryRules.Normalize(route);
+            return route.Length == 0 || string.Equals(route, oldName, StringComparison.OrdinalIgnoreCase) ? null : route;
         }
         public async Task<GetMenuContenDto> GetConten(SearchIDDto dto)
         {

@@ -21,8 +21,13 @@
         return $item.find(".catalog");
     }
 
+    // 伺服器輸出時把樣板內的網址改成 data-tpl-*（避免爬蟲抓到樣板假連結）；複製樣板前還原。
+    function restoreTemplateUrls(html) {
+        return String(html || "").replace(/\bdata-tpl-(href|src|srcset|poster)=/g, "$1=");
+    }
+
     function getTemplateHtml($item) {
-        return $item.data("temp") || $item.find(".templatecontent").html() || "";
+        return $item.data("temp") || restoreTemplateUrls($item.find(".templatecontent").html());
     }
 
     function normalizeImagePath(orgName, imagePath) {

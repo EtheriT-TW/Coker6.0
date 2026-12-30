@@ -1,5 +1,7 @@
 ﻿using EtheriT.Coker.Application.Shared.Dto.enumType.Processor;
 using EtheriT.Coker.Application.Shared.Processor;
+using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
 using Microsoft.AspNetCore.Razor.TagHelpers;
 
 namespace EtheriT.Coker.Web.Public.Helpers
@@ -74,6 +76,10 @@ namespace EtheriT.Coker.Web.Public.Helpers
         [HtmlAttributeName("catalog-prefill")]
         public IReadOnlyCollection<CatalogPrefillItem>? CatalogPrefillItems { get; set; }
 
+        [ViewContext]
+        [HtmlAttributeNotBound]
+        public ViewContext? ViewContext { get; set; }
+
         public override async Task ProcessAsync(TagHelperContext context, TagHelperOutput output)
         {
             output.TagName = null;
@@ -121,7 +127,8 @@ namespace EtheriT.Coker.Web.Public.Helpers
             var rendered = await preparedHtml.GetAsync(UploadOrgName, WebsiteId,
                 $"tag/{(int)SourceType}/{SourceId}/{ContentKey}/{SanitizePolicy}/{ParentSourceId}",
                 verifiedContent, verifiedParentContent, ContentWrapperClass, LazyLoadImages, BreadcrumbHtml,
-                RewriteUploadPaths, UploadParentOrgNames, GeneratedHtmlSuffix);
+                RewriteUploadPaths, UploadParentOrgNames, GeneratedHtmlSuffix,
+                ViewContext?.ViewData["OrgName"]?.ToString() ?? "");
             // 子內容與父選單都在後端完成 hash 驗證後，才組合並輸出 HTML。
             output.Content.SetHtmlContent(CatalogPrefill.Inject(rendered.Html, CatalogPrefillItems));
         }

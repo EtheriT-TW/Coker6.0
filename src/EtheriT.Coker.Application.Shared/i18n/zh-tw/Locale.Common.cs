@@ -20,6 +20,7 @@ namespace EtheriT.Coker.Application.Shared.i18n
         public static string accept { get; } = "接受";
         public static string reject { get; } = "拒絕";
         public static string HomePage { get; } = "首頁";
+        public static string BreadcrumbHome { get; } = "首頁";
         public static string accesskeyTop { get; } = "上方自訂區";
         public static string accesskeyJumpMain { get; } = "跳到主要內容區塊";
         public static string accesskeyCenter { get; } = "中間區域";

@@ -605,6 +605,13 @@ app.MapControllerRoute(
     defaults: new { controller = "Sitemap", action = "Legacy" }
 );
 
+// 舊版網站的 sitemap 網址，Search Console 可能還留著，永久轉到新版。
+app.MapControllerRoute(
+    name: "SitemapLegacyAshx",
+    pattern: "tw/getXML/sitemaps.ashx",
+    defaults: new { controller = "Sitemap", action = "Legacy" }
+);
+
 app.MapControllerRoute(
     name: "Verify",
     pattern: ".well-known/{option}/{key?}",

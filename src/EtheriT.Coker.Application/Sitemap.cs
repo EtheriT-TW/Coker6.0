@@ -55,11 +55,22 @@ namespace EtheriT.Coker.Application
             var menuStates = await db.WebMenus.AsNoTracking()
                 .Where(menu => siteIds.Contains(menu.FK_WebsiteId))
                 .Select(menu => new { menu.Id, menu.FK_WebsiteId, menu.PageType, menu.RouterName,
-                    menu.Visible, menu.RemovedFromShelves, menu.IsDeleted, menu.NoIndex })
+                    menu.Visible, menu.RemovedFromShelves, menu.IsDeleted, menu.NoIndex,
+                    menu.CreationTime, menu.LastModificationTime,
+                    // 與選單編輯器相同的「有內容」判斷，不載入整頁 HTML。
+                    HasContent = menu.PageType != EtheriT.Coker.Application.Shared.Dto.enumType.WebMenu.PageTypeEnum.結構頁面
+                        && ((menu.PageText != null && menu.PageText != "")
+                            || (menu.Html != null && (menu.Html.Contains("<img") || menu.Html.Contains("<iframe")
+                                || menu.Html.Contains("<video") || menu.Html.Contains("data-coker-table")))) })
                 .ToListAsync();
             var indexableMenus = menuStates.Where(menu =>
+                // 跳頁只是轉址，不是內容頁，不列入。
+                menu.PageType != EtheriT.Coker.Application.Shared.Dto.enumType.WebMenu.PageTypeEnum.跳頁 &&
                 SearchIndexRules.CanIndex(menu.Visible, menu.RemovedFromShelves, menu.IsDeleted, menu.NoIndex)
                 && SearchIndexRules.UtilityDirective(menu.RouterName) == null).Select(menu => menu.Id).ToHashSet();
+            // 限定會員的選單頁同樣不列入（未登入回 401）。
+            foreach (var site in webSites)
+                indexableMenus.ExceptWith(await MemberOnlyTargetIdsAsync(site.Id, PermissionDetailsTypeEnum.選單會員));
             foreach (var site in webSites)
             {
                 var home = menuStates.Where(menu => menu.FK_WebsiteId == site.Id
@@ -72,7 +83,20 @@ namespace EtheriT.Coker.Application
                     loc = BuildHomeUrl(site)
                 });
             }
-            setWebMenuUrl(Maps.Maps, urlset.Urls, indexableMenus);
+            // 直接依資料庫列出可收錄的內容頁；導覽列快取只含「顯示於選單」的頁面，
+            // 會漏掉不在導覽列、但由頁尾或內文連結的公開頁（例如購買須知）。
+            foreach (var menu in menuStates.Where(menu => indexableMenus.Contains(menu.Id) && menu.HasContent
+                && menu.PageType == EtheriT.Coker.Application.Shared.Dto.enumType.WebMenu.PageTypeEnum.一般頁面
+                && !string.IsNullOrWhiteSpace(menu.RouterName)
+                && !string.Equals(menu.RouterName, "home", StringComparison.OrdinalIgnoreCase)))
+            {
+                var orgName = webSites.Find(site => site.Id == menu.FK_WebsiteId)?.OrgName ?? "";
+                urlset.Urls.Add(new UrlDto
+                {
+                    loc = BuildUrl(PublicUrlRules.MenuPath(orgName, menu.RouterName!)),
+                    lastmod = FormatLastModified(menu.LastModificationTime ?? menu.CreationTime)
+                });
+            }
             await setArticleUrl(urlset.Urls);
             await setProductUrl(urlset.Urls);
             await setTechnicalCertificateUrl(urlset.Urls);
@@ -113,8 +137,11 @@ namespace EtheriT.Coker.Application
         }
         private async Task setArticleUrl(List<UrlDto> Urls) {
             foreach (var site in webSites) {
-                var Arti = await db.Article.Where(e => e.FK_WebsiteId == site.Id && !e.IsDeleted && e.Visible && !e.RemovedFromShelves
-                    && string.IsNullOrEmpty(e.LinkUrl)).ToListAsync();
+                // 限定會員角色的文章前台未登入會回 401，搜尋引擎看不到，不列入。
+                var memberOnly = await MemberOnlyTargetIdsAsync(site.Id, PermissionDetailsTypeEnum.文章會員);
+                var Arti = (await db.Article.Where(e => e.FK_WebsiteId == site.Id && !e.IsDeleted && e.Visible && !e.RemovedFromShelves
+                    && string.IsNullOrEmpty(e.LinkUrl)).ToListAsync())
+                    .Where(e => !memberOnly.Contains(e.Id)).ToList();
                 Arti.ForEach(a => {
                     Urls.Add(new UrlDto
                     {
@@ -129,14 +156,36 @@ namespace EtheriT.Coker.Application
             foreach (var site in webSites) {
                 if (site.Level == WebsiteLevelEnum.形象) continue;
                 var prods = await db.Prods.Where(e => e.FK_WebsiteId == site.Id && !e.IsDeleted && e.Visible && !e.RemovedFromShelves).ToListAsync();
+                // 售價變動也算商品內容更新；只看價格，不看規格庫存列，避免每筆訂單扣庫存都改 lastmod。
+                var prodIds = prods.Select(p => p.Id).ToList();
+                var priceTimes = await (
+                        from price in db.Prod_Prices.AsNoTracking()
+                        join stock in db.Prod_Stocks.AsNoTracking() on price.FK_PSId equals stock.Id
+                        where !price.IsDeleted && !stock.IsDeleted && prodIds.Contains(stock.FK_Pid)
+                        group (price.LastModificationTime ?? price.CreationTime) by stock.FK_Pid into g
+                        select new { ProdId = g.Key, Last = g.Max() })
+                    .ToDictionaryAsync(x => x.ProdId, x => x.Last);
                 prods.ForEach(p => {
+                    var last = p.LastModificationTime ?? p.CreationTime;
+                    if (priceTimes.TryGetValue(p.Id, out var priceTime) && priceTime > last) last = priceTime;
                     Urls.Add(new UrlDto
                     {
                         loc = BuildUrl(PublicUrlRules.ProductPath(site.OrgName, p.Id)),
-                        lastmod = FormatLastModified(p.LastModificationTime ?? p.CreationTime)
+                        lastmod = FormatLastModified(last)
                     });
                 });
             }
+        }
+        /// <summary>有勾選前台角色限制的文章或選單（未登入看不到）。</summary>
+        private async Task<HashSet<long>> MemberOnlyTargetIdsAsync(long websiteId, PermissionDetailsTypeEnum type)
+        {
+            var ids = await db.PermissionDetail.AsNoTracking()
+                .Where(e => e.FK_WebsiteId == websiteId && e.Type == (int)type && e.IsGranted &&
+                            e.FK_RoleId != null && e.FK_TargetId != null)
+                .Select(e => e.FK_TargetId!.Value)
+                .Distinct()
+                .ToListAsync();
+            return ids.ToHashSet();
         }
         private async Task setTechnicalCertificateUrl(List<UrlDto> Urls)
         {

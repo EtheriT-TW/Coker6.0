@@ -39,7 +39,7 @@ namespace EtheriT.Coker.Web.MVC.Controllers
 
         public async Task<IActionResult> SEO()
         {
-            var response = await _storeSetAppService.getAll(new List<long> { SearchIndexRules.SiteSettingGroupId, 1, CookieNoticeRules.SettingGroupId, 8 });
+            var response = await _storeSetAppService.getAll(new List<long> { SearchIndexRules.SiteSettingGroupId, 1, SocialProfileRules.SettingGroupId, CookieNoticeRules.SettingGroupId, 8 });
             response.StoreSetGroupId = 1;
             ViewData["Title"] = "SEO";
             ViewData["PageHeading"] = "SEO設定";

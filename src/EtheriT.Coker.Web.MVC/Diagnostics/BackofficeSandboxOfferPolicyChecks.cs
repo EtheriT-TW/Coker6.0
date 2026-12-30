@@ -27,6 +27,13 @@ public static partial class BackofficeSandboxChecks
         var general = ProductOfferPolicyRules.GeneralPlans(new[] { home, minus,
             Plan(ShippingTypeEnum.宅配_貨運, FreightTypeEnum.單筆計算, 999, status: FreightStatusTypeEnum.特殊) });
         Require(general.Count == 2, "Special (product-specific) plans must not be published for every product.");
+        var special = Plan(ShippingTypeEnum.宅配_貨運, FreightTypeEnum.單筆計算, 200, status: FreightStatusTypeEnum.特殊);
+        special.Id = 900; home.Id = 901;
+        var all = new[] { home, minus, special };
+        Require(ProductOfferPolicyRules.PlansForProduct(all, new long[] { 900 }).Single() == special &&
+            ProductOfferPolicyRules.PlansForProduct(all, new long[] { 901 }).Count == 2 &&
+            ProductOfferPolicyRules.PlansForProduct(all, null).Count == 2,
+            "Products bound to special plans must only publish those plans; others use the general plans.");
         var details = ProductOfferPolicyRules.BuildShippingDetails(general, 500, "TWD");
         Require(details?.Count == 2, "Each distinct general-plan rate must become one OfferShippingDetails entry.");
         Require(ProductOfferPolicyRules.BuildShippingDetails(new List<FreightDisplayDto>(), 500, "TWD") == null,

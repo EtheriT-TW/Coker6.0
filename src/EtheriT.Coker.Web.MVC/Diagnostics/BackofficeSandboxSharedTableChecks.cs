@@ -43,7 +43,8 @@ public static partial class BackofficeSandboxChecks
             && (await box.Db.WebMenus.AsNoTracking().SingleAsync(row => row.Id == foreign.Id)).PageText == "不變",
             "Publishing must refresh the search text of the pages of this website only.");
 
-        Require((await service.GetUsageAsync(table.Key)).Count == 1, "Shared table usage is incorrect.");
+        var usage = await service.GetUsageAsync(table.Key);
+        Require(usage.Count == 1 && usage[0].Source == "WebMenu" && usage[0].Id == page.Id, "Shared table usage is incorrect.");
         Require(!(await service.DeleteAsync(table.Key)).Success, "A table in use was deleted.");
         box.Db.WebMenus.Remove(await box.Db.WebMenus.SingleAsync(row => row.Id == page.Id));
         await box.Db.SaveChangesAsync();

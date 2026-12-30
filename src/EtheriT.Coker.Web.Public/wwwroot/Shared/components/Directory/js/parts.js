@@ -42,8 +42,9 @@
     }
 
     function getTempTagHtml($item) {
-        const html = $item.find(".templatecontent-tag").html();
-        return html || "";
+        // 伺服器輸出時樣板網址改成 data-tpl-*；複製前還原。
+        return String($item.find(".templatecontent-tag").html() || "")
+            .replace(/\bdata-tpl-(href|src|srcset|poster)=/g, "$1=");
     }
 
     function getCatalog($item) {

@@ -254,7 +254,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
             // 原本 JSON 轉換會略過 EditorHtml；前台顯示不需要保留編輯器來源內容。
             foreach (var ad in enterAds) ad.EditorHtml = null;
             var settings = await storeSetAppService.GetValuesByGroupsAsync(siteId,
-                new long[] { 1, 2, 5, 7, SearchIndexRules.SiteSettingGroupId, CookieNoticeRules.SettingGroupId }, new long[] { 7 });
+                new long[] { 1, 2, 5, 7, SearchIndexRules.SiteSettingGroupId, CookieNoticeRules.SettingGroupId, SocialProfileRules.SettingGroupId }, new long[] { 7 });
             var SEO = settings[1];
             var siteNoIndex = SearchIndexRules.SiteNoIndex(settings[SearchIndexRules.SiteSettingGroupId].storeSetDetails?
                 .Find(e => e.key == SearchIndexRules.SiteSettingKey)?.value);
@@ -393,6 +393,21 @@ namespace EtheriT.Coker.Web.Public.Controllers
             else if (!string.IsNullOrEmpty(key))
             {
                 PageData = await webMenuApplication.GetFrontConten(new GetFrontContenInputDto { key = key, siteId = defaultData.Id });
+                // 找不到選單時，看是不是改過名的舊網址：301 到選單目前的網址（含 /product/{id} 等後段）。
+                if (PageData.Id == 0 && (HttpMethods.IsGet(Request.Method) || HttpMethods.IsHead(Request.Method)))
+                {
+                    var renamedRoute = await webMenuApplication.ResolveRenamedRouteAsync(defaultData.Id, key);
+                    var renamedPath = MenuRouteHistoryRules.ReplaceRoute(
+                        Request.Path.ToUriComponent(), defaultData.OrgName, key, renamedRoute);
+                    if (renamedPath != null)
+                    {
+                        // 301 預設會被瀏覽器記住；改回原名後若仍記著舊的 A→B，會與 B→A 互相跳轉。
+                        // 跟舊網址對照一樣要求每次重新詢問，改名後立即生效。
+                        Response.Headers.CacheControl = "no-cache";
+                        return LocalRedirectPermanent(
+                            Request.PathBase.ToUriComponent() + renamedPath + Request.QueryString.ToUriComponent());
+                    }
+                }
                 switch (option.ToLower())
                 {
                     case "article":
@@ -485,6 +500,17 @@ namespace EtheriT.Coker.Web.Public.Controllers
                                     model.PageData.VisibleTitle = PageData.VisibleTitle;
                                 }
 
+                                // 商品網址統一為 /{org}/search/product/{id}，不帶分類；補上主分類頁，
+                                // 讓頁面麵包屑與 BreadcrumbList 都是「首頁 → 分類 → 商品」。
+                                if (ProductCategoryRules.NeedsCategory(key, model.MenuBread?.Count ?? 0))
+                                {
+                                    var categoryBread = await webMenuApplication.GetProductCategoryBread(defaultData.Id, model.PageData.Id);
+                                    if (categoryBread != null)
+                                    {
+                                        model.MenuBread = categoryBread;
+                                    }
+                                }
+                                model.MenuBread ??= new List<GetMenuBreadDto>();
                                 model.MenuBread.Add(new GetMenuBreadDto
                                 {
                                     Title = model.PageData.Title,
@@ -613,12 +639,8 @@ namespace EtheriT.Coker.Web.Public.Controllers
                             int.TryParse(model.layout.Replace("layout", ""), out c);
                             if (c != 0) model.PageData.LayoutType = c;
                         }
-                        else if (key == "ProductDemo" || key == "Favorites" || key == "Catalog" || key == "ExhibitionCenter" || key == "Terms" || key == "ColumnarSearch")
-                        {
-                            model.PageData = PageData;
-                            remoteInputDto.FK_WebmenuId = model.PageData.Id;
-                            view = key;
-                        }
+                        // ProductDemo、Favorites、Catalog、ExhibitionCenter、Terms、ColumnarSearch 舊展示版型已移到 docs/legacy-demo-pages（僅供參考）；
+                        // 網站自建同名選單頁時照一般頁面顯示，沒建則 404。
                         else
                         {
                             model.PageData = PageData;
@@ -855,6 +877,24 @@ namespace EtheriT.Coker.Web.Public.Controllers
             ViewData["Description"] = seoDescription;
             using (PageRequestTiming.Begin(HttpContext, "catalog-prefill"))
                 ViewBag.CatalogPrefill = await BuildCatalogPrefillAsync(model, view, siteId, defaultData.OrgName);
+            // 分類頁：用伺服器端已查好的第一頁清單輸出 ItemList，不另外查詢。
+            if (!isProductPage && !isArticlePage &&
+                ViewBag.CatalogPrefill is List<CatalogPrefillItem> prefillItems && prefillItems.Count > 0)
+            {
+                var itemListRoot = new Uri(model.root.EndsWith("/", StringComparison.Ordinal) ? model.root : $"{model.root}/");
+                var itemList = ItemListRules.Build(canonicalPageUrl, resolvedPageTitle,
+                    prefillItems.SelectMany(item => item.Cards).Select(card => (card.Href, card.Title)), itemListRoot);
+                if (itemList != null)
+                {
+                    RemoveNullStructuredDataValues(itemList);
+                    ViewBag.ItemListStructuredDataJson = JsonConvert.SerializeObject(itemList, Formatting.None,
+                        new JsonSerializerSettings
+                        {
+                            NullValueHandling = NullValueHandling.Ignore,
+                            StringEscapeHandling = StringEscapeHandling.EscapeHtml
+                        });
+                }
+            }
             ViewBag.GA4 = model.storeSet.GA4;
             ViewBag.GTM = model.storeSet.GTM;
             ViewBag.GoogleAds = model.storeSet.GoogleAds;
@@ -886,7 +926,9 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     organizationLogoUrl,
                     websiteData?.Contact,
                     websiteData?.ContactMail,
-                    companyData);
+                    companyData,
+                    SocialProfileRules.Parse(settings.GetValueOrDefault(SocialProfileRules.SettingGroupId)?.storeSetDetails?
+                        .Find(e => e.key == SocialProfileRules.SettingKey)?.value?.FirstOrDefault()));
                 RemoveNullStructuredDataValues(websiteStructuredData);
 
                 ViewBag.WebsiteStructuredDataWebsiteId = siteId;
@@ -907,7 +949,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     model.PageData.ImageUrl);
 
                 // 運費與退貨政策：運費從一般運費方案帶出；退貨天數、說明頁、不可退貨標籤來自商店設定。
-                var shippingPlans = ProductOfferPolicyRules.GeneralPlans(freight);
+                var shippingPlans = ProductOfferPolicyRules.PlansForProduct(freight, productSeoData.LogisticsSettingIds);
                 var noReturn = ProductOfferPolicyRules.IsNoReturn(
                     productSeoData.TagIds,
                     ProductOfferPolicyRules.ParseTagIds(StoreSetText(ProductOfferPolicyRules.NoReturnTagKey)));
@@ -986,6 +1028,18 @@ namespace EtheriT.Coker.Web.Public.Controllers
                         StringEscapeHandling = StringEscapeHandling.EscapeHtml
                     });
             }
+            // 麵包屑的首頁連結直接指向首頁網址（主站 /、子站 /{org}），不再經過 /{org}/home 的 301。
+            if (model.MenuBread != null)
+            {
+                var homePath = isRootWebsite || string.IsNullOrWhiteSpace(model.orgName)
+                    ? "/"
+                    : $"/{model.orgName.Trim().Trim('/')}";
+                foreach (var crumb in model.MenuBread)
+                {
+                    if (IsHomeAliasPath(crumb.Link, model.orgName)) crumb.Link = homePath;
+                }
+            }
+
             if (!isHomePage)
             {
                 var breadcrumbRootUri = new Uri(
@@ -1366,7 +1420,8 @@ namespace EtheriT.Coker.Web.Public.Controllers
             string? organizationLogoUrl,
             string? publicContactName,
             string? publicContactEmail,
-            EtheriT.Coker.Application.Company.CompanyDto? company)
+            EtheriT.Coker.Application.Company.CompanyDto? company,
+            IReadOnlyList<string>? sameAs = null)
         {
             var organizationId = $"{canonicalUrl}#organization";
             var websiteId = $"{canonicalUrl}#website";
@@ -1395,6 +1450,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     ["taxID"] = NormalizeStructuredDataText(company.TaxID),
                     ["email"] = email,
                     ["address"] = BuildCompanyStructuredAddress(company),
+                    ["sameAs"] = sameAs is { Count: > 0 } ? sameAs : null,
                     ["contactPoint"] = contactName == null && email == null
                         ? null
                         : new Dictionary<string, object?>
@@ -1586,6 +1642,16 @@ namespace EtheriT.Coker.Web.Public.Controllers
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant).Count == 1;
         }
 
+        /// <summary>/{org}、/{org}/home 都是首頁的別名（不分大小寫，可帶結尾斜線）。</summary>
+        private static bool IsHomeAliasPath(string? link, string? orgName)
+        {
+            var org = orgName?.Trim().Trim('/');
+            if (string.IsNullOrWhiteSpace(link) || string.IsNullOrWhiteSpace(org)) return false;
+            var path = link.Trim().TrimEnd('/');
+            return string.Equals(path, $"/{org}", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(path, $"/{org}/home", StringComparison.OrdinalIgnoreCase);
+        }
+
         private static Dictionary<string, object?>? BuildBreadcrumbStructuredData(
             List<GetMenuBreadDto>? menuBread,
             string? currentTitle,
@@ -1626,7 +1692,7 @@ namespace EtheriT.Coker.Web.Public.Controllers
                 ["@type"] = "ListItem",
                 ["position"] = 1,
                 ["name"] = string.IsNullOrWhiteSpace(homeSourceItem?.Title)
-                    ? "Home"
+                    ? L.get("BreadcrumbHome")
                     : homeSourceItem.Title.Trim(),
                 ["item"] = homeUrl
             });

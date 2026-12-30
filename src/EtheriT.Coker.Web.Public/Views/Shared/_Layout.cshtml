@@ -214,6 +214,13 @@
                 data-page-id="@ViewBag.BreadcrumbStructuredDataPageId"
                 nonce="@ViewBag.Nonce">@Html.Raw(breadcrumbStructuredDataJson)</script>
     }
+    @if (ViewBag.ItemListStructuredDataJson is string itemListStructuredDataJson &&
+         !string.IsNullOrWhiteSpace(itemListStructuredDataJson))
+    {
+        <script id="itemlist-structured-data"
+                type="application/ld+json"
+                nonce="@ViewBag.Nonce">@Html.Raw(itemListStructuredDataJson)</script>
+    }
     @if (ViewBag.FaqStructuredDataJson is string faqStructuredDataJson &&
          !string.IsNullOrWhiteSpace(faqStructuredDataJson))
     {

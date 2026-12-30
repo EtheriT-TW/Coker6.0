@@ -22,7 +22,7 @@ const canvasCss = `
     color: #5b6570;
     text-align: center;
 }
-.coker-table[data-ct-hidden]::after {
+.gjs-dashed .coker-table[data-ct-hidden]::after {
     content: "前台隱藏 " attr(data-ct-hidden);
     display: block;
     padding: .25rem .5rem;
@@ -30,7 +30,30 @@ const canvasCss = `
     color: #8a4b00;
     font-size: .8125rem;
 }
+/* 外框貼齊表格的實際寬度，不是外層的滿版區塊 */
+.gjs-dashed .coker-table:not(.is-narrow):has(> table),
+.gjs-dashed [data-coker-table]:has(> .coker-table:not(.is-narrow) > table),
+.gjs-selected.coker-table:not(.is-narrow):has(> table),
+.gjs-selected[data-coker-table]:has(> .coker-table:not(.is-narrow) > table) { outline: none !important; }
+.gjs-dashed .coker-table:not(.is-narrow) > table { outline: 1px dashed rgba(170, 170, 170, .7); outline-offset: -2px; }
+.gjs-selected.coker-table:not(.is-narrow) > table,
+.gjs-selected[data-coker-table] > .coker-table:not(.is-narrow) > table { outline: 2px solid #3b97e3 !important; outline-offset: -2px; }
 `;
+
+/* 滑過與選取時的框線、標籤和工具列，都以表格的實際位置為準 */
+function fitTableFrame(editor) {
+    const view = editor.Canvas?.getCanvasView?.();
+    if (!view || view.fitsTables) return;
+    view.fitsTables = true;
+    const getElementPos = view.getElementPos;
+    view.getElementPos = function (element, options) {
+        const root = element?.matches?.('.coker-table, [data-coker-table]')
+            ? element.matches('.coker-table') ? element : element.querySelector(':scope > .coker-table') : null;
+        const table = root && !root.classList.contains('is-narrow') ? root.querySelector(':scope > table') : null;
+        return getElementPos.call(this, table || element, options);
+    };
+}
+
 
 const tagOf = component => String(component?.get?.('tagName') || '').toLowerCase();
 const isRoot = component => !!component?.getClasses?.().includes(rootClass);
@@ -261,6 +284,7 @@ export function tablePlugin(editor, { canLinkSharedTables = true } = {}) {
     editor.on('canvas:frame:load', injectStyles);
     editor.on('load', () => {
         injectStyles();
+        fitTableFrame(editor);
         // 畫布的共用 JS 可能比元件晚載入
         const frame = editor.Canvas?.getWindow?.();
         frame?.CokerTableInit?.(frame.document);

@@ -1235,6 +1235,48 @@
     });
 
 
+    // 頁面用到「我的表格」時，先一起儲存或發布表格，再儲存頁面。
+    let isSavingTables = false;
+    const withSharedTables = function (publish, next) {
+        const tables = editor.cokerSharedTables;
+        if (!tables || !tables.hasAny()) {
+            next();
+            return;
+        }
+        if (isSavingTables) return;
+
+        const title = publish ? "發布中" : "儲存中";
+        isSavingTables = true;
+        tables.save({
+            publish: publish,
+            onProgress: function (step) {
+                if (step) co.sweet.progress(title, step);
+                else co.sweet.closeLoading();
+            }
+        }).then(function (canContinue) {
+            if (!canContinue) return;
+            co.sweet.progress(title, publish ? "發布頁面內容" : "儲存頁面內容");
+            // 儲存頁面的程式沒有顯示結果時，等待視窗不能留在畫面上。
+            next().done(function (result) {
+                if (result?.handledFeedback === true) co.sweet.closeLoading();
+            }).fail(function () {
+                if (Swal.isLoading()) co.sweet.error(publish ? "頁面沒有發布" : "頁面沒有儲存", "請稍後再試一次");
+            });
+        }).catch(function (error) {
+            co.sweet.error("表格沒有儲存", error && error.message ? error.message : "請再試一次");
+        }).finally(function () {
+            isSavingTables = false;
+        });
+    };
+
+    // 讓「我的表格」認出目前編輯的頁面。
+    editor.cokerCanvasPage = function () {
+        return {
+            source: settings.restoreHistory ? settings.restoreHistory.source : "",
+            id: getCanvasHistoryId()
+        };
+    };
+
     //畫布內容儲存及發布
     const addSaveButton = function () {
         if (settings.save == null) return;
@@ -1250,8 +1292,10 @@
                     return;
                 }
 
-                settings.save(editor.getHtml(), editor.getCss()).done(function (result) {
-                    showSaved(result, "已儲存草稿");
+                withSharedTables(false, function () {
+                    return settings.save(editor.getHtml(), editor.getCss()).done(function (result) {
+                        showSaved(result, "已儲存草稿");
+                    });
                 });
             },
             attributes: { title: 'save' },
@@ -1273,12 +1317,14 @@
                     return;
                 }
 
-                let t = editor.getHtml();
-                const $html = $("<div>").append(t);
-                t = `<body>${$html.html()}</body>`;
+                withSharedTables(true, function () {
+                    let t = editor.getHtml();
+                    const $html = $("<div>").append(t);
+                    t = `<body>${$html.html()}</body>`;
 
-                settings.import(t, editor.getCss()).done(function (result) {
-                    showSaved(result, "已儲存並發布");
+                    return settings.import(t, editor.getCss()).done(function (result) {
+                        showSaved(result, "已儲存並發布");
+                    });
                 });
             },
             attributes: { title: 'import' },

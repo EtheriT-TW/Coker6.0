@@ -31,14 +31,16 @@ namespace EtheriT.Coker.Web.Public.Middlewares
             }
 
             // ------------------------------
-            // 2) Route 跳頁（302）
+            // 2) Route 跳頁：站內 301、外站 302；不快取，後台改目標立即生效
             // ------------------------------
             var routeName = context.GetRouteData()?.Values["key"]?.ToString();
             await cache.EnsureRouteRulesLoadedAsync();
             var routeUrl = cache.EvaluatePathRedirect(req) ?? cache.EvaluateRouteRedirect(routeName);
             if (routeUrl != null)
             {
-                context.Response.Redirect(routeUrl, permanent: false);
+                context.Response.Headers.CacheControl = "no-cache";
+                context.Response.Redirect(routeUrl,
+                    permanent: EtheriT.Coker.Application.Shared.Common.JumpRedirectRules.IsPermanent(routeUrl, req.Host.Host));
                 return;
             }
 

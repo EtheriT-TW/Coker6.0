@@ -6,12 +6,14 @@ import { swiperPlugin } from '../plugins/swiper/swiperPlugin.js';
 import { componentInsertPlugin } from '../plugins/componentInsert/Index.js';
 import { faqComponentPlugin } from '../plugins/faq/faqComponentPlugin.js';
 import { linkComponentPlugin } from '../plugins/link/linkComponentPlugin.js';
+import { blockLinkPlugin } from '../plugins/link/blockLinkPlugin.js';
 import { fileComponentPlugin } from '../plugins/file/fileComponentPlugin.js';
 import { imageListPlugin } from '../plugins/imageList/imageListPlugin.js';
 import { splitDoorsPlugin } from '../plugins/splitDoors/splitDoorsPlugin.js';
 import { tablePlugin } from '../plugins/table/tablePlugin.js';
 import { frontUploadPathPlugin } from '../plugins/frontPaths/frontUploadPathPlugin.js';
 import { externalAssetImportPlugin } from '../plugins/externalAssets/externalAssetImportPlugin.js';
+import { sourceSearchPlugin } from '../plugins/sourceSearch/sourceSearchPlugin.js';
 import { richTextProviderPlugin } from '../plugins/richText/Index.js';
 import { createOfficialPlugins, officialPluginIds } from '../plugins/officialPlugins.js';
 import { grapesZhTw } from '../locales/zhTw.js';
@@ -72,10 +74,13 @@ export function createCokerGrapesEditor(options = {}) {
                 componentOutlinesOnLoad: true,
                 ...(options.cokerCoreOptions || {})
             }),
+            grapesjs.usePlugin(sourceSearchPlugin),
             grapesjs.usePlugin(faqComponentPlugin),
             grapesjs.usePlugin(linkComponentPlugin, {
                             locale: options.siteLocale
                         }),
+            // 電子報不會載入前台樣式，整塊連結在信件裡無法使用
+            ...(useTableEditor ? [grapesjs.usePlugin(blockLinkPlugin)] : []),
             grapesjs.usePlugin(richTextProviderPlugin, {
                 ...(options.richTextOptions || {}),
                 jodit: {

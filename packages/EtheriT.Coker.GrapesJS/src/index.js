@@ -31,6 +31,7 @@ import './styles/tableEditor.css';
 import './styles/componentInsert/Modal.css';
 import './styles/richText/Index.css';
 import './styles/aiAssistant.css';
+import './styles/sourceSearch.css';
 
 export { createEditorAdapter };
 export { aiAssistantPlugin } from './plugins/aiAssistant/aiAssistantPlugin.js';

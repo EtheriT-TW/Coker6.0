@@ -21,6 +21,8 @@ namespace EtheriT.Coker.Application.Shared.Dto.Product
         public EtheriT.Coker.Application.Shared.Common.ProductBrandInfo Brand { get; set; } = new();
         /// <summary>商品掛的標籤 Id，用來判斷商店設定的「不可退貨標籤」。</summary>
         public List<long> TagIds { get; set; } = new();
+        /// <summary>商品綁定的運費方案 Id（運費設定「特殊」方案指定商品）。</summary>
+        public List<long> LogisticsSettingIds { get; set; } = new();
     }
 
     public class ProductSeoVariantDto

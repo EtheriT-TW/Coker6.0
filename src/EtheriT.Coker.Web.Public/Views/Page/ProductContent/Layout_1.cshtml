@@ -75,7 +75,7 @@
                 }
                 else
                 {
-                    <li class="px-1"><a class="text-decoration-none" href="@menu.Link" title="@(L.get("LinkTo", menu.Title))">@menu.Title</a></li>
+                    <li class="px-1"><a class="text-decoration-none" href="@EtheriT.Coker.Web.Public.Helpers.BreadcrumbLink.Href(menu.Link)" aria-disabled="@EtheriT.Coker.Web.Public.Helpers.BreadcrumbLink.Disabled(menu.Link)" title="@(EtheriT.Coker.Web.Public.Helpers.BreadcrumbLink.Title(menu.Link, L.get("LinkTo", menu.Title)))">@menu.Title</a></li>
                 }
             }
         </ol>

@@ -22,6 +22,25 @@
                 }
             });
         },
+        // 有多個步驟時使用：等待視窗已開啟就只換文字，不會重新跳一次。
+        progress: function (title, text) {
+            if (Swal.isVisible() && Swal.isLoading()) {
+                Swal.getTitle().textContent = title;
+                Swal.getHtmlContainer().textContent = text;
+                return;
+            }
+            Swal.fire({
+                title: title,
+                text: text,
+                allowOutsideClick: false,
+                allowEscapeKey: false,
+                showConfirmButton: false,
+                returnFocus: false,
+                didOpen: () => {
+                    Swal.showLoading();
+                }
+            });
+        },
         closeLoading: function () {
             if (Swal.isLoading()) {
                 Swal.close();

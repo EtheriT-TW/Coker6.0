@@ -28,7 +28,7 @@
                             }
                             else
                             {
-                                <li class="px-1"><a class="text-decoration-none" href="@menu.Link">@menu.Title</a></li>
+                                <li class="px-1"><a class="text-decoration-none" href="@EtheriT.Coker.Web.Public.Helpers.BreadcrumbLink.Href(menu.Link)" aria-disabled="@EtheriT.Coker.Web.Public.Helpers.BreadcrumbLink.Disabled(menu.Link)">@menu.Title</a></li>
                             }
                         }
                     </ol>
@@ -54,7 +54,7 @@
                                     }
                                     else
                                     {
-                                        <li class="px-1"><a class="text-decoration-none" href="@menu.Link" title="連結至:@menu.Title">@menu.Title</a></li>
+                                        <li class="px-1"><a class="text-decoration-none" href="@EtheriT.Coker.Web.Public.Helpers.BreadcrumbLink.Href(menu.Link)" aria-disabled="@EtheriT.Coker.Web.Public.Helpers.BreadcrumbLink.Disabled(menu.Link)" title="@(EtheriT.Coker.Web.Public.Helpers.BreadcrumbLink.Title(menu.Link, "連結至:" + menu.Title))">@menu.Title</a></li>
                                     }
                                 }
                             </ol>
@@ -91,7 +91,7 @@
                                     }
                                     else
                                     {
-                                        <li class="px-1"><a class="text-decoration-none" href="@menu.Link" title="連結至:@menu.Title">@menu.Title</a></li>
+                                        <li class="px-1"><a class="text-decoration-none" href="@EtheriT.Coker.Web.Public.Helpers.BreadcrumbLink.Href(menu.Link)" aria-disabled="@EtheriT.Coker.Web.Public.Helpers.BreadcrumbLink.Disabled(menu.Link)" title="@(EtheriT.Coker.Web.Public.Helpers.BreadcrumbLink.Title(menu.Link, "連結至:" + menu.Title))">@menu.Title</a></li>
                                     }
                                 }
                             </ol>

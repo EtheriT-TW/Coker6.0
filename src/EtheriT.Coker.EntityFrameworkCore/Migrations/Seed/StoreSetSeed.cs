@@ -12,6 +12,11 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations.Seed
             modelBuilder.Entity<StoreSetGroup>().HasData(
                 new StoreSetGroup
                 {
+                    Id = 12, Title = "官方社群", Image = "", Description = "填寫本站在其他平台的官方帳號，讓搜尋引擎確認是同一個品牌",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSetGroup
+                {
                     Id = 11, Title = "Cookie 提醒", Image = "", Description = "設定前台是否顯示 Cookie 同意提醒",
                     CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, DateTimeKind.Local)
                 },
@@ -100,6 +105,13 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations.Seed
                 }
             );
             modelBuilder.Entity<StoreSet>().HasData(
+                new StoreSet
+                {
+                    Id = 48, key = "SocialProfiles", name = "官方社群連結", FK_StoreSetGroupId = 12,
+                    type = SeoSetDataTypeEnum.textarea, DefaultValue = "", maxlength = 2000, pattern = "", jobID = "P001",
+                    memo = "一行一個網址，例如 https://www.facebook.com/粉專名稱",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Local)
+                },
                 new StoreSet
                 {
                     Id = 47, key = "NoReturnNotice", name = "不可退貨提示文字", FK_StoreSetGroupId = 2,

@@ -20,6 +20,10 @@ namespace EtheriT.Coker.Application
         public Task<GetFrontContenOutputDto> GetParentConten(GetFrontContenInputDto dto);
         public Task<GetFrontContenOutputDto> GetFrontConten(GetFrontContenInputDto dto);
         public Task<List<GetMenuBreadDto>> GetMenuBread(long Id);
+        /// <summary>商品主分類頁的麵包屑（首頁 → 上層 → 分類頁）；找不到分類時回傳 null。</summary>
+        public Task<List<GetMenuBreadDto>?> GetProductCategoryBread(long siteId, long prodId);
+        /// <summary>舊路由名稱改名後，選單目前的路由名稱；沒有改名紀錄或選單已刪除、下架時回傳 null。</summary>
+        public Task<string?> ResolveRenamedRouteAsync(long siteId, string? oldRouterName);
         public Task<ResponseMessageDto> saveConten(MenuSaveContenDto dto);
         public Task<ResponseMessageDto> importConten(MenuSaveContenDto dto);
         public Task<ResponseMessageDto> Delete(DataDelectDto dto);

@@ -1183,7 +1183,8 @@ function SwiperInit(obj) {
                 var seenItems = new Set();
                 var clickedIndex = -1;
                 $self.find(".templatecontent img,.swiper-slide img,.swiper-slide iframe,.swiper-slide video").filter(function () {
-                    return $(this).closest('.swiper-thumbs').length === 0;
+                    // 樣板圖片在伺服器輸出時已拿掉 src（改成 data-tpl-src），不放進燈箱。
+                    return $(this).closest('.swiper-thumbs').length === 0 && !this.hasAttribute("data-tpl-src");
                 }).each(function () {
                     var obj = {};
                     var $a = $(this).parents("a");

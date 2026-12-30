@@ -48,6 +48,21 @@ namespace EtheriT.Coker.Application.Shared.Common
                 .Where(p => p.FreightStatusType == (int)FreightStatusTypeEnum.一般)
                 .ToList();
 
+        /// <summary>
+        /// 商品適用的運費方案：商品綁定了「特殊」方案（例如加侖裝不可超商取貨）時只用這些方案，
+        /// 與購物車相同；沒有綁定時用全站「一般」方案。
+        /// </summary>
+        public static List<FreightDisplayDto> PlansForProduct(IEnumerable<FreightDisplayDto>? plans, IEnumerable<long>? mappedPlanIds)
+        {
+            var all = (plans ?? Enumerable.Empty<FreightDisplayDto>()).ToList();
+            var mapped = (mappedPlanIds ?? Enumerable.Empty<long>()).ToHashSet();
+            var special = all
+                .Where(p => p.Id.HasValue && mapped.Contains(p.Id.Value) &&
+                            p.FreightStatusType == (int)FreightStatusTypeEnum.特殊)
+                .ToList();
+            return special.Count > 0 ? special : GeneralPlans(all);
+        }
+
         /// <summary>單一商品（一件）以此價格下單時的運費；依箱計費需看包裝點數，無法單獨推算，回傳 null。</summary>
         public static decimal? ShippingRate(FreightDisplayDto plan, decimal price)
         {

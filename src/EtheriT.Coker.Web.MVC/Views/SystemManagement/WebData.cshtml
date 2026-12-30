@@ -157,6 +157,10 @@
                         <div class="form-floating mb-3">
                             <input id="InputWebsiteName" name="Title" class="website_name form-control" type="text" placeholder="網站名稱" value="@Model.Website.Title" required>
                             <label class="required required_all" for="InputWebsiteName">網站名稱</label>
+                            <button type="button" class="btn btn-link btn-sm text-secondary position-absolute top-50 end-0 translate-middle-y me-2 p-1" tabindex="0"
+                                    data-bs-toggle="popover" data-bs-trigger="focus" data-bs-placement="top" data-bs-content="網站名稱會接在每頁標題後面，搜尋結果約只顯示 30 字，建議 10 字內。" aria-label="網站名稱怎麼寫">
+                                <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+                            </button>
                         </div>
                         <div class="form-floating mb-3">
                             <textarea id="InputWebsiteDescription" name="Description" class="website_description form-control col" type="text" placeholder="META網站描述">@Model.Website.Description</textarea>

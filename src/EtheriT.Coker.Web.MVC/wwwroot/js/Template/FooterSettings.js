@@ -10,6 +10,8 @@
             }).then(function (resutlt) {
                 if (resutlt.success) _dfr.resolve();
                 else co.sweet.error(resutlt.error);
+            }, function (error) {
+                _dfr.reject(error);
             });
             return _dfr.promise();
         },
@@ -22,6 +24,8 @@
             }).then(function (resutlt) {
                 if (resutlt.success) _dfr.resolve();
                 else co.sweet.error(resutlt.error);
+            }, function (error) {
+                _dfr.reject(error);
             });
             return _dfr.promise();
         },

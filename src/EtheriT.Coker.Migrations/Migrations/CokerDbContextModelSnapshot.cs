@@ -8899,6 +8899,22 @@ namespace EtheriT.Coker.Migrations
                     b.HasData(
                         new
                         {
+                            Id = 48L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P001",
+                            key = "SocialProfiles",
+                            maxlength = 2000,
+                            memo = "一行一個網址，例如 https://www.facebook.com/粉專名稱",
+                            name = "官方社群連結",
+                            pattern = "",
+                            type = 2
+                        },
+                        new
+                        {
                             Id = 47L,
                             CreationTime = new DateTime(2026, 12, 28, 0, 0, 0, 0, DateTimeKind.Local),
                             CreatorUserId = 1L,
@@ -9726,6 +9742,16 @@ namespace EtheriT.Coker.Migrations
                     b.ToTable("StoreSetGroup");
 
                     b.HasData(
+                        new
+                        {
+                            Id = 12L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            Description = "填寫本站在其他平台的官方帳號，讓搜尋引擎確認是同一個品牌",
+                            Image = "",
+                            IsDeleted = false,
+                            Title = "官方社群"
+                        },
                         new
                         {
                             Id = 11L,
@@ -11267,6 +11293,59 @@ namespace EtheriT.Coker.Migrations
                     b.HasIndex("Title");
 
                     b.ToTable("WebMenus");
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.WebMenuRouteHistory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreationTime")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("GETDATE()");
+
+                    b.Property<long>("CreatorUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("DeleterUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletionTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("FK_WebMenuId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("FK_WebsiteId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("LastModificationTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("LastModifierUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("RouterName")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FK_WebMenuId");
+
+                    b.HasIndex("FK_WebsiteId", "RouterName");
+
+                    b.ToTable("WebMenuRouteHistories", (string)null);
                 });
 
             modelBuilder.Entity("EtheriT.Coker.Core.Models.Website", b =>

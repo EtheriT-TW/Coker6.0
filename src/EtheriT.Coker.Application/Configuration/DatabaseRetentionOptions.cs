@@ -3,6 +3,8 @@ namespace EtheriT.Coker.Application.Configuration
     public sealed class DatabaseRetentionOptions
     {
         public int AuditLogRetentionDays { get; set; } = 365;
+        // 超過保留天數時，每一頁的畫布歷程仍保留最後幾筆。
+        public int CanvasHistoryKeepPerPage { get; set; } = 5;
         public int AuditLogBatchSize { get; set; } = 500;
         public int AuditLogMaxRowsPerRun { get; set; } = 10_000;
         public int TokenBatchSize { get; set; } = 1_000;

@@ -927,8 +927,8 @@ namespace EtheriT.Coker.Web.Public.Controllers
                     websiteData?.Contact,
                     websiteData?.ContactMail,
                     companyData,
-                    SocialProfileRules.Parse(settings.GetValueOrDefault(SocialProfileRules.SettingGroupId)?.storeSetDetails?
-                        .Find(e => e.key == SocialProfileRules.SettingKey)?.value?.FirstOrDefault()));
+                    SocialProfileRules.Parse(key => settings.GetValueOrDefault(SocialProfileRules.SettingGroupId)?.storeSetDetails?
+                        .Find(e => e.key == key)?.value?.FirstOrDefault()));
                 RemoveNullStructuredDataValues(websiteStructuredData);
 
                 ViewBag.WebsiteStructuredDataWebsiteId = siteId;

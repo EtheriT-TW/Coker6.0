@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace EtheriT.Coker.Migrations
 {
     [DbContext(typeof(CokerDbContext))]
-    [Migration("20261230115901_AddWebMenuRouteHistories")]
+    [Migration("20261231020920_AddWebMenuRouteHistories")]
     partial class AddWebMenuRouteHistories
     {
         /// <inheritdoc />
@@ -8909,12 +8909,156 @@ namespace EtheriT.Coker.Migrations
                             FK_StoreSetGroupId = 12L,
                             IsDeleted = false,
                             jobID = "P001",
-                            key = "SocialProfiles",
-                            maxlength = 2000,
-                            memo = "一行一個網址，例如 https://www.facebook.com/粉專名稱",
-                            name = "官方社群連結",
+                            key = "SocialFacebook",
+                            maxlength = 255,
+                            memo = "例如 https://www.facebook.com/粉專名稱",
+                            name = "Facebook",
                             pattern = "",
-                            type = 2
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 49L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P002",
+                            key = "SocialInstagram",
+                            maxlength = 255,
+                            memo = "例如 https://www.instagram.com/帳號",
+                            name = "Instagram",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 50L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P003",
+                            key = "SocialYouTube",
+                            maxlength = 255,
+                            memo = "例如 https://www.youtube.com/@頻道",
+                            name = "YouTube",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 51L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P004",
+                            key = "SocialLine",
+                            maxlength = 255,
+                            memo = "例如 https://lin.ee/邀請碼",
+                            name = "LINE 官方帳號",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 52L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P005",
+                            key = "SocialX",
+                            maxlength = 255,
+                            memo = "例如 https://x.com/帳號",
+                            name = "X（Twitter）",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 53L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P006",
+                            key = "SocialTikTok",
+                            maxlength = 255,
+                            memo = "例如 https://www.tiktok.com/@帳號",
+                            name = "TikTok",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 54L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P007",
+                            key = "SocialThreads",
+                            maxlength = 255,
+                            memo = "例如 https://www.threads.net/@帳號",
+                            name = "Threads",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 56L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P009",
+                            key = "SocialOtherName",
+                            maxlength = 30,
+                            memo = "例如 小紅書",
+                            name = "其他平台名稱",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 57L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P010",
+                            key = "SocialOther",
+                            maxlength = 255,
+                            memo = "例如 https://平台網址/帳號",
+                            name = "其他平台網址",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 55L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P008",
+                            key = "SocialLinkedIn",
+                            maxlength = 255,
+                            memo = "例如 https://www.linkedin.com/company/公司",
+                            name = "LinkedIn",
+                            pattern = "",
+                            type = 1
                         },
                         new
                         {

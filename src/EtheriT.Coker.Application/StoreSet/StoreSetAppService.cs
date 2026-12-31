@@ -289,13 +289,20 @@ namespace EtheriT.Coker.Application.StoreSet
             ResponseMessageDto output = new ResponseMessageDto();
             if (datas.Any(d => AiStoreSettingNames.IsManaged(d.key)))
                 return new ResponseMessageDto { Message = "AI 設定請使用專用設定頁面。" };
-            // 官方社群連結：補 https://、去重複；不是網址就不存。
-            var socialInput = datas.Find(e => e.key == SocialProfileRules.SettingKey);
-            if (socialInput != null)
+            // 官方社群連結：補 https://；不是該平台的網址就不存。
+            foreach (var socialInput in datas)
             {
-                var (links, error) = SocialProfileRules.Normalize(string.Join("\n", socialInput.value ?? new List<string>()));
+                if (SocialProfileRules.Find(socialInput.key) is not { } platform) continue;
+                var (url, error) = SocialProfileRules.Normalize(platform, string.Join(",", socialInput.value ?? new List<string>()));
                 if (error != null) return new ResponseMessageDto { Message = error };
-                socialInput.value = links.Count == 0 ? new List<string>() : new List<string> { SocialProfileRules.Join(links) };
+                socialInput.value = url.Length == 0 ? new List<string>() : new List<string> { url };
+            }
+            var othersInput = datas.Find(e => e.key == SocialProfileRules.OthersKey);
+            if (othersInput != null)
+            {
+                var (othersJson, othersError) = SocialProfileRules.NormalizeOthers(string.Join(",", othersInput.value ?? new List<string>()));
+                if (othersError != null) return new ResponseMessageDto { Message = othersError };
+                othersInput.value = othersJson.Length == 0 ? new List<string>() : new List<string> { othersJson };
             }
             long websiteId = await loginUserData.GetWebsiteId();
             long userId = await loginUserData.GetUserId();

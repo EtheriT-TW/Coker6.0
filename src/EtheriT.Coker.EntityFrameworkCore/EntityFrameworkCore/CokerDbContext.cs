@@ -136,6 +136,7 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
         public DbSet<ImportLog> ImportLogs { get; set; }
         public DbSet<SiteOldUrl> SiteOldUrls { get; set; }
         public DbSet<SharedTable> SharedTables { get; set; }
+        public DbSet<UserGuideRecord> UserGuideRecords { get; set; }
         public DbSet<WebMenuRouteHistory> WebMenuRouteHistories { get; set; }
         public DbSet<SiteImportVersion> SiteImportVersions { get; set; }
         public DbSet<SiteImportChange> SiteImportChanges { get; set; }
@@ -290,6 +291,11 @@ namespace EtheriT.Coker.EntityFrameworkCore.EntityFrameworkCore
             {
                 o.ToTable("SharedTables");
                 o.HasIndex(x => new { x.FK_WebsiteId, x.Key }).IsUnique();
+            });
+            modelBuilder.Entity<UserGuideRecord>(o =>
+            {
+                o.ToTable("UserGuideRecords");
+                o.HasIndex(x => new { x.FK_UserId, x.GuideKey }).IsUnique();
             });
             modelBuilder.Entity<SiteImportVersion>(o =>
             {

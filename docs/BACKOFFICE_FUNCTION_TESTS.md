@@ -1,3 +1,36 @@
+## 2026-12-31 還原畫布歷程找不到舊內容
+
+歷程只記錄在編輯器按過的儲存與發布，沒有紀錄的頁面第一次儲存就會蓋掉舊內容。畫布的儲存與發布 API 加上 KeepCanvasOriginal：這一頁還沒有歷程時，先把目前的內容寫入 AuditLogs（CustomData 為 CanvasOriginal），失敗不影響儲存。歷程另列「目前網站上的版本」（元件沒有草稿，不列）。AuditLogs 的每日清除改為每一頁保留最後 5 筆成功的畫布紀錄（DatabaseRetention:CanvasHistoryKeepPerPage，0 為不保留）；讀取保留清單失敗時整次不刪除。沒有更早的紀錄或搜尋不到時直接說明。技術證照的歷程原本漏列發布，一併修正。
+
+新增人工規格 Page.Index.canvas-history-browser，更新編輯器「改錯了，想復原」教學。後端以替代的資料庫在專案外編譯、試跑，SQL 只檢查語法，未在 SQL Server 執行；專案本身未編譯，未在真實頁面測試。需重新編譯 MVC 與產生 bundle。無 schema 或 Migration 變更。
+
+## 2026-12-31 編輯頁的「?」教學與請 AI 協助排版
+
+有引導模式權限時，畫布工具列最右側多一個「?」，點開是編輯器的教學清單，各頁畫布共用（js/PageGuide/CanvasGuide.js），電子報除外。js/Grapes/index.js 建立編輯器後以 coker:canvas-ready 事件通知。
+
+第一次進入時詢問要不要教學，結果依帳號存在新的資料表 UserGuideRecords（Application/Guides、api/GuideRecord），不分網站：走完為學過，下次再提醒與中途離開在 24 小時後再問，不需要提醒就不再問。讀不到紀錄時不詢問，不影響編輯。
+
+「請 AI 協助排版」產生一段話供複製，內含需求、排版規則與目前的原始碼，由使用者自己貼給 ChatGPT、Claude、Gemini 或其他 AI，系統不連線到任何 AI。再引導把原始碼貼到「匯入原始碼」。
+
+AGENTS.md 新增規則：修改已有教學的功能時，教學要一起更新。
+
+新增人工規格 Page.Index.canvas-guide-browser。以實際的編輯器模組搭配假 API 在專案外的瀏覽器試跑，後端以替代的資料庫在專案外編譯、試跑；專案本身未編譯，未在真實頁面與 SQL Server 測試。需重新啟動 npm run create-bundles 並重新編譯 MVC。需要新的 Migration，只新增一張表與索引，不改既有資料；請先更新資料庫再執行新版程式：
+
+```powershell
+Add-Migration AddUserGuideRecords -Project EtheriT.Coker.Migrations -StartupProject EtheriT.Coker.Migrations -Context CokerDbContext
+Update-Database -Project EtheriT.Coker.Migrations -StartupProject EtheriT.Coker.Migrations -Context CokerDbContext
+```
+
+## 2026-12-31 引導模式權限與商品頁「?」教學
+
+「系統管理」新增「引導模式」權限（PageName GuideMode，只有執行權限），預設關閉，要先在網站權限開啟，再給角色。關閉時不載入任何教學檔案，畫面與原本相同。
+
+有教學的頁面在右上角顯示「?」，點開是教學清單（圖示、標題、說明與搜尋，keywords 是搜尋用的其他說法），選一個後用遮罩只亮出要操作的地方，由使用者直接操作原本的畫面，不使用 AI。共用程式在 js/PageGuide/PageGuide.js；各頁教學放在 js/PageGuide/Pages/{Controller}-{Action}.js，新增頁面只要加這個檔案。標示 testing 的教學只有系統人員看得到，測試完成後移除標示即開放。
+
+第一頁是商品列表，共 8 個教學，目前都是測試中。改商品內文要用畫布，手機只顯示「請用電腦操作」。
+
+新增人工規格 PowerManagement.Index.guide-mode、ProductManagement.ProductList.page-guide-browser。以模擬的商品畫面在專案外的瀏覽器試跑過 360、820、1366 寬度；專案本身未編譯、未產生 bundle、未在真實頁面測試。需執行 npm run create-bundles 並重新編譯 MVC。無 schema 或 Migration 變更。
+
 ## 2026-12-30 畫布整塊內容轉成連結
 
 卡片等一般區塊可在右側設定按「整塊轉成連結」（packages/EtheriT.Coker.GrapesJS/src/plugins/link/blockLinkPlugin.js）。做法是在區塊最後放一個蓋住整塊的連結，不改區塊的標籤、原有 class 與排版；區塊裡原有的連結與按鈕仍可個別點選。前台樣式在 Shared/css/BlockLink.css，已加入 shared.min.css。輪播、目錄、表格等有自己點擊行為的元件不提供，電子報也不提供。

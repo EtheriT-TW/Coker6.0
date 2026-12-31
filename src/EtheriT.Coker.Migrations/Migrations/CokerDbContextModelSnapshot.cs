@@ -8906,12 +8906,140 @@ namespace EtheriT.Coker.Migrations
                             FK_StoreSetGroupId = 12L,
                             IsDeleted = false,
                             jobID = "P001",
-                            key = "SocialProfiles",
-                            maxlength = 2000,
-                            memo = "一行一個網址，例如 https://www.facebook.com/粉專名稱",
-                            name = "官方社群連結",
+                            key = "SocialFacebook",
+                            maxlength = 255,
+                            memo = "例如 https://www.facebook.com/粉專名稱",
+                            name = "Facebook",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 49L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P002",
+                            key = "SocialInstagram",
+                            maxlength = 255,
+                            memo = "例如 https://www.instagram.com/帳號",
+                            name = "Instagram",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 50L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P003",
+                            key = "SocialYouTube",
+                            maxlength = 255,
+                            memo = "例如 https://www.youtube.com/@頻道",
+                            name = "YouTube",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 51L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P004",
+                            key = "SocialLine",
+                            maxlength = 255,
+                            memo = "例如 https://lin.ee/邀請碼",
+                            name = "LINE 官方帳號",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 52L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P005",
+                            key = "SocialX",
+                            maxlength = 255,
+                            memo = "例如 https://x.com/帳號",
+                            name = "X（Twitter）",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 53L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P006",
+                            key = "SocialTikTok",
+                            maxlength = 255,
+                            memo = "例如 https://www.tiktok.com/@帳號",
+                            name = "TikTok",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 54L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P007",
+                            key = "SocialThreads",
+                            maxlength = 255,
+                            memo = "例如 https://www.threads.net/@帳號",
+                            name = "Threads",
+                            pattern = "",
+                            type = 1
+                        },
+                        new
+                        {
+                            Id = 56L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P009",
+                            key = "SocialOthers",
+                            maxlength = 4000,
+                            memo = "多筆平台名稱與網址（JSON）",
+                            name = "其他平台",
                             pattern = "",
                             type = 2
+                        },
+                        new
+                        {
+                            Id = 55L,
+                            CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, 0, DateTimeKind.Local),
+                            CreatorUserId = 1L,
+                            DefaultValue = "",
+                            FK_StoreSetGroupId = 12L,
+                            IsDeleted = false,
+                            jobID = "P008",
+                            key = "SocialLinkedIn",
+                            maxlength = 255,
+                            memo = "例如 https://www.linkedin.com/company/公司",
+                            name = "LinkedIn",
+                            pattern = "",
+                            type = 1
                         },
                         new
                         {
@@ -11036,6 +11164,61 @@ namespace EtheriT.Coker.Migrations
                     b.HasIndex("FK_GropingId");
 
                     b.ToTable("UserGroupingDetails");
+                });
+
+            modelBuilder.Entity("EtheriT.Coker.Core.Models.UserGuideRecord", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreationTime")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime2")
+                        .HasDefaultValueSql("GETDATE()");
+
+                    b.Property<long>("CreatorUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("DeleterUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("DeletionTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long>("FK_UserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("GuideKey")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<bool>("IsDeleted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("LastModificationTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<long?>("LastModifierUserId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("RemindTime")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FK_UserId", "GuideKey")
+                        .IsUnique();
+
+                    b.ToTable("UserGuideRecords", (string)null);
                 });
 
             modelBuilder.Entity("EtheriT.Coker.Core.Models.UserNotification", b =>

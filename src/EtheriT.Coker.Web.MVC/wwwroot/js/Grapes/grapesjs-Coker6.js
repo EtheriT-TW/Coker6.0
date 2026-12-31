@@ -1406,7 +1406,7 @@
                     </div>
                 </div>
                 <div class="small text-white mb-2" data-role="history-hint">
-                    首次載入：今天最多 20 筆；今天以前不限日期範圍，每天取最後一筆，往前最多取 10 筆。日期欄位用於手動搜尋。
+                    今天列出最近 20 筆，之前每天列最後一筆。
                 </div>
                 <div class="alert alert-light border py-2 d-none" data-role="message"></div>
                 <div class="table-responsive" style="max-height: 55vh; overflow-y: auto;">
@@ -1433,6 +1433,8 @@
         const $endDate = $content.find('[data-role="end-date"]');
         const $historyHint = $content.find('[data-role="history-hint"]');
         const modal = currentEditor.Modal;
+        // 首次載入時取得，搜尋不到時告訴使用者最早到哪一天。
+        let earliestText = "";
 
         const todayText = formatHistoryDate(new Date(), false);
         $startDate.attr("max", todayText);
@@ -1469,7 +1471,8 @@
             setMessage("正在讀取畫布內容…", false);
 
             requestCanvasHistory("/api/AuditLog/GetCanvasHistoryDetail", {
-                AuditLogId: item.id,
+                AuditLogId: item.id || 0,
+                Published: item.published === true,
                 Id: pageId,
                 Source: historySettings.source
             }).done(function (result) {
@@ -1506,18 +1509,49 @@
             }
         };
 
-        const renderRows = function (items) {
-            $rows.empty();
+        const operationTexts = { publish: "發布", original: "修改前的內容" };
 
-            if (!items || items.length === 0) {
-                setMessage("此區間沒有可還原的成功紀錄。", false);
-                return;
+        const renderPublishedRow = function () {
+            const $button = $('<button type="button" class="btn btn-sm btn-outline-primary">還原</button>');
+            $button.on("click", function () {
+                confirmRestore({ published: true }, $button);
+            });
+            $("<tr>")
+                .append($("<td>").attr("colspan", 4).text("目前網站上的版本"))
+                .append($("<td>").addClass("text-end").append($button))
+                .appendTo($rows);
+        };
+
+        // 沒有更早的紀錄時直接說明，不必一直換日期找。
+        const getHistoryMessage = function (result, isSearch, count) {
+            if (isSearch) {
+                if (count > 0) return "";
+                return earliestText
+                    ? `這段期間沒有紀錄，最早的紀錄是 ${earliestText}。`
+                    : "這一頁還沒有紀錄。";
             }
 
-            setMessage("", false);
+            const years = Math.round((result.retentionDays || 0) / 365);
+            const period = years >= 1 ? `約 ${years} 年` : `${result.retentionDays} 天`;
+            const keep = result.keepPerPage > 0 ? `，每頁至少留最後 ${result.keepPerPage} 筆` : "";
+            if (count === 0) return `這一頁沒有紀錄。紀錄保留${period}${keep}。`;
+
+            const previousDays = (result.items || []).filter(function (item) {
+                return item.operation !== "original" && formatHistoryDate(item.executionTime, false) < todayText;
+            }).length;
+            // 之前的紀錄已全部列出，表示沒有更早的了。
+            return previousDays < 10 ? `沒有更早的紀錄。紀錄保留${period}${keep}。` : "";
+        };
+
+        const renderRows = function (result, isSearch) {
+            const items = result.items || [];
+            $rows.empty();
+            if (result.hasPublished) renderPublishedRow();
+            setMessage(getHistoryMessage(result, isSearch, items.length), false);
+
             items.forEach(function (item) {
                 const $row = $("<tr>");
-                const operationText = item.operation === "publish" ? "發布" : "儲存";
+                const operationText = operationTexts[item.operation] || "儲存";
                 const $action = item.isCurrent
                     ? $('<span class="badge text-bg-success">目前版本</span>')
                     : $('<button type="button" class="btn btn-sm btn-outline-primary">還原</button>');
@@ -1570,10 +1604,12 @@
                         $endDate.val(formatHistoryDate(result.endDate, false));
                     }
                     $endDate.attr("min", $startDate.val());
-                    $historyHint.text(startDate || endDate
-                        ? "搜尋結果：依指定日期範圍，今天最多 20 筆；其他日期每天取最後一筆，合計最多 30 筆。"
-                        : "首次載入：今天最多 20 筆；今天以前不限日期範圍，每天取最後一筆，往前最多取 10 筆。日期欄位用於手動搜尋。");
-                    renderRows(result.items || []);
+                    const isSearch = !!(startDate || endDate);
+                    if (!isSearch) earliestText = formatHistoryDate(result.earliestTime, false);
+                    $historyHint.text(isSearch
+                        ? "每天列最後一筆，今天列出最近 20 筆，最多 30 筆。"
+                        : "今天列出最近 20 筆，之前每天列最後一筆。");
+                    renderRows(result, isSearch);
                 })
                 .fail(function (xhr) {
                     const response = xhr && xhr.responseJSON;

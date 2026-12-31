@@ -1,4 +1,5 @@
 ﻿@using EtheriT.Coker.Application.Shared.Dto.enumType
+@using EtheriT.Coker.Application.Shared.Common
 @using EtheriT.Coker.Web.MVC.Views.Shared.Components.Modal;
 @model EtheriT.Coker.Application.Dto.StoreSet.StoreSetResponseMessageDto;
 <link rel="stylesheet" href="~/css/SystemManagement/SEO.min.css" asp-append-version="true" />
@@ -33,7 +34,11 @@
                                     <div class="text-secondary mb-3">@group.Description</div>
                                 }
 
-                                @for (int j = 0; j < group.storeSets.Count; j++)
+                                @if (group.Id == SocialProfileRules.SettingGroupId)
+                                {
+                                    <partial name="_SocialProfiles" model="group" />
+                                }
+                                @for (int j = 0; j < (group.Id == SocialProfileRules.SettingGroupId ? 0 : group.storeSets.Count); j++)
                                 {
                                     var item = group.storeSets[j];
                                     @switch (item.type)

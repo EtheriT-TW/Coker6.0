@@ -1,0 +1,28 @@
+@using EtheriT.Coker.Web.MVC.Common
+@using EtheriT.Coker.Web.MVC.Extensions
+@using Microsoft.AspNetCore.Mvc.Controllers
+@inject EtheriT.Coker.Application.LoginUserData LoginUserData
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment Environment
+@if (Context.HasPermission(CokerContextKeys.GuideMode) && ViewContext.ActionDescriptor is ControllerActionDescriptor page)
+{
+    // 有 js/PageGuide/Pages/{Controller}-{Action}.js 或畫布的頁面才載入，沒有教學的頁面不多載檔案。
+    var guideName = page.ControllerName + "-" + page.ActionName;
+    var hasPageGuide = Environment.WebRootFileProvider.GetFileInfo("js/PageGuide/Pages/" + guideName + ".min.js").Exists;
+    var hasCanvas = Context.Items.ContainsKey("HasCanvas");
+    if (hasPageGuide || hasCanvas)
+    {
+        // 測試中的教學只給系統人員看。
+        var showTesting = await LoginUserData.isSystemUser();
+        <link rel="stylesheet" href="~/css/PageGuide/PageGuide.min.css" asp-append-version="true" />
+        <div id="PageGuide" data-show-testing="@(showTesting ? "true" : "false")" hidden></div>
+        <script src="~/js/PageGuide/PageGuide.min.js" asp-append-version="true"></script>
+        if (hasPageGuide)
+        {
+            <script src="~/js/PageGuide/Pages/@(guideName).min.js" asp-append-version="true"></script>
+        }
+        if (hasCanvas)
+        {
+            <script src="~/js/PageGuide/CanvasGuide.min.js" asp-append-version="true"></script>
+        }
+    }
+}

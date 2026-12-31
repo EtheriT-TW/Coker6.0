@@ -5,6 +5,8 @@ using EtheriT.Coker.Application.Shared.Advertise;
 using EtheriT.Coker.Application.Shared.Dto;
 using EtheriT.Coker.Application.Shared.Dto.Advertise;
 using EtheriT.Coker.Application.Shared.Dto.Article;
+using EtheriT.Coker.Application.Dto.AuditLog;
+using EtheriT.Coker.Web.MVC.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -52,11 +54,13 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
             return await advertiseAppService.GetConten(dto);
         }
         [HttpPost]
+        [KeepCanvasOriginal(CanvasAuditLogSource.Advertise)]
         public async Task<ResponseMessageDto> ImportConten(ArticleSaveContenDto dto)
         {
             return await advertiseAppService.ImportConten(dto);
         }
         [HttpPost]
+        [KeepCanvasOriginal(CanvasAuditLogSource.Advertise)]
         public async Task<ResponseMessageDto> SaveConten(ArticleSaveContenDto dto)
         {
             return await advertiseAppService.SaveConten(dto);

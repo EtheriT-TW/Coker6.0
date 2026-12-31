@@ -14,6 +14,8 @@ using EtheriT.Coker.Application.Shared.Dto.TechnicalCertificate;
 using EtheriT.Coker.Application.Shared.Product;
 using EtheriT.Coker.Core.Models;
 using Hangfire;
+using EtheriT.Coker.Application.Dto.AuditLog;
+using EtheriT.Coker.Web.MVC.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Data.Common;
@@ -395,11 +397,13 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
             return await productAppService.GetConten(dto);
         }
         [HttpPost]
+        [KeepCanvasOriginal(CanvasAuditLogSource.Product)]
         public async Task<ResponseMessageDto> ImportConten(ProdSaveContenDto dto)
         {
             return await productAppService.ImportConten(dto);
         }
         [HttpPost]
+        [KeepCanvasOriginal(CanvasAuditLogSource.Product)]
         public async Task<ResponseMessageDto> SaveConten(ProdSaveContenDto dto)
         {
             return await productAppService.SaveConten(dto);

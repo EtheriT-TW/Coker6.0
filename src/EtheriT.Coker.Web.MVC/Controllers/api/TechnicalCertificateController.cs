@@ -5,6 +5,8 @@ using EtheriT.Coker.Application.Shared.Dto;
 using EtheriT.Coker.Application.Shared.Dto.Article;
 using EtheriT.Coker.Application.Shared.Dto.TechnicalCertificate;
 using EtheriT.Coker.Application.Shared.TechnicalCertificate;
+using EtheriT.Coker.Application.Dto.AuditLog;
+using EtheriT.Coker.Web.MVC.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -44,6 +46,7 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
             return await technicalCertificateAppService.GetConten(dto);
         }
         [HttpPost]
+        [KeepCanvasOriginal(CanvasAuditLogSource.TechnicalCertificate)]
         public async Task<ResponseMessageDto> SaveConten(TechnicalCertificateSaveContenDto dto)
         {
             return await technicalCertificateAppService.SaveConten(dto);
@@ -54,6 +57,7 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
             return await technicalCertificateAppService.Delete(Id);
         }
         [HttpPost]
+        [KeepCanvasOriginal(CanvasAuditLogSource.TechnicalCertificate)]
         public async Task<ResponseMessageDto> ImportConten(TechnicalCertificateSaveContenDto dto)
         {
             return await technicalCertificateAppService.ImportConten(dto);

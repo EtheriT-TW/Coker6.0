@@ -1,0 +1,373 @@
+/* 每頁的「?」教學。層級高於 Bootstrap 對話框與 AI 助理，低於 DevExtreme 選單、日期與媒體庫（1500 以上）。 */
+#PageGuide {
+    position: fixed;
+    inset: 0;
+    z-index: 1400;
+    pointer-events: none;
+}
+
+#PageGuide[hidden],
+#PageGuide [hidden],
+#PageGuide.is-paused > *,
+#PageGuide.no-target .page-guide-shade,
+#PageGuide.no-target .page-guide-guard,
+#PageGuide.no-target .page-guide-rings {
+    display: none !important;
+}
+
+.page-guide-shade,
+.page-guide-list-backdrop {
+    position: fixed;
+    background: rgba(0, 0, 0, 0.6);
+    pointer-events: auto;
+}
+
+.page-guide-shade,
+.page-guide-list-backdrop,
+.page-guide-guard {
+    inset: 0;
+}
+
+.page-guide-guard {
+    position: fixed;
+    pointer-events: auto;
+}
+
+/* 教學進行中先收起 AI 助理按鈕，避免蓋住要操作的地方。 */
+body:has(#PageGuide:not([hidden])) #AssistantChat {
+    visibility: hidden;
+}
+
+.page-guide-ring {
+    position: fixed;
+    border: 3px solid #ffc107;
+    border-radius: 8px;
+}
+
+.page-guide-rings.is-pulsing .page-guide-ring {
+    animation: page-guide-pulse 0.5s ease-out;
+}
+
+@keyframes page-guide-pulse {
+    from { box-shadow: 0 0 0 0 rgba(255, 193, 7, 0.9); }
+    to { box-shadow: 0 0 0 18px rgba(255, 193, 7, 0); }
+}
+
+.page-guide-tip,
+.page-guide-list {
+    position: fixed;
+    background: #fff;
+    color: #212529;
+    border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3);
+    pointer-events: auto;
+}
+
+.page-guide-tip {
+    width: 300px;
+    max-width: calc(100vw - 24px);
+    padding: 0.875rem 1rem;
+    border: 3px solid #ffc107;
+}
+
+.page-guide-tip.is-new {
+    animation: page-guide-pulse 0.6s ease-out 2;
+}
+
+.page-guide-arrow {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    background: #fff;
+    border: solid #ffc107;
+    border-width: 3px 3px 0 0;
+}
+
+.page-guide-arrow.is-top {
+    top: -10px;
+    transform: translateX(-50%) rotate(-45deg);
+}
+
+.page-guide-arrow.is-right {
+    right: -10px;
+    transform: translateY(-50%) rotate(45deg);
+}
+
+.page-guide-arrow.is-bottom {
+    bottom: -10px;
+    transform: translateX(-50%) rotate(135deg);
+}
+
+.page-guide-arrow.is-left {
+    left: -10px;
+    transform: translateY(-50%) rotate(-135deg);
+}
+
+.page-guide-tip-head,
+.page-guide-tip-foot,
+.page-guide-list-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.page-guide-count {
+    font-size: 0.875rem;
+    color: #6c757d;
+}
+
+.page-guide-text {
+    margin: 0.5rem 0 0.75rem;
+    color: #212529;
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.5;
+}
+
+.page-guide-tip-foot .btn {
+    min-height: 40px;
+    padding-inline: 1rem;
+}
+
+.page-guide-tip-foot .btn-primary {
+    margin-left: auto;
+}
+
+.page-guide-list {
+    top: 7vh;
+    left: 50%;
+    display: flex;
+    flex-direction: column;
+    width: min(920px, calc(100vw - 24px));
+    max-height: 86vh;
+    max-height: 86dvh;
+    transform: translateX(-50%);
+}
+
+.page-guide-list-head {
+    padding: 1.5rem 1.5rem 0.75rem;
+}
+
+.page-guide-list-head h2 {
+    margin: 0;
+    font-size: 1.875rem;
+    font-weight: 700;
+}
+
+.page-guide-search {
+    position: relative;
+    margin: 0 1.5rem 0.75rem;
+}
+
+.page-guide-search .material-symbols-outlined {
+    position: absolute;
+    top: 50%;
+    left: 0.875rem;
+    color: #6c757d;
+    transform: translateY(-50%);
+    pointer-events: none;
+}
+
+.page-guide-search .form-control {
+    min-height: 48px;
+    padding-left: 2.875rem;
+    border-radius: 10px;
+    font-size: 1rem;
+}
+
+.page-guide-list-items {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    grid-auto-rows: max-content;
+    gap: 0.75rem;
+    padding: 0.25rem 1.5rem 1.5rem;
+    overflow-y: auto;
+}
+
+.page-guide-list-items:empty {
+    display: none;
+}
+
+.page-guide-list-empty {
+    margin: 0;
+    padding: 1.5rem 1.5rem 2.5rem;
+    color: #6c757d;
+    text-align: center;
+}
+
+.page-guide-card {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    min-height: 104px;
+    padding: 0.875rem;
+    border: 1px solid #d5dbe1;
+    border-radius: 12px;
+    background: #fff;
+    color: #17212b;
+    text-align: left;
+}
+
+.page-guide-card:hover:not(:disabled),
+.page-guide-card:focus-visible {
+    border-color: #0b5cab;
+    background: #f5f9fd;
+}
+
+.page-guide-card .page-guide-card-icon {
+    display: grid;
+    flex: 0 0 44px;
+    height: 44px;
+    overflow: hidden;
+    place-items: center;
+    border-radius: 10px;
+    background: #e8f1fa;
+    color: #0b5cab;
+}
+
+.page-guide-card-body {
+    display: grid;
+    justify-items: start;
+    gap: 0.25rem;
+    min-width: 0;
+}
+
+.page-guide-card strong {
+    font-size: 1.1875rem;
+    line-height: 1.35;
+}
+
+.page-guide-card small {
+    color: #5a6672;
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+
+.page-guide-card .page-guide-testing {
+    padding: 0.0625rem 0.5rem;
+    border-radius: 999px;
+    background: #fff3cd;
+    color: #664d03;
+    font-size: 0.75rem;
+}
+
+.page-guide-card:disabled {
+    border-style: dashed;
+    background: #f5f7f9;
+    color: #5a6672;
+}
+
+.page-guide-card:disabled .page-guide-card-icon {
+    background: #e4e9ee;
+    color: #5a6672;
+}
+
+/* 視窗內容：第一次使用的詢問、請 AI 協助排版。 */
+.page-guide-ask {
+    width: min(520px, calc(100vw - 24px));
+    top: 22vh;
+}
+
+.page-guide-ai {
+    width: min(720px, calc(100vw - 24px));
+}
+
+.page-guide-window-body {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.25rem 1.5rem 0.75rem;
+    overflow-y: auto;
+}
+
+.page-guide-window-body p {
+    margin: 0;
+    color: #212529;
+    font-size: 1.125rem;
+}
+
+.page-guide-window-body label {
+    margin-top: 0.5rem;
+    color: #212529;
+    font-weight: 600;
+}
+
+.page-guide-window-body .form-control {
+    background: #fff;
+    color: #212529;
+    font-size: 1rem;
+}
+
+.page-guide-window-body .page-guide-prompt {
+    background: #f5f7f9;
+    font-size: 0.875rem;
+}
+
+.page-guide-window-body .page-guide-note {
+    min-height: 1.5rem;
+    color: #0a5c36;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.page-guide-choice {
+    justify-self: start;
+}
+
+.page-guide-ai-links,
+.page-guide-window-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.page-guide-window-foot {
+    padding: 0.75rem 1.5rem 1.5rem;
+}
+
+.page-guide-window-foot .btn {
+    min-height: 44px;
+    padding-inline: 1.25rem;
+}
+
+@media only screen and (max-width: 575.98px) {
+    .page-guide-list-head {
+        padding: 1rem 1rem 0.625rem;
+    }
+
+    .page-guide-list-head h2 {
+        font-size: 1.5rem;
+    }
+
+    .page-guide-search {
+        margin-inline: 1rem;
+    }
+
+    .page-guide-list-items {
+        gap: 0.5rem;
+        padding: 0.25rem 1rem 1rem;
+    }
+
+    .page-guide-card {
+        min-height: 76px;
+        padding: 0.75rem;
+    }
+}
+
+/* 手機多了「?」之後，帳號再縮短一點，右上角維持一排。 */
+@media only screen and (max-width: 575.98px) {
+    .header .navbar-nav .page-guide-item:not(.d-none) ~ .user-logedin #UserName {
+        max-width: 2.75rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .page-guide-tip.is-new {
+        animation: none;
+    }
+
+    .page-guide-rings.is-pulsing .page-guide-ring {
+        animation: none;
+        box-shadow: 0 0 0 6px rgba(255, 193, 7, 0.6);
+    }
+}

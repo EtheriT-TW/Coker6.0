@@ -569,6 +569,11 @@ var grapesInit = function (options) {
         co.sweet.success("打碼完成，請記得儲存並發布頁面");
     });
 
+    // 操作教學（js/PageGuide/CanvasGuide.js）收到後在工具列加上「?」。
+    document.dispatchEvent(new CustomEvent("coker:canvas-ready", {
+        detail: { editor: editor, newsletter: options.enableNewsletter === true }
+    }));
+
     return editor;
 };
 

@@ -479,6 +479,13 @@ namespace EtheriT.Coker.Web.MVC.Startup
                                 Controller="StoreSettings",
                                 Action="SMTPSettings",
                                 Icon="forward_to_inbox"
+                            },
+                            new JobMenu{
+                                PageName="GuideMode",
+                                Title = "引導模式",
+                                IsView = false,
+                                Enable = false,
+                                PermissionMode = PermissionMode.Execute
                             }
                         }
                     },

@@ -4,6 +4,8 @@ using EtheriT.Coker.Application.Authorization;
 using EtheriT.Coker.Application.Dto;
 using EtheriT.Coker.Application.Shared.Dto;
 using EtheriT.Coker.Application.Shared.Dto.WebMenu;
+using EtheriT.Coker.Application.Dto.AuditLog;
+using EtheriT.Coker.Web.MVC.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -52,12 +54,14 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
         }
         [HttpPost]
         [Authorize]
+        [KeepCanvasOriginal(CanvasAuditLogSource.WebMenu)]
         public async Task<ResponseMessageDto> saveConten(MenuSaveContenDto dto)
         {
             return await webMenuApplication.saveConten(dto);
         }
         [HttpPost]
         [Authorize]
+        [KeepCanvasOriginal(CanvasAuditLogSource.WebMenu)]
         public async Task<ResponseMessageDto> importConten(MenuSaveContenDto dto)
         {
             return await webMenuApplication.importConten(dto);

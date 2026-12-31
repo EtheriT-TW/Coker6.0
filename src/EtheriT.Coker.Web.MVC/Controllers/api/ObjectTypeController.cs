@@ -4,6 +4,8 @@ using EtheriT.Coker.Application.Dto.ObjectType;
 using EtheriT.Coker.Application.Shared.Dto;
 using EtheriT.Coker.Application.Shared.Dto.HtmlContent;
 using EtheriT.Coker.Application.Shared.Dto.WebMenu;
+using EtheriT.Coker.Application.Dto.AuditLog;
+using EtheriT.Coker.Web.MVC.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -50,6 +52,7 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
             return await objectTypeAppService.GetNewsletterAllConten();
         }
         [HttpPost]
+        [KeepCanvasOriginal(CanvasAuditLogSource.ObjectType)]
         public async Task<ResponseMessageDto> SaveConten(HtmlContentDetailDto dto) {
             return await objectTypeAppService.SaveConten(dto);
         }

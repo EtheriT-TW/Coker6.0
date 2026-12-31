@@ -33,6 +33,8 @@ namespace EtheriT.Coker.Application.BackgroundJob
             var maxRows = Math.Max(batchSize, options.AuditLogMaxRowsPerRun);
             var cutoff = DateTime.Now.AddDays(-retentionDays);
             var totalDeleted = 0;
+            // 讀取失敗會中斷這次清除，避免刪掉該保留的畫布歷程。
+            var keepIds = await GetCanvasHistoryToKeepAsync(cutoff);
 
             while (totalDeleted < maxRows)
             {
@@ -41,14 +43,20 @@ namespace EtheriT.Coker.Application.BackgroundJob
                     """
                     SET NOCOUNT ON;
 
-                    DELETE TOP (@BatchSize)
-                    FROM [dbo].[AuditLogs] WITH (ROWLOCK, READPAST)
-                    WHERE [ExecutionTime] < @Cutoff;
+                    DECLARE @Keep TABLE ([Id] bigint NOT NULL PRIMARY KEY);
+                    INSERT INTO @Keep ([Id])
+                    SELECT [Id] FROM OPENJSON(@KeepIds) WITH ([Id] bigint '$.Id');
+
+                    DELETE TOP (@BatchSize) [log]
+                    FROM [dbo].[AuditLogs] AS [log] WITH (ROWLOCK, READPAST)
+                    WHERE [log].[ExecutionTime] < @Cutoff
+                      AND NOT EXISTS (SELECT 1 FROM @Keep AS [keep] WHERE [keep].[Id] = [log].[Id]);
 
                     SELECT @@ROWCOUNT;
                     """,
                     ("@BatchSize", currentBatchSize),
-                    ("@Cutoff", cutoff));
+                    ("@Cutoff", cutoff),
+                    ("@KeepIds", keepIds));
 
                 totalDeleted += deleted;
                 if (deleted < currentBatchSize)
@@ -60,6 +68,71 @@ namespace EtheriT.Coker.Application.BackgroundJob
                 retentionDays,
                 cutoff,
                 totalDeleted);
+        }
+
+        // 每一頁最後幾筆成功的畫布儲存或發布，以 JSON 回傳其中已超過保留期限的紀錄。
+        // 服務與方法名稱對應 AuditLogAppService.GetCanvasAuditLogSource；頁面 Id 固定在 Parameters 最前面。
+        private async Task<string> GetCanvasHistoryToKeepAsync(DateTime cutoff)
+        {
+            var keep = Math.Max(0, options.CanvasHistoryKeepPerPage);
+            if (keep == 0) return "[]";
+
+            var result = await ExecuteScalarObjectAsync(
+                """
+                SET NOCOUNT ON;
+
+                DECLARE @Result nvarchar(max);
+
+                WITH [Canvas] AS
+                (
+                    SELECT
+                        [log].[Id], [log].[ExecutionTime], [log].[FK_WebsiteId], [log].[ServiceName],
+                        -- 補上空白與逗號，內容過短時 SUBSTRING 的長度也不會是負數。
+                        LEFT([log].[Parameters], 40) + N'       ,' AS [Head]
+                    FROM [dbo].[AuditLogs] AS [log]
+                    WHERE [log].[ServiceName] IN
+                          (N'Product', N'Article', N'WebMenu', N'Advertise', N'TechnicalCertificate', N'ObjectType', N'Template')
+                      AND [log].[MethodName] IN
+                          (N'SaveConten', N'ImportConten', N'saveConten', N'importConten', N'saveDefaultFooter', N'importDefaultFooter')
+                      AND LEFT([log].[Parameters], 6) = N'{"Id":'
+                      AND JSON_VALUE
+                          (
+                              CASE WHEN ISJSON([log].[ReturnValue]) = 1 THEN [log].[ReturnValue] END,
+                              '$.Success'
+                          ) = N'true'
+                ),
+                [Page] AS
+                (
+                    SELECT
+                        [Id], [ExecutionTime], [FK_WebsiteId], [ServiceName],
+                        TRY_CONVERT(bigint, SUBSTRING([Head], 7, CHARINDEX(N',', [Head], 7) - 7)) AS [PageId]
+                    FROM [Canvas]
+                ),
+                [Ranked] AS
+                (
+                    SELECT
+                        [Id], [ExecutionTime],
+                        ROW_NUMBER() OVER
+                        (
+                            PARTITION BY [FK_WebsiteId], [ServiceName], [PageId]
+                            ORDER BY [ExecutionTime] DESC, [Id] DESC
+                        ) AS [RowNumber]
+                    FROM [Page]
+                    WHERE [PageId] IS NOT NULL
+                )
+                SELECT @Result =
+                (
+                    SELECT [Id]
+                    FROM [Ranked]
+                    WHERE [RowNumber] <= @Keep AND [ExecutionTime] < @Cutoff
+                    FOR JSON PATH
+                );
+
+                SELECT @Result;
+                """,
+                ("@Keep", keep),
+                ("@Cutoff", cutoff));
+            return result as string ?? "[]";
         }
 
         [AutomaticRetry(Attempts = 1)]
@@ -286,6 +359,16 @@ namespace EtheriT.Coker.Application.BackgroundJob
             string commandText,
             params (string Name, object Value)[] parameters)
         {
+            var result = await ExecuteScalarObjectAsync(commandText, parameters);
+            return result == null || result == DBNull.Value
+                ? 0
+                : Convert.ToInt32(result);
+        }
+
+        private async Task<object?> ExecuteScalarObjectAsync(
+            string commandText,
+            params (string Name, object Value)[] parameters)
+        {
             var connection = db.Database.GetDbConnection();
             var shouldClose = connection.State != ConnectionState.Open;
 
@@ -306,10 +389,7 @@ namespace EtheriT.Coker.Application.BackgroundJob
                     command.Parameters.Add(parameter);
                 }
 
-                var result = await command.ExecuteScalarAsync();
-                return result == null || result == DBNull.Value
-                    ? 0
-                    : Convert.ToInt32(result);
+                return await command.ExecuteScalarAsync();
             }
             finally
             {

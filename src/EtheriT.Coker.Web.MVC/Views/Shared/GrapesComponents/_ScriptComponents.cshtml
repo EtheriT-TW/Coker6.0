@@ -12,6 +12,8 @@
     var imageEditorModuleUrl = FileVersionProvider.AddFileVersionToPath(
         Context.Request.PathBase,
         "/modules/grapesjs/etherit-coker-grapesjs-image-editor.min.js");
+    // 有畫布的頁面由 _PageGuide 載入編輯器的教學。
+    Context.Items["HasCanvas"] = true;
     var siteLocale = await LoginUserData.GetWebsiteLocal();
     var canEditPage = Context.GetPermission().CanUpdate;
     var canExecuteAi = Context.HasPermission(CokerContextKeys.AiAssistant);

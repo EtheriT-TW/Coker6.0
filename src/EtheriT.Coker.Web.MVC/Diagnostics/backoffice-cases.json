@@ -873,9 +873,19 @@
         "../EtheriT.Coker.Application.Shared/Dto/Product/ProdAddUpDto.cs",
         "wwwroot/js/CokerCore/Product.js",
         "EtheriT.Coker.Web.MVC.csproj",
-        "../EtheriT.Coker.Application.Shared/Common/ProductBrandRules.cs"
+        "../EtheriT.Coker.Application.Shared/Common/ProductBrandRules.cs",
+        "Views/Shared/_PageGuide.cshtml",
+        "wwwroot/js/PageGuide/PageGuide.js",
+        "wwwroot/js/PageGuide/Pages/ProductManagement-ProductList.js"
       ],
       "cases": [
+        {
+          "id": "ProductManagement.ProductList.page-guide-browser",
+          "title": "商品頁的「?」教學",
+          "steps": "開啟「引導模式」權限後，以系統人員在電腦、平板與手機各跑一次：改價格、上架或下架、新增商品、改名稱或簡介、換商品圖片、改商品內文（電腦）、設定標籤、加上技術證照。先在教學清單用「照片」「分類」與查不到的字搜尋。過程中試上一步、離開、Esc、手機鍵盤、多規格商品、時價商品，以及必填沒填時的錯誤訊息。再以一般管理者開同一頁。",
+          "expected": "清單以卡片顯示圖示、標題與說明，搜尋可用其他說法找到，查不到時有提示。說明框貼在要操作的地方旁邊並以箭頭指向它，電腦的商品列表貼在鉛筆左側，手機放在下方；遮罩只亮出目前要操作的地方；選商品時操作欄只有鉛筆亮著可按，畫布、刪除、新增、匯出與匯入都變暗不能點，捲動後仍對齊；多規格商品只框出每一列的金額（或可銷售量、手機的編輯），規格名稱看得清楚但不能點，其餘變暗；操作後自動到下一步；規格在 1199px 以下改走側邊面板。確認視窗、媒體庫、日期與下拉選單不被遮住。中途離開不改變已輸入的內容，也不會自動發布。測試中的教學只有系統人員看得到，一般管理者沒有可用教學時不顯示「?」。",
+          "mode": "review"
+        },
         {
           "id": "ProductManagement.ProductList.animated-images-browser",
           "title": "商品動畫圖片與尺寸版本",
@@ -1772,6 +1782,20 @@
           "expected": "不是表格與同名的存檔被拒絕，只保留 --ct- 樣式變數。沒有發布的表格前台讀不到；發布後再存草稿，前台仍是發布的內容，也不含後台資料。另一站台讀不到這個表格，搜尋文字也不變。使用中不能刪除，移除頁面後可以刪除。只驗證記憶體資料，不代表 SQL 或瀏覽器通過，尚未執行。",
           "mode": "isolated",
           "executor": "sandbox/shared-tables"
+        },
+        {
+          "id": "Page.Index.canvas-guide-browser",
+          "title": "編輯頁的「?」教學與第一次使用詢問",
+          "steps": "環境：已套用 UserGuideRecords 資料表。開啟「引導模式」權限，以系統人員在電腦進入選單、商品、文章的編輯頁。第一次進入時分別選「開始教學」並走完、教學中途離開、「下次再提醒我」、「不需要提醒我」與按 Esc，每次重新整理再進入一次；把紀錄的提醒時間改成過去後再進入；換另一個帳號與另一個網站各進入一次。點工具列的「?」，搜尋並逐一執行每張卡片。執行「請 AI 協助排版」：分別用整理這一頁與做新的版面複製，貼給一種 AI，把回覆連同說明文字貼回匯入原始碼，匯入後復原。另在沒有儲存或發布權限的帳號、電子報與手機寬度開啟，並模擬 API 失敗。",
+          "expected": "第一次進入才詢問；下次再提醒與中途離開在 24 小時後才再問，走完或選不需要提醒後不再問；紀錄跟著帳號，換網站不重問，換帳號各自計算。不論選哪個都會指著「?」說明忘記時可以再看。教學逐步指向實際的按鈕，介紹用的步驟不會誤按到按鈕，沒有的按鈕自動略過。複製的內容包含需求、規則與目前的原始碼；貼回時只留下程式碼，匯入後可復原，過程不會自動儲存或發布。電子報沒有「?」，手機寬度不主動詢問。API 失敗時不詢問，「?」仍可使用，編輯不受影響。測試中的教學只有系統人員看得到。",
+          "mode": "external"
+        },
+        {
+          "id": "Page.Index.canvas-history-browser",
+          "title": "還原畫布歷程",
+          "steps": "環境：可修改資料的隔離測試站與 SQL Server。分別在商品、文章、選單、廣告、技術證照、元件與頁尾找一筆沒有歷程的內容，清空後儲存，再打開還原歷程，還原「修改前的內容」。已發布的內容另還原「目前網站上的版本」，確認不會自動儲存或發布。再儲存一次確認不會重複留下原始內容，隔天再打開確認仍在。以很早的日期搜尋；打開沒有任何紀錄的內容。技術證照發布後查看歷程。準備超過保留天數的紀錄：同一頁 8 筆畫布儲存、失敗的儲存與其他操作紀錄，執行 AuditLogRetentionCleanup。",
+          "expected": "第一次儲存前自動留下修改前的內容，之後不重複；留存失敗時仍可儲存。發布過的內容才有「目前網站上的版本」，元件沒有草稿所以不列出，讀不到其他網站的內容。沒有更早的紀錄時說明保留多久，搜尋不到時告知最早的日期。技術證照的發布也列在歷程。清除後每一頁保留最後 5 筆成功的畫布紀錄，其餘超過期限的紀錄刪除；讀取保留清單失敗時整次不刪除。",
+          "mode": "external"
         },
         {
           "id": "Page.Index.shared-tables-browser",
@@ -3516,9 +3540,17 @@
       "sources": [
         "Controllers/PowerManagementController.cs",
         "Views/PowerManagement/Index.cshtml",
-        "Controllers/api/PowerManagementController.cs"
+        "Controllers/api/PowerManagementController.cs",
+        "Startup/NavigationProvider.cs"
       ],
       "cases": [
+        {
+          "id": "PowerManagement.Index.guide-mode",
+          "title": "引導模式權限",
+          "steps": "確認網站權限的「引導模式」預設關閉。開啟網站權限後，分別給與不給角色執行權限，重新登入開商品列表；再關閉網站權限。",
+          "expected": "網站與角色都開啟才會載入教學。關閉時右上角沒有「?」，頁面不載入教學的樣式與程式，其他畫面與原本相同。",
+          "mode": "review"
+        },
         {
           "id": "PowerManagement.Index.roles",
           "title": "角色增修與刪除",
@@ -4962,6 +4994,7 @@
         "Views/SystemManagement/SEO.cshtml",
         "Diagnostics/BackofficeObjectChecks.cs",
         "../EtheriT.Coker.Application.Shared/Common/SocialProfileRules.cs",
+        "Views/SystemManagement/_SocialProfiles.cshtml",
         "../EtheriT.Coker.Application/StoreSet/StoreSetAppService.cs"
       ],
       "cases": [
@@ -5005,8 +5038,8 @@
         {
           "id": "SystemManagement.SEO.social-profiles",
           "title": "官方社群連結",
-          "steps": "套用 Migration 後於隔離測試站 SEO 設定的「官方社群」，輸入 facebook.com/test、https://www.instagram.com/test/、重複一行與空行後保存重開；再輸入「粉專」保存。最後開啟前台首頁看 website-structured-data。",
-          "expected": "保存後變成一行一個 https 網址、去掉重複與結尾斜線；不是網址時不存並提示「「粉專」不是網址」，超過 20 個提示上限。有公司資料時首頁 Organization 輸出 sameAs；未填時不輸出；其他站台不受影響。",
+          "steps": "套用 Migration 後於隔離測試站 SEO 設定的「官方社群」，Facebook 填 facebook.com/test、Instagram 填 https://www.instagram.com/test/ 後保存重開；再於 YouTube 填 Facebook 網址分別保存；其他平台用「新增平台」加兩列（一列只填網址不填名稱）、刪除一列後保存重開。另將視窗縮窄看排版。最後開啟前台首頁看 website-structured-data。",
+          "expected": "每個平台獨立欄位；保存後補上 https://、去掉結尾斜線。網址不屬於該平台時不存並提示「請填 YouTube 網址」；其他平台可多筆、最多 10 筆，空列自動略過，有網址沒名稱提示「請填平台名稱」，網址不限網域；寬螢幕左右兩欄，窄螢幕一欄。有公司資料時首頁 Organization 依平台順序輸出 sameAs；未填時不輸出；其他站台不受影響。",
           "mode": "external"
         },
         {

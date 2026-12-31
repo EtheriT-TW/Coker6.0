@@ -242,3 +242,16 @@ Codex 的預設責任為：
 - 檢測範圍必須依目前站台的版本、網站功能設定及父層功能啟用狀態篩選；平台管理者身分不能擴大站台的可用功能。跨功能案例以 requiredFeatures 註明依賴。預設只列未通過項目，全部項目也只能列出目前站台適用的項目；尚未檢測不可呈現為通過。
 - 這項維護要求不授權執行 build、test、bundle、Migration、寄信、金流、物流或任何資料寫入；仍遵守本文件原有規則。
 - 最終回覆應說明本次新增／更新了哪些檢測細項，以及未執行的驗證。
+
+# Page guide maintenance
+
+後台「?」的操作教學放在 `src/EtheriT.Coker.Web.MVC/wwwroot/js/PageGuide`：各頁在 `Pages/{Controller}-{Action}.js`，畫布編輯器在 `CanvasGuide.js`。每個檔案開頭列出對應的畫面與程式。
+
+凡修改已有教學的功能，必須在同一次修改中更新教學：
+
+- 修改畫面、JavaScript 或 `packages/EtheriT.Coker.GrapesJS` 前，先確認該功能是否有對應的教學。
+- 按鈕、欄位、選擇器、操作順序或畫面文字有變動時，同步更新步驟的 `target`、`dim`、`keep`、`show`、`until`、`skip` 與說明文字，並檢查標題、說明與搜尋用的 `keywords`。
+- 功能移除時一併移除教學；新增使用者常用的功能時，補上教學或在最終回覆提醒尚未有教學。
+- 說明文字一步只講一件事，指向要操作的按鈕或欄位。
+- 畫布可用的 HTML、CSS 規則改變時，同步更新 `CanvasGuide.js` 的「請 AI 協助排版」內容。
+- 最終回覆列出更新了哪些教學；確認過不需更新時也要說明。

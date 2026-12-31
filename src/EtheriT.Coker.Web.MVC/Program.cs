@@ -257,6 +257,7 @@ builder.Services.AddScoped<IProductDisplayPriceService, ProductDisplayPriceServi
 builder.Services.AddScoped<IHtmlContentAppService, HtmlContentAppService>();
 builder.Services.AddScoped<ITechnicalCertificateAppService, TechnicalCertificateAppService>();
 builder.Services.AddScoped<EtheriT.Coker.Application.SharedTables.SharedTableAppService>();
+builder.Services.AddScoped<EtheriT.Coker.Application.Guides.GuideRecordAppService>();
 builder.Services.AddScoped<IWebMenuApplication, WebMenuApplication>();
 builder.Services.AddScoped<ImportAppService>();
 builder.Services.AddScoped<StringHandler>();

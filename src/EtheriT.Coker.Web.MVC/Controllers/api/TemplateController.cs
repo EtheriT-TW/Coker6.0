@@ -2,6 +2,8 @@
 using EtheriT.Coker.Application.Dto;
 using EtheriT.Coker.Application.Shared.Dto.Templates;
 using EtheriT.Coker.Application.Shared.Templates;
+using EtheriT.Coker.Application.Dto.AuditLog;
+using EtheriT.Coker.Web.MVC.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -23,11 +25,13 @@ namespace EtheriT.Coker.Web.MVC.Controllers.api
             return await templatesApplicationService.GetDefaultFooterTemplatesAsync();
         }
         [HttpPost]
+        [KeepCanvasOriginal(CanvasAuditLogSource.TemplateFooter)]
         public async Task<ResponseMessageDto> saveDefaultFooter(MenuSaveContenDto dto)
         {
             return await templatesApplicationService.saveDefaultFooter(dto);
         }
         [HttpPost]
+        [KeepCanvasOriginal(CanvasAuditLogSource.TemplateFooter)]
         public async Task<ResponseMessageDto> importDefaultFooter(MenuSaveContenDto dto)
         {
             return await templatesApplicationService.importDefaultFooter(dto);

@@ -107,9 +107,65 @@ namespace EtheriT.Coker.EntityFrameworkCore.Migrations.Seed
             modelBuilder.Entity<StoreSet>().HasData(
                 new StoreSet
                 {
-                    Id = 48, key = "SocialProfiles", name = "官方社群連結", FK_StoreSetGroupId = 12,
-                    type = SeoSetDataTypeEnum.textarea, DefaultValue = "", maxlength = 2000, pattern = "", jobID = "P001",
-                    memo = "一行一個網址，例如 https://www.facebook.com/粉專名稱",
+                    Id = 48, key = "SocialFacebook", name = "Facebook", FK_StoreSetGroupId = 12,
+                    type = SeoSetDataTypeEnum.text, DefaultValue = "", maxlength = 255, pattern = "", jobID = "P001",
+                    memo = "例如 https://www.facebook.com/粉專名稱",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 49, key = "SocialInstagram", name = "Instagram", FK_StoreSetGroupId = 12,
+                    type = SeoSetDataTypeEnum.text, DefaultValue = "", maxlength = 255, pattern = "", jobID = "P002",
+                    memo = "例如 https://www.instagram.com/帳號",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 50, key = "SocialYouTube", name = "YouTube", FK_StoreSetGroupId = 12,
+                    type = SeoSetDataTypeEnum.text, DefaultValue = "", maxlength = 255, pattern = "", jobID = "P003",
+                    memo = "例如 https://www.youtube.com/@頻道",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 51, key = "SocialLine", name = "LINE 官方帳號", FK_StoreSetGroupId = 12,
+                    type = SeoSetDataTypeEnum.text, DefaultValue = "", maxlength = 255, pattern = "", jobID = "P004",
+                    memo = "例如 https://lin.ee/邀請碼",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 52, key = "SocialX", name = "X（Twitter）", FK_StoreSetGroupId = 12,
+                    type = SeoSetDataTypeEnum.text, DefaultValue = "", maxlength = 255, pattern = "", jobID = "P005",
+                    memo = "例如 https://x.com/帳號",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 53, key = "SocialTikTok", name = "TikTok", FK_StoreSetGroupId = 12,
+                    type = SeoSetDataTypeEnum.text, DefaultValue = "", maxlength = 255, pattern = "", jobID = "P006",
+                    memo = "例如 https://www.tiktok.com/@帳號",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 54, key = "SocialThreads", name = "Threads", FK_StoreSetGroupId = 12,
+                    type = SeoSetDataTypeEnum.text, DefaultValue = "", maxlength = 255, pattern = "", jobID = "P007",
+                    memo = "例如 https://www.threads.net/@帳號",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 56, key = "SocialOthers", name = "其他平台", FK_StoreSetGroupId = 12,
+                    type = SeoSetDataTypeEnum.textarea, DefaultValue = "", maxlength = 4000, pattern = "", jobID = "P009",
+                    memo = "多筆平台名稱與網址（JSON）",
+                    CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Local)
+                },
+                new StoreSet
+                {
+                    Id = 55, key = "SocialLinkedIn", name = "LinkedIn", FK_StoreSetGroupId = 12,
+                    type = SeoSetDataTypeEnum.text, DefaultValue = "", maxlength = 255, pattern = "", jobID = "P008",
+                    memo = "例如 https://www.linkedin.com/company/公司",
                     CreatorUserId = 1, CreationTime = new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Local)
                 },
                 new StoreSet

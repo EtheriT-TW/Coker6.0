@@ -1,0 +1,76 @@
+﻿@using EtheriT.Coker.Application.Shared.Common
+@model EtheriT.Coker.Application.Dto.StoreSet.StoreSetGroupOutputDto
+@*
+    SEO 設定 → 官方社群。固定平台左右兩欄排列；其他平台是可新增的名稱＋網址表格，
+    表格內容存成 JSON 放在隱藏欄位 SocialOthers，跟著「儲存」一起送出（後端 SocialProfileRules 檢查）。
+*@
+@{
+    var platforms = Model.storeSets.Where(s => SocialProfileRules.Find(s.key) != null).ToList();
+    var others = Model.storeSets.FirstOrDefault(s => s.key == SocialProfileRules.OthersKey);
+}
+<div class="row g-3">
+    @foreach (var item in platforms)
+    {
+        <div class="col-12 col-xl-6">
+            <div class="row g-2 align-items-center">
+                <label class="col-4 col-md-3 col-form-label py-0" for="@(item.key)">@item.name</label>
+                <div class="col-8 col-md-9">
+                    <input id="@(item.key)" name="@(item.key)" autocomplete="off" class="form-control" type="text" inputmode="url" placeholder="@item.memo" maxlength="@(item.maxlength)">
+                </div>
+            </div>
+        </div>
+    }
+</div>
+@if (others != null)
+{
+    <div class="mt-4">
+        <div class="form-label">@others.name</div>
+        <input id="@(SocialProfileRules.OthersKey)" name="@(SocialProfileRules.OthersKey)" type="hidden" />
+        <table class="table table-sm align-middle mb-2">
+            <thead>
+                <tr>
+                    <th scope="col" class="w-25">平台名稱</th>
+                    <th scope="col">網址</th>
+                    <th scope="col" class="text-end"><span class="visually-hidden">操作</span></th>
+                </tr>
+            </thead>
+            <tbody id="SocialOthersRows"></tbody>
+        </table>
+        <button id="SocialOthersAdd" type="button" class="btn btn-sm btn-outline-primary">新增平台</button>
+    </div>
+    <script>
+        $(function () {
+            var $hidden = $("#@(SocialProfileRules.OthersKey)");
+            var $rows = $("#SocialOthersRows");
+            var maxRows = @(SocialProfileRules.MaximumOthers);
+            function sync() {
+                var list = $rows.children("tr").map(function () {
+                    var $tr = $(this);
+                    return { name: $.trim($tr.find(".social-other-name").val()), url: $.trim($tr.find(".social-other-url").val()) };
+                }).get().filter(function (x) { return x.name || x.url; });
+                $hidden.val(list.length ? JSON.stringify(list) : "");
+                $("#SocialOthersAdd").prop("disabled", $rows.children("tr").length >= maxRows);
+            }
+            function addRow(name, url) {
+                var $tr = $("<tr>");
+                $("<td>").append($("<input>", { type: "text", "class": "form-control form-control-sm social-other-name", maxlength: @(SocialProfileRules.OtherNameMaxLength), placeholder: "例如 小紅書", "aria-label": "平台名稱" }).val(name || "")).appendTo($tr);
+                $("<td>").append($("<input>", { type: "text", inputmode: "url", "class": "form-control form-control-sm social-other-url", maxlength: 255, placeholder: "https://", "aria-label": "網址" }).val(url || "")).appendTo($tr);
+                $("<td>", { "class": "text-end" }).append($("<button>", { type: "button", "class": "btn btn-sm btn-outline-danger social-other-remove", text: "刪除" })).appendTo($tr);
+                $rows.append($tr);
+                sync();
+                return $tr;
+            }
+            $rows.on("input", "input", sync);
+            $rows.on("click", ".social-other-remove", function () { $(this).closest("tr").remove(); sync(); });
+            $("#SocialOthersAdd").on("click", function () { addRow("", "").find(".social-other-name").trigger("focus"); });
+            co.StoreSet.GetValues({ keys: ["@(SocialProfileRules.OthersKey)"] }).done(function (result) {
+                var saved = result && result.success && result.storeSetDetails && result.storeSetDetails[0];
+                var list = [];
+                try { list = JSON.parse((saved && saved.value && saved.value[0]) || "[]") || []; } catch (e) { list = []; }
+                $rows.empty();
+                list.forEach(function (x) { addRow(x.name, x.url); });
+                sync();
+            });
+        });
+    </script>
+}

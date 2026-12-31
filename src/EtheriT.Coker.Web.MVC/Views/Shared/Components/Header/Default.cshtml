@@ -1,4 +1,6 @@
 ﻿@using EtheriT.Coker.Web.MVC.Models.Header;
+@using EtheriT.Coker.Web.MVC.Common
+@using EtheriT.Coker.Web.MVC.Extensions
 @model EtheriT.Coker.Web.MVC.Models.Header.HeaderModel;
 
 <nav class="navbar navbar-light bg-white px-sm-4 ">
@@ -22,6 +24,15 @@
                 </i>
             </a>
         </li>
+        @if (Context.HasPermission(CokerContextKeys.GuideMode))
+        {
+            @* 這一頁有教學時才由 PageGuide.js 顯示 *@
+            <li class="nav-item page-guide-item d-none" data-page-guide-item>
+                <a href="#" class="nav-link" role="button" title="操作教學" aria-label="操作教學" data-page-guide-open>
+                    <span class="material-symbols-outlined align-middle" aria-hidden="true">help</span>
+                </a>
+            </li>
+        }
         <li class="nav-item dropdown announcement-bell" data-announcement-bell>
             <a href="#"
                id="announcementDropdown"
